@@ -8,6 +8,7 @@
 import { nodeBounds } from "../core/nodeBox.js";
 import type { Registry } from "../core/nodes/index.js";
 import type { NodeScript } from "../core/schema.js";
+import { pinnedProjects } from "./projectPins.js";
 
 const KEY = "roswaal.projectPictures";
 /** The example each project was started from, by its root, for a picture until it has its own. */
@@ -34,13 +35,20 @@ export function projectPictures(): Record<string, string> {
 	}
 }
 
+/** The latest of them, to stand beside one more, and any that is pinned: that stays on the list. */
+function latest(all: Record<string, string>): Record<string, string> {
+	const pins = pinnedProjects();
+	const others = Object.keys(all).filter((root) => !pins.includes(root));
+	const given = new Set(others.slice(0, Math.max(0, others.length - (MOST - 1))));
+	return Object.fromEntries(Object.entries(all).filter(([root]) => !given.has(root)));
+}
+
 /** Keeps `picture` for the project at `root`, the oldest given up past the most kept. */
 export function keepPicture(root: string, picture: string): void {
 	if (picture.length > LONGEST) return;
 	try {
 		const { [root]: _, ...others } = projectPictures();
-		const kept = Object.entries(others).slice(-(MOST - 1));
-		localStorage.setItem(KEY, JSON.stringify({ ...Object.fromEntries(kept), [root]: picture }));
+		localStorage.setItem(KEY, JSON.stringify({ ...latest(others), [root]: picture }));
 	} catch {
 		// No room, or no storage: the tile says there is no picture.
 	}
@@ -77,14 +85,19 @@ export function tilePictures(examplePictures: Record<string, string[]>): Record<
 export function startedFromExample(root: string, dir: string): void {
 	try {
 		const { [root]: _, ...others } = projectExamples();
-		const kept = Object.entries(others).slice(-(MOST - 1));
-		localStorage.setItem(
-			EXAMPLES_KEY,
-			JSON.stringify({ ...Object.fromEntries(kept), [root]: dir }),
-		);
+		localStorage.setItem(EXAMPLES_KEY, JSON.stringify({ ...latest(others), [root]: dir }));
 	} catch {
 		// No storage: the tile has no picture until one is kept.
 	}
+}
+
+/** The picture of a project found again in another folder goes with it. */
+export function movePicture(from: string, to: string): void {
+	const picture = projectPictures()[from];
+	const example = projectExamples()[from];
+	forgetPicture(from);
+	if (picture !== undefined) keepPicture(to, picture);
+	if (example !== undefined) startedFromExample(to, example);
 }
 
 /** Forgets the picture of the project at `root`, and the example it came from: another took its place. */

@@ -608,6 +608,7 @@ select optgroup {
 }
 
 .tool-group button.tb:hover:not(:disabled),
+a.tb.as-button:hover,
 .tool-group select.tb:hover {
 	background: var(--bg-hover);
 	border-color: transparent;
@@ -1977,6 +1978,7 @@ button.tb.icon-only.panel-float {
 }
 
 button.tb,
+a.tb.as-button,
 select.tb,
 input.tb {
 	background: var(--bg-input);
@@ -2418,7 +2420,6 @@ button.tb.primary:hover:not(:disabled) {
    take the grid away again. */
 :where(
 	.grid-surface,
-	.start-page,
 	.pack-browser,
 	.node-editor-stage,
 	.node-editor:not(.split) > .node-logic,
@@ -2441,8 +2442,7 @@ button.tb.primary:hover:not(:disabled) {
 :root[data-grid="lines"]
 	:where(
 		.grid-surface,
-		.start-page,
-		.pack-browser,
+			.pack-browser,
 		.node-editor-stage,
 		.node-editor:not(.split) > .node-logic,
 		.centre-body:has(> .map-editor, > .source, > .alias-doc),
@@ -6014,72 +6014,15 @@ button.tb.doc-error-remove:focus-visible {
 
 /* ------------------------------------------------------------------ start */
 
-/* The start page: a window on the canvas's grid, its chrome floating along the
-   top as every other window's does, and a column of cards in the middle. The
-   cards are solid, tinted towards the accent: the grid behind text made it
-   harder to read. */
-.start-page {
-	--start-card: color-mix(in srgb, var(--accent) 5%, var(--bg-panel));
-	--start-card-hover: color-mix(in srgb, var(--accent) 10%, var(--bg-panel));
-	position: relative;
-	height: 100%;
-	overflow: hidden;
-	background-color: var(--bg-canvas);
-}
-
-.start-page .window-mark {
-	cursor: default;
-}
-
-.start-scroll {
-	position: absolute;
-	inset: 0;
-	overflow: auto;
-}
-
-.start-column {
-	width: min(820px, calc(100% - 32px));
-	margin: 0 auto;
-	padding: calc(var(--chrome-top) + 24px) 0 60px;
-}
-
-.start-hero {
-	display: flex;
-	align-items: center;
-	gap: 16px;
-	margin-bottom: 18px;
-}
-
-.start-hero .logo-mark {
-	flex: none;
-}
-
-.start-hero h1 {
-	margin: 0;
-	font-size: 26px;
-	line-height: 1.1;
-}
-
-.start-hero p {
-	margin: 4px 0 0;
-	color: var(--fg-muted);
-	font-size: var(--text-md);
-	text-wrap: balance;
-}
-
+/* The first page of an installed Roswaal is the projects panel (`.intro-panel`).
+   Here is what only it has: the line a path is typed in, what is said when the
+   daemon does not answer, and its foot. */
 .start-card {
 	padding: 14px;
 	border: 1px solid var(--border);
 	border-radius: var(--radius-md);
-	background: var(--start-card);
+	background: var(--bg-panel);
 	box-shadow: var(--shadow-raised);
-}
-
-.start-label {
-	display: block;
-	margin: 0 0 8px;
-	font-size: var(--text-sm);
-	color: var(--fg-muted);
 }
 
 .start-row {
@@ -6184,10 +6127,6 @@ button.tb.doc-error-remove:focus-visible {
 	cursor: default;
 }
 
-.start-new-place code {
-	font-size: var(--text-sm);
-}
-
 /* The host never answered. This is the screen instead of the folder picker,
    because a picker is an answer to a question nobody asked when the thing that
    would open the folder is the thing that is down. */
@@ -6196,7 +6135,7 @@ button.tb.doc-error-remove:focus-visible {
 	gap: 10px;
 }
 
-.start-down h2 {
+.start-down h1 {
 	margin: 0;
 	font-size: var(--text-lg);
 	color: var(--danger);
@@ -6227,197 +6166,8 @@ button.tb.doc-error-remove:focus-visible {
 	font-family: var(--font-code, var(--mono, ui-monospace, monospace));
 }
 
-.start-section {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	margin: 26px 0 10px;
-	font-size: var(--text-xs);
-	font-weight: 700;
-	letter-spacing: 0.09em;
-	text-transform: uppercase;
-	color: var(--fg-faint);
-}
-
-.start-section .spacer,
 .start-foot .spacer {
 	flex: 1;
-}
-
-.start-count {
-	font-weight: 400;
-	letter-spacing: 0;
-}
-
-.start-filter {
-	width: 200px;
-	height: 26px;
-	padding: 0 8px;
-	box-sizing: border-box;
-	border: 1px solid var(--border);
-	border-radius: var(--radius-sm);
-	background: var(--bg-input);
-	color: var(--fg);
-	font: inherit;
-	font-size: var(--text-sm);
-	font-weight: 400;
-	letter-spacing: 0;
-	text-transform: none;
-}
-
-.start-cards {
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 10px;
-}
-
-.start-empty {
-	margin: 0;
-	padding: 18px;
-	text-align: center;
-	color: var(--fg-faint);
-	border: 1px dashed var(--border);
-	border-radius: var(--radius-md);
-	background: color-mix(in srgb, var(--accent) 3%, var(--bg-canvas));
-}
-
-/* A recent project or a demo. The whole card opens it; Forget sits over its
-   corner, shown on hover and always on touch. */
-.start-tile {
-	position: relative;
-	display: grid;
-	min-width: 0;
-	border: 1px solid var(--border);
-	border-radius: var(--radius-md);
-	background: var(--start-card);
-	box-shadow: var(--shadow-raised);
-	color: var(--fg);
-	font: inherit;
-	text-align: left;
-}
-
-.start-tile:hover,
-.start-tile:focus-within {
-	border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
-	background: var(--start-card-hover);
-}
-
-.start-tile-open,
-button.start-tile {
-	display: grid;
-	gap: 6px;
-	min-width: 0;
-	padding: 11px 12px;
-	background: none;
-	color: inherit;
-	font: inherit;
-	text-align: left;
-	cursor: pointer;
-}
-
-.start-tile-open {
-	border: 0;
-}
-
-button.start-tile {
-	background: var(--start-card);
-}
-
-.start-tile-open:focus-visible,
-button.start-tile:focus-visible {
-	outline: 2px solid var(--accent);
-	outline-offset: -2px;
-	border-radius: var(--radius-md);
-}
-
-.start-tile-name {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	min-width: 0;
-	padding-right: 30px;
-	font-weight: 600;
-	font-size: var(--text-lg);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.start-tile-path {
-	font-family: var(--font-code, var(--mono, ui-monospace, monospace));
-	font-size: var(--text-sm);
-	color: var(--fg-faint);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.start-tile-what {
-	font-size: var(--text-sm);
-	color: var(--fg-muted);
-}
-
-.start-tile-meta {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 6px;
-	min-height: 20px;
-	font-size: var(--text-sm);
-	color: var(--fg-muted);
-}
-
-.start-faint {
-	color: var(--fg-faint);
-}
-
-.start-missing {
-	color: var(--warning);
-}
-
-.start-tile-gone .start-tile-name {
-	color: var(--fg-muted);
-}
-
-.start-tile-acts {
-	position: absolute;
-	top: 7px;
-	right: 7px;
-	display: flex;
-	gap: 2px;
-	opacity: 0;
-	transition: opacity 120ms;
-}
-
-.start-tile:hover .start-tile-acts,
-.start-tile:focus-within .start-tile-acts {
-	opacity: 1;
-}
-
-@media (hover: none) {
-	.start-tile-acts {
-		opacity: 1;
-	}
-}
-
-.start-tile-acts .tb.icon-only {
-	width: 24px;
-	height: 24px;
-	min-height: 0;
-	padding: 0;
-	display: inline-grid;
-	place-items: center;
-	border-color: transparent;
-	background: none;
-}
-
-.start-tile-acts .tb.icon-only:hover {
-	background: var(--bg-hover);
-}
-
-button.start-tile:disabled {
-	cursor: progress;
-	opacity: 0.7;
 }
 
 .start-foot {
@@ -6466,26 +6216,12 @@ button.start-tile:disabled {
 }
 
 @media (max-width: 699px) {
-	.start-cards {
-		grid-template-columns: minmax(0, 1fr);
-	}
-
 	.start-row {
 		flex-wrap: wrap;
 	}
 
 	.start-field {
 		flex-basis: 100%;
-	}
-
-	.start-filter {
-		width: 150px;
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
-	:root:not([data-motion="full"]) .start-tile-acts {
-		transition: none;
 	}
 }
 
@@ -19894,8 +19630,77 @@ p.licence-meta,
 	padding: 10px var(--intro-side) 32px;
 }
 
-.intro-shelf + .intro-shelf {
+.intro-shelf + .intro-shelf,
+.intro-welcome + .intro-shelf {
 	margin-top: 26px;
+}
+
+/* A path typed or pasted, under the head. */
+.intro-path {
+	padding: 4px var(--intro-side) 12px;
+}
+
+.intro-path .start-row > .tb {
+	flex: none;
+	min-height: 36px;
+}
+
+.intro-path .start-row > .tb.icon-only {
+	width: 36px;
+	margin-left: auto;
+	padding: 0;
+}
+
+.start-down > .start-row > a.tb {
+	display: inline-flex;
+	align-items: center;
+	text-decoration: none;
+}
+
+a.tb.as-button {
+	color: var(--fg);
+}
+
+.intro-head > a.tb {
+	display: grid;
+	place-items: center;
+}
+
+.intro-body > .start-down {
+	max-width: 620px;
+	margin: 6vh auto 0;
+	padding: 20px;
+}
+
+/* Before anything was opened. */
+.intro-welcome {
+	display: grid;
+	justify-items: center;
+	gap: 18px;
+	padding: 34px 0 30px;
+	text-align: center;
+}
+
+.intro-welcome h1 {
+	margin: 0;
+	font-size: 26px;
+	font-weight: 600;
+	line-height: 1.25;
+	text-wrap: balance;
+}
+
+.intro-ways {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 8px;
+}
+
+.intro-ways .tb {
+	min-height: 38px;
+	padding-inline: 14px;
+	font-size: 14px;
+	font-weight: 600;
 }
 
 .intro-shelf h2 {
@@ -19965,41 +19770,8 @@ p.licence-meta,
 	opacity: 0.5;
 }
 
-/* On the picture, so the same in every theme: what the project is, each with a
-   sign, a word and a colour, on one ground. A technical demo's detail is at
-   the other end, and goes above where there is no room beside. */
-.project-picture-foot {
-	position: absolute;
-	inset: auto 7px 7px;
-	display: flex;
-	flex-wrap: wrap-reverse;
-	align-items: center;
-	justify-content: space-between;
-	gap: 4px;
-}
-
-.project-kinds {
-	display: inline-flex;
-	gap: 7px;
-	padding: 2px 6px;
-	border-radius: var(--radius-sm);
-	background: rgba(13, 16, 20, 0.86);
-}
-
-.project-kind {
-	display: inline-flex;
-	align-items: center;
-	gap: 3px;
-	font-size: var(--text-sm);
-	font-weight: 600;
-	line-height: 1.55;
-	white-space: nowrap;
-	color: #a6e0b4;
-}
-
-/* An example that asks for strong hardware. On the picture, across from its
-   kind, and the same in every theme: solid, round-ended and with a sign, where
-   a kind and a tag are square and have none. */
+/* An example that asks for strong hardware: solid, round-ended and with a sign,
+   the same in every theme. On a picture it is the sign alone. */
 .demanding-chip {
 	display: inline-flex;
 	align-items: center;
@@ -20018,11 +19790,12 @@ p.licence-meta,
 	flex: none;
 }
 
-.project-tile-picture .demanding-chip {
+.demanding-chip.bare {
 	position: absolute;
-	top: 7px;
-	left: 7px;
-	max-width: calc(100% - 14px);
+	right: 7px;
+	bottom: 7px;
+	padding: 4px;
+	border-radius: 50%;
 }
 
 /* The golden tag. Gold on a dark ground of its own, so it is as gold in a light
@@ -20053,26 +19826,7 @@ p.licence-meta,
 	flex: none;
 }
 
-.legendary-chip.bare {
-	margin-left: auto;
-	padding: 3px;
-}
-
-.project-tile-picture > .legendary-chip {
-	position: absolute;
-	top: 7px;
-	left: 7px;
-}
-
-/* As high as the tags it stands among. */
-.project-tags > .legendary-chip {
-	padding: 0 8px 0 6px;
-	border-color: #c9973a;
-	border-radius: 12px;
-	color: #f6d583;
-}
-
-/* How much a technical demo draws: beside its kind, and as quiet. */
+/* How much a technical demo draws, on its sheet. */
 .detail-chip {
 	padding: 2px 7px;
 	border-radius: var(--radius-sm);
@@ -20080,12 +19834,6 @@ p.licence-meta,
 	font-size: var(--text-md);
 	font-weight: 600;
 	color: #dfe4ec;
-}
-
-.project-tile-picture .detail-chip {
-	margin-left: auto;
-	font-size: var(--text-sm);
-	line-height: 1.55;
 }
 
 .example-text .detail-chip {
@@ -20111,23 +19859,6 @@ p.licence-meta,
 	color: #fff;
 }
 
-.project-kind.place,
-.project-kind.build {
-	color: #9ed0ff;
-}
-
-.project-kind.sculpt {
-	color: #ffb79c;
-}
-
-.project-kind.sketch {
-	color: #d8c3ff;
-}
-
-.project-kind.lune {
-	color: #f1c765;
-}
-
 .project-tile-name,
 .project-tile-note {
 	display: block;
@@ -20142,8 +19873,7 @@ p.licence-meta,
 }
 
 /* The start of a note: two lines, the rest in its window. */
-.project-tile-about,
-.start-tile-what {
+.project-tile-about {
 	display: -webkit-box;
 	overflow: hidden;
 	-webkit-box-orient: vertical;
@@ -20162,21 +19892,59 @@ p.licence-meta,
 	color: var(--fg-muted);
 }
 
+/* Its folder, cut at its beginning: the end is what tells two apart. */
+.project-tile-folder {
+	display: block;
+	margin-top: 1px;
+	overflow: hidden;
+	direction: rtl;
+	text-align: left;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--text-sm);
+	color: var(--fg-muted);
+}
+
+/* What can be done about a project that is not where it was. */
+.project-tile-foot {
+	position: relative;
+	z-index: 1;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-top: 7px;
+}
+
+.project-tile-foot .tb {
+	min-height: 28px;
+	padding: 0 9px;
+	font-size: var(--text-md);
+}
+
 .project-tile.gone .project-tile-note {
 	color: var(--danger);
 }
 
-/* One row of them on a tile: what does not fit is on the example's sheet. */
+.project-tile.gone .project-tile-name {
+	color: var(--fg-muted);
+}
+
 .project-tags {
 	display: flex;
 	flex-wrap: wrap;
+	align-items: center;
 	gap: 5px;
-	height: 22px;
 	margin-top: 5px;
-	overflow: hidden;
 }
 
+.project-tags :where([data-tag]) > span,
 .project-tags > span {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	box-sizing: border-box;
+	height: 22px;
+	max-width: 100%;
 	padding: 0 6px;
 	border: 1px solid var(--border-strong);
 	border-radius: var(--radius-sm);
@@ -20186,9 +19954,126 @@ p.licence-meta,
 	color: var(--fg-muted);
 }
 
+/* Two rows at most, and then how many more there are: `chipsShown`. */
+.project-tags--tile {
+	position: relative;
+	pointer-events: none;
+}
+
+.project-tags--tile > [data-tag] {
+	display: contents;
+}
+
+.project-tags--tile > [data-tag][hidden] {
+	display: none;
+}
+
+/* A sign, a word and a colour each. The colour leans on the theme's own text,
+   so that it can be read on a light ground as on a dark one. */
+.project-tags .project-kind {
+	--tag: #2f9e5a;
+	border-color: color-mix(in srgb, var(--tag) 55%, var(--border-strong));
+	font-weight: 600;
+	color: color-mix(in srgb, var(--tag) 45%, var(--fg));
+}
+
+.project-tags .project-kind:is(.build, .place) {
+	--tag: #2f8fe0;
+}
+
+.project-tags .project-kind.sculpt {
+	--tag: #e0683a;
+}
+
+.project-tags .project-kind.sketch {
+	--tag: #9464e8;
+}
+
+.project-tags .project-kind.lune {
+	--tag: #c79a1c;
+}
+
+/* The golden one keeps its own ground and its round ends. */
+.project-tags .legendary-chip {
+	padding: 0 8px 0 6px;
+	border-color: #c9973a;
+	border-radius: 11px;
+	color: #f6d583;
+}
+
+.project-tags .icon {
+	flex: none;
+}
+
+.project-tags-more {
+	position: relative;
+	z-index: 1;
+	box-sizing: border-box;
+	height: 22px;
+	min-width: 30px;
+	padding: 0 6px;
+	border: 1px dashed var(--border-strong);
+	border-radius: var(--radius-sm);
+	background: none;
+	font: inherit;
+	font-size: var(--text-md);
+	line-height: 20px;
+	color: var(--fg);
+}
+
+button.project-tags-more {
+	pointer-events: auto;
+	cursor: pointer;
+}
+
+button.project-tags-more:hover {
+	border-color: var(--accent);
+}
+
+button.project-tags-more:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -2px;
+}
+
+/* The whole tile opens it, the tags under the name too; what else can be
+   pressed stands over that. */
+.project-tile-open::after {
+	position: absolute;
+	inset: 0;
+	content: "";
+}
+
+/* One's own, to stand first. Quiet until it is pinned, or pointed at. */
+button.tb.project-pin {
+	position: absolute;
+	z-index: 1;
+	top: 6px;
+	left: 6px;
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	background: var(--bg-panel);
+	opacity: 0;
+}
+
+.project-tile:hover .project-pin,
+.tb.project-pin:focus-visible,
+.tb.project-pin.on {
+	opacity: 1;
+}
+
+button.tb.project-pin.on {
+	border-color: transparent;
+	background: var(--accent);
+	color: var(--on-accent);
+}
+
 button.tb.project-forget,
 button.tb.project-more {
 	position: absolute;
+	z-index: 1;
 	top: 6px;
 	right: 6px;
 	width: 28px;
@@ -20428,7 +20313,6 @@ button.tb.project-more {
 }
 
 .example-text .project-tags {
-	height: auto;
 	margin: 0 0 12px;
 }
 
@@ -20516,9 +20400,10 @@ button.tb.project-more {
 	}
 
 	button.tb.project-forget,
-	button.tb.project-more {
-		width: 40px;
-		height: 40px;
+	button.tb.project-more,
+	button.tb.project-pin {
+		width: 32px;
+		height: 32px;
 		opacity: 1;
 	}
 
@@ -20527,10 +20412,57 @@ button.tb.project-more {
 		height: 44px;
 	}
 
+	/* 44 by 44, over the gaps round it. */
+	.project-tags-more::after {
+		position: absolute;
+		inset: -11px -7px;
+		content: "";
+	}
+
+	/* Thin still, with 44 for the finger: the gaps are the rest of it. */
+	.project-tile-foot {
+		gap: 12px 8px;
+		margin-block: 10px 6px;
+	}
+
+	.project-tile-foot .tb {
+		position: relative;
+		min-height: 32px;
+	}
+
+	.project-tile-foot .tb::after {
+		position: absolute;
+		inset: -6px -4px;
+		content: "";
+	}
+
+	.intro-path .start-row > .tb,
+	.intro-path .start-field,
+	.intro-ways .tb {
+		min-height: 44px;
+	}
+
+	.intro-path .start-row > .tb.icon-only {
+		width: 44px;
+	}
+
+	.intro-path .start-field input {
+		font-size: 16px;
+	}
+
+	/* A pin is there for a finger always, and quiet. */
+	button.tb.project-pin:not(.on) {
+		border-color: transparent;
+		background: rgb(13 16 20 / 42%);
+		color: rgb(255 255 255 / 85%);
+	}
+
 	/* The sign stays small, and a finger has 44. */
+	.tb.project-forget::after,
+	.tb.project-pin::after,
 	.tb.project-more::after {
 		position: absolute;
-		inset: -4px;
+		inset: -7px;
 		content: "";
 	}
 }
@@ -20555,26 +20487,6 @@ button.tb.project-more {
 	.project-grid {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 16px 12px;
-	}
-
-	/* Three signs side by side on the narrowest tiles, 160 px on a 360 px phone. */
-	.project-picture-foot {
-		inset: auto 5px 5px;
-	}
-
-	.project-kinds {
-		gap: 5px;
-		padding: 2px 5px;
-	}
-
-	.project-kinds .project-kind {
-		gap: 2px;
-		font-size: 10.5px;
-	}
-
-	.project-kinds .icon {
-		width: 11px;
-		height: 11px;
 	}
 }
 

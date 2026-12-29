@@ -19,6 +19,8 @@
  * would be a list that forgets your work for you.
  */
 
+import { movePin, pinnedProjects, pinProject } from "./projectPins.js";
+
 const LAST_PROJECT_KEY = "roswaal.lastProject";
 const RECENT_KEY = "roswaal.recentProjects";
 /** When each was last opened, by root. Apart from the list, which predates it. */
@@ -45,7 +47,11 @@ export function recentProjects(storage?: Pick<Storage, "getItem">): string[] {
 export function remember(root: string): void {
 	try {
 		localStorage.setItem(LAST_PROJECT_KEY, root);
-		const next = [root, ...recentProjects().filter((r) => r !== root)].slice(0, RECENT_LIMIT);
+		const pins = pinnedProjects();
+		const all = [root, ...recentProjects().filter((r) => r !== root)];
+		// What is pinned stays however long ago it was opened, and takes no other's place.
+		const latest = all.filter((r) => !pins.includes(r)).slice(0, RECENT_LIMIT);
+		const next = all.filter((r) => pins.includes(r) || latest.includes(r));
 		localStorage.setItem(RECENT_KEY, JSON.stringify(next));
 		const opened = Object.fromEntries(
 			Object.entries(openedTimes()).filter(([key]) => next.includes(key)),
@@ -62,9 +68,28 @@ export function remember(root: string): void {
 export function forget(root: string): void {
 	try {
 		localStorage.setItem(RECENT_KEY, JSON.stringify(recentProjects().filter((r) => r !== root)));
+		pinProject(root, false);
 		if (localStorage.getItem(LAST_PROJECT_KEY) === root) {
 			localStorage.removeItem(LAST_PROJECT_KEY);
 		}
+	} catch {
+		// As above.
+	}
+}
+
+/** A project found again in another folder: `to` stands where `from` did, opened when it was. */
+export function moveRecent(from: string, to: string): void {
+	if (from === to) return;
+	try {
+		const list = recentProjects()
+			.filter((r) => r !== to)
+			.map((r) => (r === from ? to : r));
+		localStorage.setItem(RECENT_KEY, JSON.stringify(list));
+		const { [from]: at, ...opened } = openedTimes();
+		if (at !== undefined) opened[to] ??= at;
+		localStorage.setItem(OPENED_KEY, JSON.stringify(opened));
+		if (localStorage.getItem(LAST_PROJECT_KEY) === from) localStorage.setItem(LAST_PROJECT_KEY, to);
+		movePin(from, to);
 	} catch {
 		// As above.
 	}

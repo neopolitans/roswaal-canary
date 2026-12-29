@@ -13,9 +13,9 @@ import {
 	cleanTag,
 	cleanTags,
 	findableTags,
-	shownTags,
 	TAG_LONGEST,
 	TAGS_MOST,
+	tileTags,
 } from "../src/core/projectTags.js";
 import { inspectFolder } from "../src/server/app.js";
 import { parseConfig, writeAbout, writeConfig } from "../src/server/config.js";
@@ -63,32 +63,43 @@ describe("a note", () => {
 });
 
 describe("what a tile shows", () => {
-	const labels = (...of: Parameters<typeof shownTags>) => {
-		const { picture, under } = shownTags(...of);
-		return [picture.map((one) => one.label), under];
-	};
+	const labels = (...of: Parameters<typeof tileTags>) => tileTags(...of).map((one) => one.label);
 
-	it("is what it was for a project with no tags", () => {
-		expect(labels("place", [])).toEqual([["Place"], []]);
-		expect(labels("graphs", [])).toEqual([["Graphs"], []]);
-		expect(labels("lune", [])).toEqual([["Lune"], []]);
-		expect(labels(undefined, [])).toEqual([[], []]);
+	it("is what Roswaal sees in it, for a project with no tags", () => {
+		expect(labels("place", [])).toEqual(["Place"]);
+		expect(labels("lune", [], ["4 graphs"])).toEqual(["Lune", "4 graphs"]);
+		expect(labels(undefined, [])).toEqual([]);
 	});
 
-	it("says what was made in a place, and not that it is one", () => {
-		expect(labels("place", ["Build", "City"])).toEqual([["Build"], ["City"]]);
-		expect(labels("place", ["City"])).toEqual([["Place"], ["City"]]);
-	});
-
-	it("puts three at most on the picture, and loses none", () => {
-		expect(labels("graphs", ["Build", "Sculpt", "Sketch", "City"])).toEqual([
-			["Build", "Sculpt", "Sketch"],
-			["Graphs", "City"],
+	it("goes from Legendary by what it was made with and what is in it to one's own words and counts", () => {
+		const tags = ["City", "Sketch", "Build", "Legendary", "Sculpt"];
+		expect(labels("lune", tags, ["2 graphs"])).toEqual([
+			"Legendary",
+			"Build",
+			"Sculpt",
+			"Sketch",
+			"Lune",
+			"City",
+			"2 graphs",
+		]);
+		// An example's own list has its count among its words.
+		expect(labels("graphs", ["Roblox", "2 graphs", "Node packs"])).toEqual([
+			"Roblox",
+			"Node packs",
+			"2 graphs",
 		]);
 	});
 
-	it("says nothing twice", () => {
-		expect(labels("graphs", ["graphs", "City"])).toEqual([["Graphs"], ["City"]]);
+	it("says what was made in a place, and not that it is one", () => {
+		expect(labels("place", ["Build", "City"])).toEqual(["Build", "City"]);
+		expect(labels("place", ["Legendary", "City"])).toEqual(["Legendary", "Place", "City"]);
+	});
+
+	it("says graphs once, by their number where it is known", () => {
+		expect(labels("graphs", [])).toEqual(["Graphs"]);
+		expect(labels("graphs", ["graphs"], ["1 graph"])).toEqual(["1 graph"]);
+		expect(tileTags("graphs", [], ["2 graphs"])).toEqual([{ id: "graphs", label: "2 graphs" }]);
+		expect(labels("graphs", ["GRAPHS", "City"])).toEqual(["Graphs", "City"]);
 	});
 
 	it("is found by its tags and by what Roswaal sees in it", () => {

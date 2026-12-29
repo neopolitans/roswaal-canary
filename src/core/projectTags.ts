@@ -24,8 +24,6 @@ export type ProjectTag = MadeTag | typeof LEGENDARY | (string & {});
 /** The most on one project, and the longest a tag may be. */
 export const TAGS_MOST = 12;
 export const TAG_LONGEST = 24;
-/** How many of Roswaal's own fit on a tile's picture. */
-export const ON_PICTURE = 3;
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -63,47 +61,58 @@ export function cleanTags(value: unknown): ProjectTag[] {
 /** Whether a tag is one of Roswaal's own. */
 export const isRoswaals = (tag: string): boolean => ROSWAALS.includes(tag);
 
-/** What a tile shows on its picture, by the class its colour and icon go by. */
-export interface PictureTag {
-	id: ProjectKind | "build" | "sculpt" | "sketch";
+/** The tags that have a sign and a colour, by the class those go by. */
+export type TagId = ProjectKind | "build" | "sculpt" | "sketch" | "legendary";
+
+/** A tag as a tile shows it. */
+export interface TileTag {
+	/** Absent for a word of somebody's own, which has no sign. */
+	id?: TagId;
 	label: string;
 }
 
-/** Each one's sign, by its name in `icons.tsx`: the first three as the 3D view's modes have them. */
+/** Each one's sign, by its name in `icons.tsx`: the three it was made with as the 3D view's modes have them. */
 export const TAG_GLYPH = {
+	legendary: "star",
 	build: "instance",
 	sculpt: "shapes",
 	sketch: "sketch",
 	place: "instance",
 	graphs: "graph",
 	lune: "moon",
-} as const satisfies Record<PictureTag["id"], string>;
+} as const satisfies Record<TagId, string>;
+
+/** "2 graphs", as `projectCounts` says it, or an example's tags do. */
+const isCount = (tag: string): boolean => /^\d+ graphs?$/.test(tag);
 
 /**
- * A project's tags as a tile shows them: what it is on the picture, and the
- * rest under its name. A place says "Place" only until it is said what was
- * made in it, which says more; Graphs and Lune stay beside that. Legendary has
- * a place of its own, and takes none of theirs.
+ * A project's tags in the order a tile has them: Legendary, what it was made
+ * with, what Roswaal sees in it, words of one's own, and counts. A place says
+ * "Place" only until it is said what was made in it, and graphs are said once,
+ * by their number where that is known.
  */
-export function shownTags(
+export function tileTags(
 	kind: ProjectKind | undefined,
 	tags: readonly string[],
-): { picture: PictureTag[]; under: string[]; legendary: boolean } {
-	const made = MADE_TAGS.filter((one) => hasTag(tags, one));
-	const all: PictureTag[] = made.map((label) => ({
-		id: label.toLowerCase() as PictureTag["id"],
-		label,
-	}));
-	if (kind && !(kind === "place" && made.length > 0))
-		all.push({ id: kind, label: KIND_LABEL[kind] });
-	const over = all.slice(ON_PICTURE).map((one) => one.label);
-	const said = [LEGENDARY, ...all.map((one) => one.label)];
-	return {
-		picture: all.slice(0, ON_PICTURE),
-		// A word of one's own that the picture says already is not said twice.
-		under: [...over, ...tags.filter((one) => !hasTag(said, one))],
-		legendary: hasTag(tags, LEGENDARY),
-	};
+	counts: readonly string[] = [],
+): TileTag[] {
+	const numbers = [...new Set([...tags.filter(isCount), ...counts])];
+	const own = (label: string): TileTag => ({ id: label.toLowerCase() as TagId, label });
+	const first = [LEGENDARY, ...MADE_TAGS].filter((one) => hasTag(tags, one));
+	const seen =
+		!kind ||
+		(kind === "place" && MADE_TAGS.some((one) => first.includes(one))) ||
+		(kind === "graphs" && numbers.some(isCount))
+			? []
+			: [{ id: kind, label: KIND_LABEL[kind] }];
+	const said = [...first, ...seen.map(({ label }) => label)];
+	if (numbers.some(isCount)) said.push(KIND_LABEL.graphs);
+	return [
+		...first.map(own),
+		...seen,
+		...tags.filter((one) => !isCount(one) && !hasTag(said, one)).map((label) => ({ label })),
+		...numbers.map((label) => (isCount(label) ? { id: "graphs" as const, label } : { label })),
+	];
 }
 
 /** Every tag a project is found by: those it was given, and what Roswaal sees in it. */

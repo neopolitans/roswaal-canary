@@ -29,8 +29,8 @@
 import { DEMANDING, DEMO_PROJECTS } from "../demoProjects.js";
 import { EMPTY_SERVICES, EMPTY_VARIABLES, emptyModules } from "../panelHints.js";
 import type { ProjectKind } from "../projectKind.js";
-import { LEGENDARY, shownTags, TAG_GLYPH } from "../projectTags.js";
-import type { Target } from "../schema.js";
+import { TAG_GLYPH, tileTags } from "../projectTags.js";
+
 import {
 	type NodePreview,
 	type PreviewOptions,
@@ -129,23 +129,15 @@ export type LayoutCard =
 	 */
 	| {
 			t: "intro";
-			mine: { name: string; note?: string; kind: ProjectKind; tags: string[] }[];
+			mine: { name: string; note?: string; folder?: string; kind: ProjectKind; tags: string[] }[];
 			menu?: ToolbarItem[];
+			/** The installed editor's first page, with no project open: `ProjectPicker`. */
+			start?: boolean;
+			/** The line a path is typed in, open: `ProjectPathLine`. */
+			path?: ToolbarItem[];
 			/** The mark in the web app's blue, as `MarkedLogo` draws it there. */
 			tint?: "preview";
-	  }
-	/** The installed editor with no project open: `ProjectPicker`. */
-	| { t: "start"; row: ToolbarItem[]; recent: StartRecent[] };
-
-/** A recent project's card on the start page. */
-export interface StartRecent {
-	name: string;
-	path: string;
-	target: Target;
-	graphs: number;
-	/** When it was opened, as the card says it: "2 hours ago". */
-	when: string;
-}
+	  };
 
 export interface LayoutRegion extends LayoutPart {
 	kind: RegionKind;
@@ -233,10 +225,14 @@ export function layoutIcons(spec: LayoutSpec): string[] {
 		...(region.clusters ?? []).flatMap((cluster) => glyphsOf(cluster.items)),
 		...(region.card?.t === "project" ? glyphsOf(region.card.rows) : []),
 		...(region.card?.t === "intro"
-			? ["chevron", "close", "palette", "document", ...glyphsOf(region.card.menu ?? [])]
-			: []),
-		...(region.card?.t === "start"
-			? ["folder", "document", "palette", "close", ...glyphsOf(region.card.row)]
+			? [
+					"chevron",
+					"close",
+					"palette",
+					"document",
+					...(region.card.path ? ["folder"] : []),
+					...glyphsOf([...(region.card.menu ?? []), ...(region.card.path ?? [])]),
+				]
 			: []),
 	]);
 }
@@ -252,10 +248,12 @@ export function layoutControls(spec: LayoutSpec): string[] {
 		...listedRegions(spec).map((part) => part.name),
 		...spec.regions.flatMap((region) =>
 			region.card?.t === "intro"
-				? [...Object.values(INTRO_HEAD).map((part) => part.name), ...named(region.card.menu ?? [])]
-				: region.card?.t === "start"
-					? named(region.card.row)
-					: [],
+				? [
+						...Object.values(INTRO_HEAD).map((part) => part.name),
+						...named(region.card.menu ?? []),
+						...named(region.card.path ?? []),
+					]
+				: [],
 		),
 	];
 }
@@ -329,8 +327,6 @@ function cardHtml(card: LayoutCard, art: ToolbarArt, preview?: PreviewOptions): 
 	switch (card.t) {
 		case "intro":
 			return introHtml(card, art);
-		case "start":
-			return startHtml(card, art);
 		case "project":
 			return panel(
 				"tree",
@@ -503,6 +499,7 @@ function projectTileHtml(
 		/** An example's words, under its name. */
 		what?: string;
 		note?: string;
+		folder?: string;
 		kind: ProjectKind;
 		tags: string[];
 		demanding?: string;
@@ -512,31 +509,30 @@ function projectTileHtml(
 	art: ToolbarArt,
 	attributes = "",
 ): string {
-	const shown = shownTags(tile.kind, tile.tags);
-	const kinds = shown.picture
-		.map(
-			({ id, label }) =>
-				`<span class="project-kind ${id}">${glyphHtml(TAG_GLYPH[id], 12, art)}${label}</span>`,
+	const tags = tileTags(tile.kind, tile.tags)
+		.map(({ id, label }) =>
+			id === undefined
+				? `<span>${escapeXml(label)}</span>`
+				: `<span class="${id === "legendary" ? "legendary-chip" : `project-kind ${id}`}">` +
+					`${glyphHtml(TAG_GLYPH[id], 12, art)}${escapeXml(label)}</span>`,
 		)
 		.join("");
 	const warning =
 		tile.demanding === undefined
 			? ""
-			: `<span class="demanding-chip"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">` +
+			: `<span class="demanding-chip bare" title="${DEMANDING.spoken}"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">` +
 				`<path d="${DEMANDING.sign}" fill="currentColor" fill-rule="evenodd"/></svg>` +
-				`<span aria-hidden="true">${DEMANDING.label}</span><span class="visually-hidden">${DEMANDING.spoken}</span></span>`;
-	const legendary = !shown.legendary
-		? ""
-		: `<span class="legendary-chip${tile.demanding ? " bare" : ""}">${glyphHtml("star", 12, art)}${tile.demanding ? "" : LEGENDARY}</span>`;
-	const detail =
-		tile.detail === undefined ? "" : `<span class="detail-chip">${escapeXml(tile.detail)}</span>`;
+				`<span class="visually-hidden">${DEMANDING.spoken}</span></span>`;
 	return (
 		`<div class="project-tile${on ? " on" : ""}"${attributes}><button type="button" class="project-tile-open"${INERT}>` +
-		`<span class="project-tile-picture"><span class="project-picture-foot"><span class="project-kinds">${kinds}</span>${detail}${tile.demanding ? legendary : ""}</span>${tile.demanding ? warning : legendary}</span>` +
+		`<span class="project-tile-picture">${warning}</span>` +
 		`<span class="project-tile-name">${escapeXml(tile.name)}</span>` +
 		(tile.what ? `<span class="project-tile-about">${escapeXml(tile.what)}</span>` : "") +
 		(tile.note ? `<span class="project-tile-note">${escapeXml(tile.note)}</span>` : "") +
-		`<span class="project-tags">${shown.under.map((tag) => `<span>${escapeXml(tag)}</span>`).join("")}</span></button></div>`
+		(tile.folder
+			? `<span class="project-tile-folder"><bdi dir="ltr">${escapeXml(tile.folder)}</bdi></span>`
+			: "") +
+		`</button><span class="project-tags project-tags--tile">${tags}</span></div>`
 	);
 }
 
@@ -554,7 +550,9 @@ function exampleTilesHtml(art: ToolbarArt): string {
 function introHtml(card: Extract<LayoutCard, { t: "intro" }>, art: ToolbarArt): string {
 	const shelf = (label: string, tiles: string) =>
 		`<section class="intro-shelf"><h2>${escapeXml(label)}</h2><div class="project-grid">${tiles}</div></section>`;
-	const mine = card.mine.map((one, i) => projectTileHtml(one, i === 0, art)).join("");
+	const mine = card.mine
+		.map((one, i) => projectTileHtml(one, i === 0 && !card.start, art))
+		.join("");
 	// A divider in the list starts the menu's next section.
 	const sections: ToolbarItem[][] = [[]];
 	for (const entry of card.menu ?? []) {
@@ -591,62 +589,30 @@ function introHtml(card: Extract<LayoutCard, { t: "intro" }>, art: ToolbarArt): 
 		) +
 		button(glyphHtml("more", 18, art), INTRO_HEAD.more, "with-icon intro-more") +
 		`</div>${button(glyphHtml("settings", 16, art), INTRO_HEAD.settings, "icon-only intro-settings")}` +
-		`<button type="button" class="tb primary intro-done"${INERT}>Done</button></header>` +
+		(card.start
+			? ""
+			: `<button type="button" class="tb primary intro-done"${INERT}>Done</button>`) +
+		`</header>${card.path ? pathLineHtml(card.path, art) : ""}` +
 		`<div class="intro-body" style="overflow:hidden">${shelf(card.tint ? "In this browser" : "Recent", mine)}` +
 		`${shelf("Examples", exampleTilesHtml(art))}</div></div></div>`
 	);
 }
 
-/** The chip saying what a project compiles for, as `RuntimeChip` draws it. */
-function runtimeChipHtml(target: Target): string {
-	return `<span class="runtime-chip runtime-chip-${target}">${target === "lune" ? "Lune" : "Roblox"}</span>`;
-}
-
-/** The start page the installed editor shows with no project open: `ProjectPicker`. */
-function startHtml(card: Extract<LayoutCard, { t: "start" }>, art: ToolbarArt): string {
-	const row = card.row
-		.map((item) => {
-			if (item.t !== "field") return itemsHtml([item], art);
-			const tie = item.name
-				? ` data-control="${escapeXml(controlKey(item.name))}" data-name="${escapeXml(item.name)}"`
-				: "";
-			return (
-				`<span class="start-field"${tie}>${glyphHtml("folder", 16, art)}` +
-				`<input${INERT} readonly placeholder="${escapeXml(item.text)}" style="pointer-events:none"></span>`
-			);
-		})
-		.join("");
-	const icon = (name: string, title: string) =>
-		`<button type="button" class="tb icon-only"${INERT} title="${title}">${glyphHtml(name, 16, art)}</button>`;
-	const chrome =
-		`<div class="window-chrome"><div class="floating-tools"><div class="tool-group mark-group">` +
-		`<span class="logo window-mark">${art.mark}<span class="window-name">Roswaal</span>` +
-		`<span class="version">${escapeXml(art.version)}</span></span></div><span class="spacer"></span>` +
-		`<div class="tool-group">${icon("document", "Docs")}${icon("palette", "Node Design")}</div></div></div>`;
-	const recent = card.recent
-		.map(
-			(one) =>
-				`<div class="start-tile"><button type="button" class="start-tile-open"${INERT}>` +
-				`<span class="start-tile-name">${escapeXml(one.name)}</span>` +
-				`<span class="start-tile-path">${escapeXml(one.path)}</span>` +
-				`<span class="start-tile-meta">${runtimeChipHtml(one.target)}<span>${one.graphs} graphs</span>` +
-				`<span class="start-faint">· ${escapeXml(one.when)}</span></span></button></div>`,
-		)
-		.join("");
-	const section = (label: string, count?: number) =>
-		`<div class="start-section"><span>${label}</span>${count === undefined ? "" : `<span class="start-count">${count}</span>`}</div>`;
+/** The line a project's path is typed in, as `ProjectPathLine` draws it before anything is. */
+function pathLineHtml(row: ToolbarItem[], art: ToolbarArt): string {
+	const drawn = row.map((item) => {
+		if (item.t !== "field") return itemsHtml([item], art);
+		const tied = item.name
+			? ` data-control="${escapeXml(controlKey(item.name))}" data-name="${escapeXml(item.name)}"`
+			: "";
+		return (
+			`<span class="start-field"${tied}>${glyphHtml("folder", 16, art)}` +
+			`<input${INERT} readonly placeholder="${escapeXml(item.text)}" style="pointer-events:none"></span>`
+		);
+	});
 	return (
-		`<div class="start-page">${chrome}<div class="start-scroll" style="overflow:hidden"><div class="start-column">` +
-		`<div class="start-hero">${markAt(44, art)}<div><h1>Roswaal</h1>` +
-		`<p>Visual scripting for Luau. Open a Roblox repository, or a Lune one; Roswaal writes the Luau, and Rojo does the rest.</p></div></div>` +
-		`<div class="start-card start-open"><span class="start-label">Open a project</span>` +
-		`<div class="start-row">${row}</div>` +
-		`<p class="start-verdict"><span class="start-dot"></span>Type a folder's path, or Browse… for your computer's own dialog.</p></div>` +
-		(recent
-			? `${section("Recent", card.recent.length)}<div class="start-cards">${recent}</div>`
-			: "") +
-		`${section("Examples")}<div class="project-grid">${exampleTilesHtml(art)}</div>` +
-		`</div></div></div>`
+		`<div class="intro-path"><div class="start-row">${drawn.join("")}</div>` +
+		`<p class="start-verdict"><span class="start-dot"></span>Type or paste a folder's path.</p></div>`
 	);
 }
 
@@ -1696,13 +1662,41 @@ function withProjects(
 }
 
 /** The installed editor's panel: the projects opened before, and the examples. */
+const MY_GAME = "C:\\Users\\you\\Projects\\my-game";
+const LOBBY = "C:\\Users\\you\\Projects\\lobby";
 const PROJECTS_LOCAL: Extract<LayoutCard, { t: "intro" }> = {
 	t: "intro",
 	mine: [
-		{ name: "my-game", note: "Open now", kind: "place", tags: ["14 graphs"] },
-		{ name: "lobby", note: "yesterday", kind: "graphs", tags: ["6 graphs"] },
+		{ name: "my-game", note: "Open now", folder: MY_GAME, kind: "place", tags: ["14 graphs"] },
+		{ name: "lobby", note: "yesterday", folder: LOBBY, kind: "graphs", tags: ["6 graphs"] },
 	],
 };
+
+/** The Open menu in an installed Roswaal, as `App.tsx` and `IntroPanel` fill it. */
+const PROJECT_MENU_LOCAL: ToolbarItem[] = [
+	{
+		t: "button",
+		text: "Open Folder…",
+		icon: "folderOpen",
+		name: "Open Folder…",
+		what: "A folder, chosen with your computer's own dialog.",
+	},
+	{
+		t: "button",
+		text: "Open model file…",
+		icon: "instance",
+		name: "Open model file…",
+		what: "A .rbxm or .rbxmx, by itself.",
+	},
+	{ t: "divider" },
+	{
+		t: "button",
+		text: "Type a Path…",
+		icon: "keyboard",
+		name: "Type a Path…",
+		what: "A folder's path, typed or pasted.",
+	},
+];
 
 /** The web app's panel: a project the browser keeps, and the examples. */
 const PROJECTS_WEB: Extract<LayoutCard, { t: "intro" }> = {
@@ -1754,11 +1748,17 @@ export const WALK_PROJECTS: LayoutSpec = withProjects(
 	PROJECTS_LOCAL,
 );
 
-/** The start page the installed editor shows with no project open. */
+/** The same with its Open menu open. */
+export const WALK_PROJECT_MENU: LayoutSpec = withProjects(EDITOR_LAYOUT, "walk-project-menu", {
+	...PROJECTS_LOCAL,
+	menu: PROJECT_MENU_LOCAL,
+});
+
+/** The first page of the installed editor, with no project open and a path about to be typed. */
 export const WALK_START: LayoutSpec = {
 	id: "walk-start",
 	title: "The start page",
-	summary: "What the installed editor shows with no project open.",
+	summary: "The projects panel, with no project open behind it.",
 	device: "desktop",
 	columns: "minmax(0, 1fr)",
 	rows: "minmax(0, 1fr)",
@@ -1767,8 +1767,9 @@ export const WALK_START: LayoutSpec = {
 			kind: "panel",
 			at: [1, 2, 1, 2],
 			card: {
-				t: "start",
-				row: [
+				t: "intro",
+				start: true,
+				path: [
 					{ t: "field", text: "C:\\path\\to\\project", name: "Path", what: "The folder to open." },
 					{
 						t: "button",
@@ -1785,21 +1786,15 @@ export const WALK_START: LayoutSpec = {
 						what: "Opens it; Create for an empty folder or one not there yet, Initialise for one with files that is not a project yet.",
 					},
 				],
-				recent: [
+				mine: [
 					{
 						name: "my-game",
-						path: "C:\\Users\\you\\Projects\\my-game",
-						target: "roblox",
-						graphs: 14,
-						when: "2 hours ago",
+						note: "2 hours ago",
+						folder: MY_GAME,
+						kind: "place",
+						tags: ["14 graphs"],
 					},
-					{
-						name: "lobby",
-						path: "C:\\Users\\you\\Projects\\lobby",
-						target: "roblox",
-						graphs: 6,
-						when: "yesterday",
-					},
+					{ name: "lobby", note: "yesterday", folder: LOBBY, kind: "graphs", tags: ["6 graphs"] },
 				],
 			},
 		},
@@ -1847,6 +1842,7 @@ export const WALK_PROJECT_MENU_TABLET: LayoutSpec = withProjects(
 export const WALK_WINDOWS: LayoutSpec[] = [
 	WALK_EDITOR,
 	WALK_PROJECTS,
+	WALK_PROJECT_MENU,
 	WALK_START,
 	WALK_EDITOR_WEB,
 	WALK_PROJECTS_WEB,

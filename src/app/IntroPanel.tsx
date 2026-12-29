@@ -28,10 +28,11 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { VERSION } from "../cli/version.js";
 import { DEMO_PROJECTS, type DemoProject } from "../core/demoProjects.js";
+import { errorMessage } from "../core/errorMessage.js";
 import type { AboutChange, ProjectAbout } from "../core/projectAbout.js";
 import { type ProjectFacts, projectCounts, projectKind } from "../core/projectKind.js";
 import { findableTags } from "../core/projectTags.js";
-import { api, type ProjectLook } from "./api.js";
+import { api, type NewProjectChoice, type ProjectLook } from "./api.js";
 import { cx } from "./cx.js";
 import { ExampleSheet } from "./ExampleSheet.jsx";
 import { evictionNoteHere, sizeText } from "./evictionNote.js";
@@ -49,6 +50,7 @@ import { MarkMenu } from "./MarkMenu.jsx";
 import { MenuButton } from "./Menu.jsx";
 import type { MenuEntry, MenuSection } from "./menuModel.js";
 import { NewBuildBanner } from "./NewBuildBanner.jsx";
+import { ProjectPathLine } from "./ProjectPathLine.jsx";
 import { ProjectTile } from "./ProjectTile.jsx";
 import {
 	type EditorOpener,
@@ -57,12 +59,13 @@ import {
 	switchMode,
 	whenEditorOpens,
 } from "./pageHost.jsx";
-import { IS_STATIC_HOST, type Page, pageHref } from "./pages.js";
+import { guardLeave, IS_STATIC_HOST, type Page, pageHref, pageTarget } from "./pages.js";
 import { MarkedLogo } from "./previewBuild.jsx";
 import { hasAll, PickedTags, TagFilterMenu, wordsUsed } from "./projectFilter.jsx";
-import { tilePictures } from "./projectPictures.js";
+import { movePicture, tilePictures } from "./projectPictures.js";
+import { folderPin, keptPin, pinnedFirst, pinProject, usePinned } from "./projectPins.js";
 import { AboutWindow } from "./projectTagEditor.jsx";
-import { openedAt, projectName, recentProjects, sinceOpened } from "./recents.js";
+import { moveRecent, openedAt, projectName, recentProjects, sinceOpened } from "./recents.js";
 
 /** What each surface calls itself, for the way to it. */
 const SURFACE_NAME: Record<Page, string> = {
@@ -144,6 +147,19 @@ export interface IntroPanelProps {
 	 * gallery): Done is Back, to this, and More has no This project.
 	 */
 	onBack?: () => void;
+	/**
+	 * The first page of an installed Roswaal, with no project open
+	 * (`ProjectPicker`): no Done, a welcome where nothing was opened yet, and
+	 * the ways on from here at the foot.
+	 */
+	start?: boolean;
+	/**
+	 * Opens, or makes, the project at a path that was typed, answering whether
+	 * it did. An installed Roswaal's: the website is never told a path.
+	 */
+	onPath?: (root: string, how: boolean | NewProjectChoice) => Promise<boolean>;
+	/** What the editor is doing, such as opening a project. */
+	doing?: string | null;
 	/** The 1.2.0 layout: the mark has its menu here too. */
 	markMenu?: boolean;
 	/** File inputs those need, which outlast the menu that presses them. */
@@ -190,8 +206,14 @@ interface Telling {
 	save: (change: AboutChange) => Promise<ProjectAbout>;
 }
 
+/** What the menus and a lost project's tile call it. */
+const TAKE_OFF = "Take off the List";
+
 /** What the menus call the window. */
 const TELL = "Note and Tags…";
+
+/** How many recent projects are looked at together. */
+const LOOKS_AT_ONCE = 6;
 
 /** What to say when there is nothing to list: how a project is opened, or where. */
 function emptyReason(surface: Page): string {
@@ -208,13 +230,13 @@ function emptyReason(surface: Page): string {
 export async function openingTile(
 	open: () => Promise<boolean>,
 	opened: () => void,
-	failed: () => void,
+	failed: (why: unknown) => void,
 ): Promise<void> {
 	let did: boolean;
 	try {
 		did = await open();
-	} catch {
-		failed();
+	} catch (err) {
+		failed(err);
 		return;
 	}
 	if (did) opened();
@@ -224,11 +246,13 @@ export function IntroPanel(props: IntroPanelProps) {
 	const { surface, current, facts, onOpen, onForget, folders, onOpenFolder, onHome, onClose } =
 		props;
 
-	const [recent] = useState<string[]>(() => recentProjects());
-	const [pictures] = useState(() => tilePictures(EXAMPLE_PICTURES));
+	const { start } = props;
+	const [recent, setRecent] = useState<string[]>(() => recentProjects());
+	const [pictures, setPictures] = useState(() => tilePictures(EXAMPLE_PICTURES));
 	// What each recent project is, asked once. Absent until the host answers.
 	const [looks, setLooks] = useState<Record<string, ProjectLook>>({});
 	const canInspect = useHostCan("inspect");
+	const canBrowse = useHostCan("browse");
 	// Demo folder name -> its root here. Empty until the host answers.
 	const [demoRoots, setDemoRoots] = useState<Record<string, string>>({});
 	// The kept project a Delete is being asked about.
@@ -240,6 +264,10 @@ export function IntroPanel(props: IntroPanelProps) {
 	const [trouble, setTrouble] = useState<string | null>(null);
 	// A recent project or folder that could not be opened, and so is offered for removal.
 	const [gone, setGone] = useState<string | null>(null);
+	// The one being opened, whose tile says so.
+	const [opening, setOpening] = useState<string | null>(null);
+	// The line a path is typed in.
+	const [pathOpen, setPathOpen] = useState(false);
 	// Roots taken off the list in this panel, so the tile goes at once.
 	const [dropped, setDropped] = useState<string[]>([]);
 	// What the search and the filter keep.
@@ -271,18 +299,24 @@ export function IntroPanel(props: IntroPanelProps) {
 		};
 	}, []);
 
-	// The tiles' details. One question each, all at once: six at most.
+	// The tiles' details, one question each and a few at once: with those that
+	// are pinned the list can be long.
 	useEffect(() => {
 		if (!canInspect) return;
 		let live = true;
-		for (const root of recent) {
-			void api.inspectProject(root).then(
-				(look) => live && setLooks((all) => ({ ...all, [root]: look })),
-				() => {
+		const waiting = [...recent];
+		const ask = async () => {
+			for (let root = waiting.shift(); live && root !== undefined; root = waiting.shift()) {
+				const at = root;
+				try {
+					const look = await api.inspectProject(at);
+					if (live) setLooks((all) => ({ ...all, [at]: look }));
+				} catch {
 					// Unanswered, the tile shows its name alone.
-				},
-			);
-		}
+				}
+			}
+		};
+		for (let i = 0; i < LOOKS_AT_ONCE; i++) void ask();
 		return () => {
 			live = false;
 		};
@@ -306,11 +340,12 @@ export function IntroPanel(props: IntroPanelProps) {
 			if (telling) setTelling(null);
 			else if (deleting) setDeleting(null);
 			else if (sheet) setSheet(null);
+			else if (pathOpen) setPathOpen(false);
 			else onClose();
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [onClose, sheet, deleting, telling, busy]);
+	}, [onClose, sheet, deleting, telling, busy, pathOpen]);
 
 	// Open a project from whichever window this is.
 	//
@@ -318,17 +353,23 @@ export function IntroPanel(props: IntroPanelProps) {
 	// point the daemon at it, then open the editor, which adopts what the
 	// daemon has.
 	const open = (root: string) => {
+		if (opening !== null) return;
 		if (onOpen) {
 			setTrouble(null);
 			// A project that would not open leaves the panel where it is, with
 			// the entry still on screen to take off the list — closing would
 			// hide the one thing left to do about it behind opening the panel
 			// again.
+			setOpening(root);
 			void openingTile(
 				() => onOpen(root),
 				onClose,
-				() => setGone(root),
-			);
+				(err) => {
+					setGone(root);
+					// The first page has nothing else that says why.
+					if (start) setTrouble(`${projectName(root)} was not opened. ${errorMessage(err)}`);
+				},
+			).finally(() => setOpening(null));
 			return;
 		}
 		// The editor is open behind this mode: it opens the project itself, so
@@ -400,6 +441,7 @@ export function IntroPanel(props: IntroPanelProps) {
 		setTrouble(null);
 		try {
 			if (keptHere) setShelf(await keptHere.remove(entry.id));
+			pinProject(keptPin(entry.id), false);
 		} catch (err) {
 			setTrouble(`${entry.name} was not deleted. ${(err as Error).message}`);
 		}
@@ -515,15 +557,34 @@ export function IntroPanel(props: IntroPanelProps) {
 			},
 		});
 	};
-	/** A tile's own menu: its note and tags, and taking it off the list or deleting it. */
-	const tileMenu = (name: string, tell: () => void, last?: MenuEntry) => (
+	// Pinned ones stand first. A key is null for what has no lasting place on a list yet.
+	const pins = usePinned();
+	const pinOf = (key: string | null) =>
+		key === null
+			? undefined
+			: { on: pins.includes(key), onToggle: () => pinProject(key, !pins.includes(key)) };
+	/** A tile's own menu: its note and tags, its pin, and taking it off the list or deleting it. */
+	const tileMenu = (
+		name: string,
+		tell: () => void,
+		pin: ReturnType<typeof pinOf>,
+		last?: MenuEntry,
+	) => (
 		<MenuButton
 			label={<Icon name="more" size={16} />}
 			title={`More for ${name}`}
 			align="end"
 			className="icon-only project-more"
 			chevron={false}
-			sections={[{ entries: [{ label: TELL, icon: "note", run: tell }] }, { entries: [last] }]}
+			sections={[
+				{
+					entries: [
+						{ label: TELL, icon: "note", run: tell },
+						pin && { label: pin.on ? "Unpin" : "Pin", icon: "pin", run: pin.onToggle },
+					],
+				},
+				{ entries: [last] },
+			]}
 		/>
 	);
 
@@ -561,6 +622,43 @@ export function IntroPanel(props: IntroPanelProps) {
 			setBusy(false);
 		}
 	};
+
+	/** A recent project that was moved or renamed: its folder is chosen, and its tile stands for that. */
+	const findIt = async (root: string) => {
+		setTrouble(null);
+		try {
+			const { path } = await chooseFolder();
+			if (path === null) return;
+			const look = await api.inspectProject(path);
+			if (!look.initialised) {
+				setTrouble(`There is no Roswaal project in ${path}.`);
+				return;
+			}
+			moveRecent(root, look.root);
+			movePicture(root, look.root);
+			setPictures(tilePictures(EXAMPLE_PICTURES));
+			setDropped((was) => was.filter((one) => one !== look.root));
+			setRecent(recentProjects());
+			setGone(null);
+		} catch (err) {
+			setTrouble(errorMessage(err));
+		}
+	};
+	const takePath = async (root: string, how: boolean | NewProjectChoice) => {
+		if (await props.onPath?.(root, how)) onClose();
+	};
+	const openSections: MenuSection[] | undefined = props.open && [
+		...props.open,
+		{
+			entries: [
+				!!props.onPath && {
+					label: "Type a Path…",
+					icon: "keyboard" as const,
+					run: () => setPathOpen(true),
+				},
+			],
+		},
+	];
 
 	const forgetButton = (name: string, forget: () => void) => (
 		<button
@@ -666,6 +764,193 @@ export function IntroPanel(props: IntroPanelProps) {
 	};
 	const wordmark = <span className="intro-name">Roswaal</span>;
 
+	// One's own, the open one first, in one list so that a pin counts the same for all.
+	const ownPin = own ? pinOf(openEntry ? keptPin(openEntry.id) : keptHere ? null : own) : undefined;
+	const mineTiles = pinnedFirst(
+		[
+			...(own && ownShown
+				? [
+						{
+							key: openEntry ? keptPin(openEntry.id) : own,
+							tile: (
+								<ProjectTile
+									key={own}
+									name={projectName(own)}
+									note={
+										openEntry
+											? `Open now · ${sizeText(openEntry.bytes)}`
+											: shelf?.folder
+												? "Open now · A folder"
+												: "Open now"
+									}
+									about={ownFacts.note}
+									picture={pictures[own]}
+									kind={projectKind(ownFacts)}
+									tags={ownFacts.tags}
+									counts={projectCounts(ownFacts)}
+									current
+									onOpen={onClose}
+									pin={ownPin}
+									onMore={() => tellRoot(own, "Open now")}
+									action={
+										facts && tileMenu(projectName(own), () => tellRoot(own, "Open now"), ownPin)
+									}
+								/>
+							),
+						},
+					]
+				: []),
+			...othersShown.map((one) => {
+				const tell = () =>
+					tellKept(one, one.savedAt === null ? undefined : sinceOpened(one.savedAt));
+				return {
+					key: keptPin(one.id),
+					tile: (
+						<ProjectTile
+							key={one.id}
+							name={one.name}
+							note={[one.savedAt === null ? null : sinceOpened(one.savedAt), sizeText(one.bytes)]
+								.filter(Boolean)
+								.join(" · ")}
+							about={one.note}
+							picture={pictures[one.root]}
+							tags={one.tags}
+							disabled={busy}
+							elsewhere={one.elsewhere}
+							title={
+								one.elsewhere
+									? `${one.name} is open in another tab. Open it here instead…`
+									: `Open ${one.name}`
+							}
+							onOpen={() => void takeKept(one)}
+							pin={pinOf(keptPin(one.id))}
+							onMore={one.elsewhere ? undefined : tell}
+							// Not changed or deleted from under the tab that has it.
+							action={
+								!one.elsewhere &&
+								tileMenu(one.name, tell, pinOf(keptPin(one.id)), {
+									label: "Delete…",
+									icon: "remove",
+									danger: true,
+									disabled: busy,
+									run: () => setDeleting(one),
+								})
+							}
+						/>
+					),
+				};
+			}),
+			...offeredShown.map((folder) => ({
+				key: folderPin(folder.id),
+				tile: (
+					<ProjectTile
+						key={folder.id}
+						name={folder.name}
+						note={
+							folder.id === gone
+								? "Could not be opened"
+								: folder.granted
+									? "A folder on your machine"
+									: "Needs permission"
+						}
+						noPicture="Folder"
+						gone={folder.id === gone}
+						title={
+							folder.granted
+								? `Open ${folder.name} again`
+								: `Open ${folder.name} again. Your browser will ask first.`
+						}
+						onOpen={() => takeFolder(folder)}
+						pin={pinOf(folderPin(folder.id))}
+						action={forgetButton(folder.name, () => {
+							pinProject(folderPin(folder.id), false);
+							void folder.forget();
+							setDropped((was) => [...was, folder.id]);
+						})}
+					/>
+				),
+			})),
+			...listedShown.map((root) => {
+				const look = lookOf(root);
+				const missing = look.exists === false || look.directory === false;
+				// Nothing to open is at its path: it is looked for, or let go of.
+				const lost = missing || (look.initialised === false && root !== current);
+				const at = openedAt(root);
+				const tell = () => tellRoot(root, at === null ? undefined : sinceOpened(at));
+				const drop = () => {
+					onForget?.(root);
+					setDropped((was) => [...was, root]);
+					if (gone === root) setGone(null);
+				};
+				return {
+					key: root,
+					tile: (
+						<ProjectTile
+							key={root}
+							name={projectName(root)}
+							note={
+								root === current
+									? "Open now"
+									: root === opening
+										? "Opening…"
+										: missing
+											? "Not found at this path"
+											: lost
+												? "No Roswaal project here now"
+												: root === gone
+													? "Could not be opened"
+													: at === null
+														? undefined
+														: sinceOpened(at)
+							}
+							folder={root}
+							about={look.note}
+							picture={pictures[root]}
+							kind={projectKind(look)}
+							tags={look.tags}
+							counts={projectCounts(look)}
+							current={root === current}
+							gone={lost || root === gone}
+							title={root}
+							onOpen={() => (root === current ? onClose() : open(root))}
+							pin={lost ? undefined : pinOf(root)}
+							onMore={tell}
+							// What is not there says what can be done about it, at once.
+							foot={
+								(lost || root === gone) && (
+									<>
+										{lost && canBrowse && (
+											<button type="button" className="tb" onClick={() => void findIt(root)}>
+												Find It…
+											</button>
+										)}
+										{onForget && (
+											<button type="button" className="tb" onClick={drop}>
+												{TAKE_OFF}
+											</button>
+										)}
+									</>
+								)
+							}
+							action={
+								!lost &&
+								root !== gone &&
+								tileMenu(
+									projectName(root),
+									tell,
+									pinOf(root),
+									onForget && { label: TAKE_OFF, icon: "close", run: drop },
+								)
+							}
+						/>
+					),
+				};
+			}),
+		],
+		pins,
+		({ key }) => key,
+	);
+
 	return (
 		<div className="intro-backdrop">
 			<div className="intro-panel" role="dialog" aria-label="Projects">
@@ -695,7 +980,7 @@ export function IntroPanel(props: IntroPanelProps) {
 					</span>
 					{wide ? find : <span className="intro-gap" />}
 					<div className="intro-actions">
-						{props.open && (
+						{openSections && (
 							<MenuButton
 								label={
 									<>
@@ -709,7 +994,7 @@ export function IntroPanel(props: IntroPanelProps) {
 								className="intro-open"
 								menuClassName="intro-menu"
 								chevron={!phone && roomy}
-								sections={props.open}
+								sections={openSections ?? []}
 							/>
 						)}
 						{props.onNew && (
@@ -751,7 +1036,7 @@ export function IntroPanel(props: IntroPanelProps) {
 							<Icon name="settings" size={16} />
 						</button>
 					)}
-					{props.onBack ? (
+					{start ? null : props.onBack ? (
 						<button
 							type="button"
 							className="tb primary with-icon intro-done"
@@ -784,153 +1069,25 @@ export function IntroPanel(props: IntroPanelProps) {
 					/>
 				)}
 				<PickedTags picked={picked} showing={mineShown + demosShown.length} onPick={setPicked} />
+				{pathOpen && (
+					<ProjectPathLine
+						busy={props.doing ?? null}
+						onOpen={(root, how) => void takePath(root, how)}
+						onClose={() => setPathOpen(false)}
+					/>
+				)}
 				{props.children}
 
 				<div className="intro-body">
 					{trouble !== null && !sheet && <p className="intro-trouble">{trouble}</p>}
+					{start && !pathOpen && mine === 0 && !words && picked.length === 0 && (
+						<Welcome open={openSections ?? []} onNew={props.onNew} />
+					)}
 					{mine > 0 && (
 						<section className="intro-shelf">
 							<h2>{IS_STATIC_HOST ? "In this browser" : "Recent"}</h2>
 							{mineShown === 0 && <p className="intro-none">{nothing}</p>}
-							<div className="project-grid">
-								{own && ownShown && (
-									<ProjectTile
-										name={projectName(own)}
-										note={
-											openEntry
-												? `Open now · ${sizeText(openEntry.bytes)}`
-												: shelf?.folder
-													? "Open now · A folder"
-													: "Open now"
-										}
-										about={ownFacts.note}
-										picture={pictures[own]}
-										kind={projectKind(ownFacts)}
-										tags={ownFacts.tags}
-										counts={projectCounts(ownFacts)}
-										current
-										onOpen={onClose}
-										action={facts && tileMenu(projectName(own), () => tellRoot(own, "Open now"))}
-									/>
-								)}
-								{othersShown.map((one) => (
-									<ProjectTile
-										key={one.id}
-										name={one.name}
-										note={[
-											one.savedAt === null ? null : sinceOpened(one.savedAt),
-											sizeText(one.bytes),
-										]
-											.filter(Boolean)
-											.join(" · ")}
-										about={one.note}
-										picture={pictures[one.root]}
-										tags={one.tags}
-										disabled={busy}
-										elsewhere={one.elsewhere}
-										title={
-											one.elsewhere
-												? `${one.name} is open in another tab. Open it here instead…`
-												: `Open ${one.name}`
-										}
-										onOpen={() => void takeKept(one)}
-										// Not changed or deleted from under the tab that has it.
-										action={
-											!one.elsewhere &&
-											tileMenu(
-												one.name,
-												() =>
-													tellKept(
-														one,
-														one.savedAt === null ? undefined : sinceOpened(one.savedAt),
-													),
-												{
-													label: "Delete…",
-													icon: "remove",
-													danger: true,
-													disabled: busy,
-													run: () => setDeleting(one),
-												},
-											)
-										}
-									/>
-								))}
-								{offeredShown.map((folder) => (
-									<ProjectTile
-										key={folder.id}
-										name={folder.name}
-										note={
-											folder.id === gone
-												? "Could not be opened"
-												: folder.granted
-													? "A folder on your machine"
-													: "Needs permission"
-										}
-										noPicture="Folder"
-										gone={folder.id === gone}
-										title={
-											folder.granted
-												? `Open ${folder.name} again`
-												: `Open ${folder.name} again. Your browser will ask first.`
-										}
-										onOpen={() => takeFolder(folder)}
-										action={forgetButton(folder.name, () => {
-											void folder.forget();
-											setDropped((was) => [...was, folder.id]);
-										})}
-									/>
-								))}
-								{listedShown.map((root) => {
-									const look = lookOf(root);
-									const missing = look.exists === false || look.directory === false;
-									const at = openedAt(root);
-									const drop = () => {
-										onForget?.(root);
-										setDropped((was) => [...was, root]);
-										if (gone === root) setGone(null);
-									};
-									return (
-										<ProjectTile
-											key={root}
-											name={projectName(root)}
-											note={
-												root === current
-													? "Open now"
-													: missing
-														? "Not found at its path"
-														: root === gone
-															? "Could not be opened"
-															: at === null
-																? undefined
-																: sinceOpened(at)
-											}
-											about={look.note}
-											picture={pictures[root]}
-											kind={projectKind(look)}
-											tags={look.tags}
-											counts={projectCounts(look)}
-											current={root === current}
-											gone={missing || root === gone}
-											title={root}
-											onOpen={() => (root === current ? onClose() : open(root))}
-											// What will not open is offered for removal at once.
-											action={
-												missing || root === gone || look.initialised === false
-													? onForget && forgetButton(projectName(root), drop)
-													: tileMenu(
-															projectName(root),
-															() => tellRoot(root, at === null ? undefined : sinceOpened(at)),
-															onForget && {
-																label: "Take off this list",
-																icon: "close",
-																run: drop,
-															},
-														)
-											}
-										/>
-									);
-								})}
-							</div>
+							<div className="project-grid">{mineTiles.map(({ tile }) => tile)}</div>
 							{shelf && (
 								<div className="intro-kept">
 									{shelf.trouble && <p className="intro-trouble">{shelf.trouble}</p>}
@@ -962,8 +1119,11 @@ export function IntroPanel(props: IntroPanelProps) {
 										kind={demo.kind}
 										tags={demo.tags}
 										demanding={demo.demanding !== undefined}
-										detail={demo.detail}
 										onOpen={() => {
+											setTrouble(null);
+											setSheet(demo);
+										}}
+										onMore={() => {
 											setTrouble(null);
 											setSheet(demo);
 										}}
@@ -973,9 +1133,10 @@ export function IntroPanel(props: IntroPanelProps) {
 						</section>
 					)}
 
-					{mine === 0 && demos.length === 0 && (
+					{!start && mine === 0 && demos.length === 0 && (
 						<p className="intro-empty">{emptyReason(surface)}</p>
 					)}
+					{start && <StartFoot />}
 				</div>
 
 				{deleting && (
@@ -1038,5 +1199,49 @@ export function IntroPanel(props: IntroPanelProps) {
 				)}
 			</div>
 		</div>
+	);
+}
+
+/** The first page before anything was opened: a line, and the ways to begin. */
+function Welcome({ open, onNew }: { open: MenuSection[]; onNew?: () => void }) {
+	const ways = open.flatMap(({ entries }) => entries.filter((one) => !!one));
+	return (
+		<section className="intro-welcome">
+			<h1>The flow of creation, in your palms.</h1>
+			<div className="intro-ways">
+				{onNew && (
+					<button type="button" className="tb primary with-icon" onClick={onNew}>
+						<Icon name="plus" size={16} />
+						New Project…
+					</button>
+				)}
+				{ways.map((way) => (
+					<button key={way.label} type="button" className="tb with-icon" onClick={way.run}>
+						{way.icon && <Icon name={way.icon} size={16} />}
+						{way.label}
+					</button>
+				))}
+			</div>
+		</section>
+	);
+}
+
+/** Where to read on, and how a project is made in a terminal. */
+function StartFoot() {
+	const page = (slug: string, words: string) => (
+		<a href={pageHref("docs", slug)} target={pageTarget("docs")} onClick={guardLeave}>
+			{words}
+		</a>
+	);
+	return (
+		<footer className="start-foot">
+			{page("getting-started", "Getting started")}
+			{page("command-line", "Command line")}
+			{page("release-notes", `What is new in ${VERSION}`)}
+			<span className="spacer" />
+			<span>
+				In a terminal: <code>roswaal new &lt;folder&gt;</code>
+			</span>
+		</footer>
 	);
 }

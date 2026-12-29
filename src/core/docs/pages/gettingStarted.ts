@@ -5,9 +5,9 @@
 import {
 	WALK_EDITOR,
 	WALK_EDITOR_WEB,
+	WALK_PROJECT_MENU,
 	WALK_PROJECT_MENU_TABLET,
 	WALK_PROJECT_MENU_WEB,
-	WALK_PROJECTS,
 	WALK_PROJECTS_TABLET,
 	WALK_PROJECTS_WEB,
 	WALK_START,
@@ -259,23 +259,20 @@ export function gettingStartedPage(): DocPage {
 											"Click the Roswaal mark at the top left. The projects panel lists the ones " +
 											"you have opened before: click one to switch. **⋯** on one, then **Note and Tags…**, " +
 											"is for a few words on where you stopped, and for tags: **Build**, **Sculpt**, " +
-											"**Sketch**, or a word of your own.",
+											"**Sketch**, or a word of your own. The pin at a picture's corner puts a project first.",
 										window: WALK_EDITOR,
 										point: "The mark",
 									},
 									{
-										text: "For one that is not listed, press **More**, then **Start page**.",
-										window: WALK_PROJECTS,
-										point: "More",
-									},
-									{
-										text: "The start page asks for a folder. Type its path, or press **Browse…** to choose it.",
-										window: WALK_START,
-										point: "Browse…",
+										text:
+											"For one that is not listed, press **Open**. **Open Folder…** chooses it with your " +
+											"computer's own dialog, and **Type a Path…** gives you a line to type or paste its path in.",
+										window: WALK_PROJECT_MENU,
+										point: "Type a Path…",
 									},
 									{
 										text:
-											"Press **Open**. For an empty folder, or one that is not there yet, it says " +
+											"Press **Open** beside it. For an empty folder, or one that is not there yet, it says " +
 											"**Create**: choose Roblox or Lune, and whether to include a place, and it makes " +
 											"a new project there. For a folder with files that is not a Roswaal project yet " +
 											"it says **Initialise**, which writes a `roswaal.json` and nothing else.",

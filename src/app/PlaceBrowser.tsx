@@ -551,6 +551,8 @@ export interface PlaceBrowserProps {
 	 * Without it the services are the top rows.
 	 */
 	onOpenPlace?: () => void;
+	/** Opens a script: its graph, or a new one. None in a model file, whose scripts are its own. */
+	onOpenScript?: (target: PlaceTarget) => void;
 	/** The place's view is in front: its row is the open document. */
 	placeOpen?: boolean;
 	/** The version of the place a property change last wrote: read it again. */
@@ -2551,6 +2553,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							onDoubleClick={(e) => {
 								const adding = addingRows || e.ctrlKey || e.metaKey || e.shiftKey;
 								if (!opensRow(i, pressed.current, adding)) return;
+								if (isScriptClass(cls) && props.onOpenScript) return props.onOpenScript(targetOf(i));
 								if (row.match) reveal(i, true);
 								else pick(i, true);
 							}}
@@ -2672,6 +2675,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 						// A row already picked is one of every row picked, and the entries below take them all.
 						const many = chosen.has(i) ? [...chosen] : [i];
 						const runs: Record<RowMenuEntry["action"], () => void> = {
+							openScript: () => props.onOpenScript?.(targetOf(i)),
 							add: () => {
 								addAim.current = undefined;
 								if (editable) setAdding({ stamp: place.stamp, index: i });
@@ -2759,6 +2763,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							ungroups(place.outline, many),
 							many.every((row) => isShape(place.outline, row)),
 							many.every((row) => isTip(classOf(row))),
+							many.length === 1 && isScriptClass(cls) && props.onOpenScript !== undefined,
 						).map((entries) => ({ entries: asMenuEntries(entries, entryOf) }));
 					})()}
 				/>
@@ -2799,6 +2804,7 @@ export interface PlacePropertiesProps {
 	/** A reference was followed: show that instance instead. */
 	onPick: (index: number) => void;
 	onOpenFile: (path: string) => void;
+	onOpenScript?: (target: PlaceTarget) => void;
 	/** The graph a Luau file is generated from, when it is. */
 	graphFor: (path: string) => string | undefined;
 	onClose: () => void;
@@ -3414,7 +3420,18 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 					</div>
 				) : (
 					isScriptClass(target.className) &&
-					!ofModel && <p className="place-summary">No project file writes this script.</p>
+					!ofModel && (
+						<div className="place-owner">
+							<button
+								className="tb"
+								disabled={!props.onOpenScript}
+								title="Makes a graph of it. The place stays as it is until you add scripts to it"
+								onClick={() => props.onOpenScript?.(target)}
+							>
+								Open as a Graph
+							</button>
+						</div>
+					)
 				)}
 				{editable && target.studio && (
 					<p className="place-summary place-studio">

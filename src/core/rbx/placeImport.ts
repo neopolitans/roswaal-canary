@@ -108,7 +108,7 @@ export const LINKS_FILE = ".roswaal/place.json";
 export const PLACE_DIR = "place";
 
 /** Containers under a service that Rojo projects map directly. */
-const ROOT_CONTAINERS = new Set(["StarterPlayerScripts", "StarterCharacterScripts"]);
+export const ROOT_CONTAINERS = new Set(["StarterPlayerScripts", "StarterCharacterScripts"]);
 
 const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
 
@@ -148,7 +148,7 @@ function serviceOf(inst: RbxInstance): RbxInstance | null {
 }
 
 /** Why Rojo cannot sync this script, or undefined when it can. */
-function whyPlaceOnly(script: RbxInstance): string | undefined {
+export function whyPlaceOnly(script: RbxInstance): string | undefined {
 	const service = serviceOf(script);
 	if (!service) return "it is not under a service";
 	const chain: RbxInstance[] = [];

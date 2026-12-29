@@ -1531,6 +1531,7 @@ export function App() {
 							onPick={onPlacePick}
 							onOpenPlace={frontModel === null ? onOpenPlace : onOpenModel}
 							onOpenFile={onPlaceOpenFile}
+							onOpenScript={frontModel === null ? onPlaceOpenScript : undefined}
 							graphFor={placeGraphFor}
 							onClose={() => setPins((was) => was.filter((p) => p.id !== pin.id))}
 							editable={prefs.modifyDataModel}
@@ -3645,6 +3646,7 @@ export function App() {
 		setAddingPackage,
 		addPackage,
 		onPlaceOpenFile,
+		onPlaceOpenScript,
 		onTreeDelete,
 		onTreeMove,
 		onTreeNewFolder,
@@ -3959,6 +3961,7 @@ export function App() {
 		onSelect: onPlaceSelect,
 		onOpenPlace: frontModel === null ? onOpenPlace : onOpenModel,
 		placeOpen: placeDoc !== null,
+		onOpenScript: frontModel === null ? onPlaceOpenScript : undefined,
 		beside: besidePlace,
 		onLeaveBeside,
 		written: placeWritten,
@@ -4925,6 +4928,7 @@ export function App() {
 									onPick={onPlacePick}
 									onOpenPlace={frontModel === null ? onOpenPlace : onOpenModel}
 									onOpenFile={onPlaceOpenFile}
+									onOpenScript={frontModel === null ? onPlaceOpenScript : undefined}
 									graphFor={placeGraphFor}
 									onClose={onPlaceClose}
 									editable={prefs.modifyDataModel}
@@ -5351,6 +5355,7 @@ export function App() {
 									onPick={onPlacePick}
 									onOpenPlace={frontModel === null ? onOpenPlace : onOpenModel}
 									onOpenFile={onPlaceOpenFile}
+									onOpenScript={frontModel === null ? onPlaceOpenScript : undefined}
 									graphFor={placeGraphFor}
 									onClose={() => setPins((was) => was.filter((p) => p.id !== pin.id))}
 									editable={prefs.modifyDataModel}

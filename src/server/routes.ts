@@ -98,6 +98,7 @@ import {
 	VALUE_PROPERTIES,
 } from "../core/rbx/frames.js";
 import {
+	SCRIPT_CLASSES,
 	pathOf,
 	type RbxDocument,
 	RbxError,
@@ -174,6 +175,7 @@ import { fs, path } from "./host.js";
 import { makeGraphFolders, makeMapGraphFolders } from "./mapFolders.js";
 import { createProject } from "./newProject.js";
 import { graphWriters, importGraphPath } from "./outputs.js";
+import { graphOfPlaceScript } from "./placeScripts.js";
 import { servedMap, syncPackages } from "./packageSync.js";
 import { tidyPath, toPosix } from "./paths.js";
 import {
@@ -429,6 +431,7 @@ export const SAVES_PROJECT: ReadonlySet<string> = new Set([
 	"POST /place/new",
 	"POST /place/import",
 	"POST /place/extract",
+	"POST /place/script",
 	"PUT /place/sketches",
 	"POST /model/add",
 	"PUT /luaurc",
@@ -2892,6 +2895,40 @@ export class ApiSession {
 					}),
 				);
 				return { real: toBase64(writeTips(parts)), frames: parts.map((all) => all.map(partFrame)) };
+			},
+
+			/**
+			 * The script at `index` as a graph of the project's: made where no file
+			 * writes it, with the folders and the node map it needs
+			 * (`placeScripts.ts`). A 409 when the place has changed since `stamp`,
+			 * and a 422 where it is no script or a file has it already.
+			 */
+			"POST /place/script": async (req) => {
+				const body = fields<{ stamp: string; index: number }>(req);
+				const { stamp } = body;
+				const index = need(body.index, "index");
+				const project = this.project();
+				const file = await this.fileNamed(project, { stamp });
+				if (!file) throw new HttpError(404, "The project has no place file.");
+				if (isModelFile(file)) throw new HttpError(422, "A model's scripts are its own.");
+				const loaded = await this.loadPlace(project, file);
+				if (stamp !== loaded.stamp)
+					throw new HttpError(409, "The place file has changed. Reload it.");
+				const inst = loaded.order[index];
+				if (!inst) throw new HttpError(404, `No instance ${index} in the place.`);
+				if (!SCRIPT_CLASSES.has(inst.className))
+					throw new HttpError(422, `${inst.name} is not a script.`);
+				const { scripts } = await this.placeAnswer(project, file, loaded);
+				const owner = (scripts as Record<number, string>)[index];
+				if (owner) throw new HttpError(422, `${owner} writes ${inst.name}.`);
+				return graphOfPlaceScript(
+					project,
+					file,
+					inst,
+					newId,
+					(dir, name, of) => createGraph(project, dir, name, of),
+					(at) => readScript(project, at),
+				);
 			},
 
 			/**

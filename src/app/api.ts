@@ -997,6 +997,12 @@ export const api = {
 			model === null ? {} : { file: model },
 		).then(noted),
 	/** The services the project's Luau reaches, for which DataModel lists. */
+	/** A script of the place that no file writes, as a graph: made, with the node map it needs. */
+	placeScript: (stamp: string, index: number) =>
+		post<{ path: string; script: NodeScript; map?: string; report?: ImportReport }>(
+			"/api/place/script",
+			{ stamp, index },
+		),
 	placeServices: () => request<{ used: string[] }>("/api/place/services"),
 	/** One instance of the place, its properties as text. */
 	placeInstance: (stamp: string, index: number) =>

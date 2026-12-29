@@ -39,6 +39,7 @@ import {
 import { importableLuau } from "./importable.js";
 import { setBeforeLeaving } from "./pages.js";
 import { type RenameTarget, renameAnswer, renameRequest } from "./renameInPlace.js";
+import type { PlaceTarget } from "./PlaceBrowser.jsx";
 import type { SaveQueue } from "./saveQueue.js";
 import { store } from "./store.js";
 import { unsyncedWarning } from "./synced.js";
@@ -525,6 +526,39 @@ export function useProjectActions(context: ProjectActionsContext) {
 	const placeGraphFor = useCallback(
 		(path: string) => findTreeEntry(projectTreeRef.current, path)?.generatedFrom,
 		[],
+	);
+
+	/**
+	 * A script of the place, opened from the DataModel: its graph, or the Luau
+	 * that writes it. Where no file does, a graph is made of it with all it
+	 * needs, as an artist who has put a Script in the place and taps it twice
+	 * means to be in it (May, 29 Dec 2026).
+	 */
+	const opening = useRef(false);
+	const onPlaceOpenScript = useCallback(
+		async ({ stamp, index, name, file }: PlaceTarget) => {
+			if (file) return onPlaceOpenFile(placeGraphFor(file) ?? file);
+			if (opening.current) return;
+			opening.current = true;
+			try {
+				const made = await api.placeScript(stamp, index);
+				await refreshTree();
+				store.open(made.path, made.script);
+				showGraphStart();
+				const { statements = 0, asNodes = 0 } = made.report ?? {};
+				notify(
+					`${name} is a graph now`,
+					statements > asNodes
+						? `${asNodes} of its ${statements} statements are nodes, and the rest is code. Add scripts, in Export, puts it in the place.`
+						: "Add scripts, in Export, puts it in the place.",
+				);
+			} catch (err) {
+				notify(`Could not open ${name}`, errorMessage(err));
+			} finally {
+				opening.current = false;
+			}
+		},
+		[onPlaceOpenFile, placeGraphFor, notify, refreshTree],
 	);
 
 	/** A function under a graph in the tree: its file first, then its graph. */
@@ -1565,6 +1599,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 		setAddingPackage,
 		addPackage,
 		onPlaceOpenFile,
+		onPlaceOpenScript,
 		onTreeDelete,
 		onTreeMove,
 		onTreeNewFolder,

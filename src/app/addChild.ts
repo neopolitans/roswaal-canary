@@ -128,11 +128,18 @@ export function numberedChange(change: PlaceInstanceChange, on: boolean): PlaceI
 export interface RowMenuEntry {
 	label: string;
 	icon: IconName;
-	action: "add" | "insert" | "pin" | "rename" | InstanceAction;
+	action: "openScript" | "add" | "insert" | "pin" | "rename" | InstanceAction;
 	danger?: boolean;
 	title?: string;
 }
 
+/** What a double-tap on a script does, for whoever looks for it here. */
+const OPEN_SCRIPT_ENTRY: RowMenuEntry = {
+	label: "Open Script",
+	icon: "graph",
+	action: "openScript",
+	title: "Its graph, made for it where it has none",
+};
 const ADD_ENTRY: RowMenuEntry = { label: "Insert…", icon: "plus", action: "add" };
 const INSERT_ENTRY: RowMenuEntry = {
 	label: "Insert Model…",
@@ -152,7 +159,7 @@ export const FILE_ROW_MENU: readonly RowMenuEntry[] = [
  * `canPin` is whether the panel has windows to pin an instance in, and
  * `ungroups` whether everything picked is a Model or a Folder, and `shape`
  * whether all of it was made in Shapes, and `tip` whether it is all parts and
- * Models. The Duplicates, Hierarchy, the Groups, Isolate, Edit as RBXM, Save as RBXM, Copy as JSON and Delete
+ * Models, and `script` whether it is one script. The Duplicates, Hierarchy, the Groups, Isolate, Edit as RBXM, Save as RBXM, Copy as JSON and Delete
  * are the 3D view's menu's entries too (`instanceMenu.ts`).
  */
 export function rowMenu(
@@ -160,12 +167,14 @@ export function rowMenu(
 	ungroups: boolean,
 	shape = false,
 	tip = false,
+	script = false,
 ): (RowMenuEntry | InstanceSubmenu)[][] {
 	const pin: RowMenuEntry[] = canPin
 		? [{ label: "Pin in a window", icon: "pin", action: "pin" }]
 		: [];
 	return [
 		[
+			...(script ? [OPEN_SCRIPT_ENTRY] : []),
 			...(shape ? [EDIT_SHAPE_ENTRY] : []),
 			ADD_ENTRY,
 			...pin,

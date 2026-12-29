@@ -34,7 +34,7 @@ const part = (name) => readFileSync(join(here, name), "utf8");
 
 const CANARY_DESCRIPTION = `${CANARY_LEAD} ${SITE_DESCRIPTION}`;
 const CANARY_STRIP =
-	"You're seeing the future of Roswaal! Some of it is still in progress, so things might not flow correctly.";
+	"You're seeing the future of Roswaal! Our creativity is still meandering, so things may not flow naturally.";
 
 /** The page's script: the draft's, then what chooses between live, film and stills. */
 export const FRONT_SCRIPT = `${part("front.script")}\n${part("choose.script")}\n${part("hand.script")}`;

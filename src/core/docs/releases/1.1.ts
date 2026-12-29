@@ -61,6 +61,7 @@ export const RELEASES_1_1: Release[] = [
 			"Roswaal Light and Roswaal Dark are now **Classic Day** and **Classic Night**, and Follow the system is **Classic System**. Only the names are new.",
 			"Words on a button in the accent's colour are dark where white was hard to read, in every theme but the Classic ones.",
 			"The example Cliffside Haven is now **Quiet Shrine**, and its stilts reach down into the lake. A project you made from it stays as it is.",
+			"Aemoria, Aemoria (Low Detail), Cliffside Haven Sketches and Quiet Shrine are by MayLizbeth and Claude, under CC BY 4.0: do anything you like with them, and keep the credit. Each says so on its sheet, and has the licence in its folder.",
 			"Handles, outlines, light ranges and other gizmos are solid, with a dark edge, and show clearly on any background. Behind parts, they show fainter.",
 			"The handle under the pointer is drawn thicker. The one held turns white, and the others thin out.",
 			"Tiled Duplicates outlines each copy before it is made.",

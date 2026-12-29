@@ -20331,6 +20331,7 @@ button.tb.project-more {
 	color: var(--fg);
 }
 
+.example-text .example-credit,
 .example-text .example-replaces {
 	color: var(--fg-muted);
 }

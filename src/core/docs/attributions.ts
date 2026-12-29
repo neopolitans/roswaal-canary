@@ -784,6 +784,15 @@ export const HOW_IT_IS_MADE = [
 		"Anthropic.",
 ] as const;
 
+/**
+ * What is Roswaal's own and not 0BSD: the examples with a `credit` in
+ * `demoProjects.ts`, which `tests/examplecredit.test.ts` holds this to.
+ */
+export const EXAMPLES_CREDITED =
+	"Four of its examples ask for credit, under " +
+	"[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): Aemoria, Aemoria (Low Detail), " +
+	"Cliffside Haven Sketches and Quiet Shrine, by MayLizbeth and Claude.";
+
 /** The entries one usage type covers, in page order. */
 export function entriesUsed(usage: UsageKey): Attribution[] {
 	return ATTRIBUTIONS.filter((a) => a.usage === usage);

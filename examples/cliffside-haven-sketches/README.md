@@ -22,8 +22,17 @@ it was:
 It is built from plain parts, Terrain and built-in materials, so it draws in
 full without signing in to Roblox.
 
-The city and its sketches are original work. The terrain was made with the
-terrain tools in Roblox Studio.
+The city and its sketches are original work, made with Roswaal, for Roswaal, by
+MayLizbeth and Claude together. The terrain was made with the terrain tools in
+Roblox Studio.
 
-The city and its sketches were made with Roswaal, for Roswaal, by MayLizbeth and
-Claude together, and are under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+## Yours to use, with our names on it
+
+Do anything you like with it: walk about in it, take it apart, change it, build
+on it, sell what you make. All we ask is that the credit stands, so that people
+can see who made it. Here is a line to copy:
+
+> "Cliffside Haven Sketches" by MayLizbeth and Claude, made with Roswaal, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+If you changed it, say so. In a Roblox game, its description is a fine place for
+it. `LICENSE.txt` has the licence itself.

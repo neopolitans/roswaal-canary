@@ -16,7 +16,8 @@ export const RELEASES_1_1: Release[] = [
 		added: [
 			"**Gradients and curves** can be edited in Properties: the Color, Size, Transparency and more of ParticleEmitters, Beams, Trails and UIGradients. Drag stops and points, and the 3D view follows for particles and beams.",
 			"`Ctrl` + `D` duplicates what is picked in the place: `Cmd` + `D` on a Mac.",
-			"**Stabiliser** in Sketch, under Size and Strength: Off, 1 to 15, then S1 to S5. The line comes after your hand and is evener for it. A ring at your hand and one at the line's end show the brush's size, with a thread between them.",
+			"**Stabiliser** in Sketch, under Size and Strength: Off, 1 to 15, then S1 to S5, in a list that shows each one drawing. The line comes after your hand and is evener for it. A ring at your hand and one at the line's end show the brush's size, with a thread between them.",
+			"A dot in Sketch, over an i or after a word, is as strong as you press it. It was faint.",
 			"**Pencil Settings**, in Settings › Place Editor: Pressure, Lean, Grain and Stabiliser, on a sheet to try them on. Your pen has its own, and your finger or mouse has others.",
 			"**The theme editor.** Make a Copy on any theme, and change it over Roswaal itself. Three colours are enough and the rest follows, or set each one; the dropper takes a colour from your place. It says how well text can be read, and mends it at a press. In Settings › Appearance › Themes.",
 			"**Fonts of your own choosing**, for the interface, for nodes and for code: those on your device, and four that come with Roswaal. Where one is missing, it says what is used instead.",

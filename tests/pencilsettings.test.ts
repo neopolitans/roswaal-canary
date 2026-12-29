@@ -31,7 +31,14 @@ import {
 	readHandChoice,
 } from "../src/extensions/placeEditor/app/shapes/pen.js";
 import { HAND, PEN } from "../src/extensions/placeEditor/app/shapes/strokes.js";
-import { steadyKey } from "../src/extensions/placeEditor/app/sketches/SteadyMenu.jsx";
+import { steadyKey, steadyTyped } from "../src/extensions/placeEditor/app/sketches/SteadyMenu.jsx";
+import {
+	SHOWN_HIGH,
+	SHOWN_WIDE,
+	STEPS,
+	stepShown,
+	writtenBy,
+} from "../src/extensions/placeEditor/app/sketches/steadyShown.js";
 import { allTold, CASES, drawnBy, type HandCase, heard } from "./handstoday.js";
 import { clock, event, round } from "./shapeshand.js";
 import { linesOf, open, type Sketching, see } from "./sketching.js";
@@ -266,7 +273,7 @@ describe("a dot, at every step", () => {
 		for (const share of [0.2, 0.5, 0.8]) expect(pressAt(stroke, share)).toBeGreaterThan(0.5);
 		// The dot is over it.
 		expect(spotOf(dot, 0)[1]).toBeGreaterThan(spotOf(stroke, 0)[1]);
-		if (steady > 0) expect(Math.max(...pressOf(dot))).toBeCloseTo(0.5, 2);
+		for (const press of pressOf(dot)) expect(press).toBeCloseTo(0.5, 2);
 	});
 
 	it.each([0, 3, 8, 18])("a full stop is after its word at level %i", async (steady) => {
@@ -283,7 +290,70 @@ describe("a dot, at every step", () => {
 		const [first, stop] = linesOf(on);
 		expect(linesOf(on)).toHaveLength(2);
 		expect(spotOf(stop, 0)[0]).toBeGreaterThan(spotOf(first, -1)[0]);
-		if (steady > 0) expect(Math.max(...pressOf(stop))).toBeCloseTo(0.5, 2);
+		for (const press of pressOf(stop)) expect(press).toBeCloseTo(0.5, 2);
+	});
+});
+
+describe("a dot with the Stabiliser off", () => {
+	const DEVICES = ["pen", "apple", "touch", "mouse"] as const;
+	const TOOLS = ["pencil", "ink", "highlight", "wash"] as const;
+	const hand = (device: (typeof DEVICES)[number], places: readonly (readonly [number, number])[]) =>
+		places.map(([x, press], i) =>
+			event(x, 400, {
+				type: i === 0 ? "pointerdown" : "pointermove",
+				...(device === "pen" || device === "apple"
+					? { pointerType: "pen", pressure: device === "apple" ? press ** 2.6 : press }
+					: { pointerType: device, pressure: 0.5 }),
+				altitudeAngle: 1.4,
+				timeStamp: clock.now + i * 6,
+			}),
+		);
+	const drawn = async (
+		device: (typeof DEVICES)[number],
+		tool: (typeof TOOLS)[number],
+		places: readonly (readonly [number, number])[],
+	) => {
+		const none = { name: "", device, tool, on: "paper" as const, every: 6, places: 2 };
+		const on = await drawnBy(none);
+		clock.now += 500;
+		await heard(on, hand(device, places));
+		await frames(on, 100);
+		return pressOf(linesOf(on)[1]);
+	};
+	const TAP = [0.04, 0.16, 0.34, 0.5, 0.46, 0.3, 0.12];
+
+	it.each(DEVICES.flatMap((device) => TOOLS.map((tool) => [device, tool] as const)))(
+		"by %s, with %s, is as strong as it was pressed, still or a little drawn",
+		async (device, tool) => {
+			// A line pressed as hard as the tap was at the most, throughout.
+			const whole = await drawn(
+				device,
+				tool,
+				Array.from({ length: 40 }, (_, i) => [500 + i * 5, i === 30 ? 0.501 : 0.5]),
+			);
+			const pressed = device === "pen" || device === "apple";
+			// One that no pressure is known of is firmer as it goes on, by its pace.
+			const least = pressed ? whole[whole.length >> 1] - 0.01 : 0.49;
+			for (const go of [0, 0.6, 5]) {
+				const dot = await drawn(
+					device,
+					tool,
+					TAP.map((press, i) => [500 + (i / 6) * go, press]),
+				);
+				// A mouse and a finger draw the ends of what is no longer a point out thin, as before.
+				expect(Math.max(...dot), `${go}`).toBeGreaterThan(least);
+				if (!pressed) continue;
+				expect(Math.min(...dot), `${go}`).toBeGreaterThan(least);
+				expect(Math.max(...dot), `${go}`).toBeLessThan(least + 0.02);
+			}
+		},
+	);
+
+	it("is one no more once it has gone further, and is a line with its own light start", async () => {
+		const places = Array.from({ length: 12 }, (_, i) => [500 + i, Math.min(0.5, 0.04 + i * 0.05)]);
+		const line = await drawn("pen", "pencil", places as [number, number][]);
+		expect(line[0]).toBeCloseTo(0.04, 2);
+		expect(Math.max(...line)).toBeGreaterThan(0.4);
 	});
 });
 
@@ -660,31 +730,82 @@ describe("a device that draws from a second view", () => {
 	});
 });
 
-describe("the Stabiliser's menu, by its keys", () => {
-	const go = (from: string, ...keys: string[]) =>
-		steadySaid(
-			keys.reduce(
-				(at, key) => steadyKey(key, at) ?? Number.NaN,
-				Array.from({ length: STEADY_MOST + 1 }, (_, i) => steadySaid(i)).indexOf(from),
-			),
-		);
+describe("the Stabiliser's list", () => {
+	const named = (level: number | null | undefined) =>
+		typeof level === "number" ? steadySaid(level) : null;
+	const levelOf = (name: string) => STEPS.find((level) => steadySaid(level) === name) ?? Number.NaN;
+
 	it.each([
-		["Off", ["ArrowDown"], "1"],
-		["Off", ["ArrowRight", "ArrowRight"], "2"],
-		["3", ["ArrowUp"], "Off"],
-		["8", ["ArrowUp"], "3"],
-		["8", ["ArrowDown", "ArrowDown"], "S3"],
-		["15", ["ArrowRight"], "S1"],
-		["S5", ["ArrowRight"], "Off"],
-		["S2", ["ArrowDown"], "Off"],
-		["Off", ["ArrowUp"], "S1"],
-		["7", ["Home"], "Off"],
-		["7", ["End"], "S5"],
-	] as const)("goes from %s by %s to %s", (from, keys, to) => {
-		expect(go(from, ...keys)).toBe(to);
+		["Off", "ArrowDown", "1"],
+		["Off", "ArrowUp", "S5"],
+		["15", "ArrowDown", "S1"],
+		["S5", "ArrowDown", "Off"],
+		["8", "PageDown", "13"],
+		["3", "PageUp", "Off"],
+		["7", "Home", "Off"],
+		["7", "End", "S5"],
+		["7", "Enter", null],
+	] as const)("goes from %s by %s to %s", (from, key, to) => {
+		expect(named(steadyKey(key, levelOf(from)))).toBe(to);
 	});
 
-	it("leaves every other key to the menu", () => {
-		expect(steadyKey("Enter", 3)).toBeNull();
+	it.each([
+		["1", "1"],
+		["12", "12"],
+		["129", "9"],
+		["s", "S1"],
+		["s3", "S3"],
+		["S5", "S5"],
+		["o", "Off"],
+		["x", null],
+		["x4", "4"],
+	] as const)("goes by what is typed, %s, to %s", (typed, to) => {
+		expect(named(steadyTyped(typed)?.level)).toBe(to);
+	});
+
+	/** How much of the shake, and how much of the hand's own waves, is in a line. */
+	const turned = (level: number) => {
+		const { places } = stepShown(level).line;
+		// By even steps along it: how far it goes up and down, and how sharply it turns.
+		let turns = 0;
+		for (let k = 12; k < places.length - 12; k += 4) {
+			const [a, b, c] = [places[k - 4], places[k], places[k + 4]];
+			const one = Math.atan2(b.y - a.y, b.x - a.x);
+			const two = Math.atan2(c.y - b.y, c.x - b.x);
+			turns += Math.abs(Math.atan2(Math.sin(two - one), Math.cos(two - one)));
+		}
+		return turns;
+	};
+	it("shows the hand itself at Off, and an evener line the further down it is, from one end to the other", () => {
+		expect(stepShown(0).line).toBe(stepShown(0).hand);
+		for (const of of [STEPS.slice(0, 16), STEPS.slice(16)]) {
+			const all = of.map(turned);
+			for (let i = 1; i < all.length; i++)
+				expect(all[i], steadySaid(of[i])).toBeLessThan(all[i - 1]);
+		}
+		for (const level of STEPS) {
+			const { hand, line, dot, ends } = stepShown(level);
+			const [end, own] = [hand, line].map(({ places }) => places[places.length - 1]);
+			expect(Math.hypot(end.x - own.x, end.y - own.y)).toBeLessThan(0.5);
+			expect(line.places[0]).toMatchObject({ x: hand.places[0].x, y: hand.places[0].y });
+			expect(own.t).toBeLessThan(dot.t);
+			expect(ends).toBeLessThan(3500);
+			for (const { x, y } of line.places) {
+				expect(x > 0 && x < SHOWN_WIDE && y > 0 && y < SHOWN_HIGH).toBe(true);
+			}
+		}
+	});
+
+	it("is worked out once", () => {
+		expect(stepShown(7)).toBe(stepShown(7));
+	});
+
+	it("knows how much of a line is there at any time", () => {
+		const { line } = stepShown(9);
+		expect(writtenBy(line, -5).far).toBe(0);
+		expect(writtenBy(line, 1e6).far).toBeCloseTo(line.long, 6);
+		const middle = writtenBy(line, 1200);
+		expect(middle.far).toBeGreaterThan(line.long * 0.2);
+		expect(middle.far).toBeLessThan(line.long * 0.7);
 	});
 });

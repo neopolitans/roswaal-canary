@@ -43,8 +43,11 @@ export interface Box {
 /** A dropdown's button, and how the menu would like to hang from it. */
 export interface ButtonAnchor {
 	element: Element;
-	/** Below the button unless said otherwise: above suits a button at the foot of something. */
-	side?: "below" | "above";
+	/**
+	 * Below the button unless said otherwise: above suits a button at the foot of
+	 * something, and beside one in a column at a side, whose button stays in sight.
+	 */
+	side?: "below" | "above" | "beside";
 	/** Which edges line up: `end` for a button at the right-hand end of a row. */
 	align?: "start" | "end";
 }
@@ -78,12 +81,22 @@ export function hangFrom(
 	{ side = "below", align = "start" }: Pick<ButtonAnchor, "side" | "align"> = {},
 	margin = MARGIN,
 ): Point {
+	const beside =
+		side === "beside" &&
+		besideRow(
+			button,
+			{ left: button.left - GAP * 2, right: button.right + GAP * 2 },
+			size,
+			view,
+			margin,
+		);
+	if (beside) return beside;
 	const below = button.bottom + GAP;
 	const above = button.top - GAP - size.height;
 	const fitsBelow = below + size.height <= view.height - margin;
 	const fitsAbove = above >= margin;
 	let y: number;
-	if (side === "below") y = fitsBelow || !fitsAbove ? below : above;
+	if (side !== "above") y = fitsBelow || !fitsAbove ? below : above;
 	else y = fitsAbove || !fitsBelow ? above : below;
 	// Neither side holds it: inside the window, its top edge winning.
 	y = Math.max(margin, Math.min(y, view.height - margin - size.height));

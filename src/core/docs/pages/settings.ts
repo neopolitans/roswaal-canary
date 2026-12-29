@@ -509,7 +509,7 @@ export function settingsPage(): DocPage {
 					],
 					[
 						"Share View",
-						"Off by default, experimental, and in the installed Roswaal only. Other devices in your home network look at the open project. It is only ever your choice: Roswaal never turns it on, opens it or lets a device in by itself. See [Share View](place-in-3d#share-view).",
+						"Off by default, experimental, and in the installed Roswaal only. Other devices in your home network look at the open project. It is only ever your choice: Roswaal never turns it on, opens it or lets a device in by itself. See [Share View](place-in-3d#h-share-view).",
 					],
 					[
 						"Trust for Share View",

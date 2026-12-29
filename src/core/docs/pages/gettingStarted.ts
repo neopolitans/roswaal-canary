@@ -33,7 +33,7 @@ function previewNote(): Block[] {
 			t: "note",
 			kind: "info",
 			text:
-				`**This is a preview**, ${version}, and what is new in it is not in the latest release yet: [Share View](place-in-3d#share-view), for one. ` +
+				`**This is a preview**, ${version}, and what is new in it is not in the latest release yet: [Share View](place-in-3d#h-share-view), for one. ` +
 				(PREVIEW_DOWNLOADS
 					? `To have the preview on your computer, download it for Windows or macOS from [its release](${PREVIEW_DOWNLOADS}), or build it as **From source** says, but with \`git clone ${PREVIEW_REPOSITORY}\` and \`cd roswaal-canary\`.`
 					: `There is no download of it. To have the preview on your computer, build it as **From source** says, but with \`git clone ${PREVIEW_REPOSITORY}\` and \`cd roswaal-canary\`.`),

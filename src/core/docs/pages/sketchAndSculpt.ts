@@ -123,7 +123,7 @@ export function sketchAndSculptPage(): DocPage {
 				t: "ul",
 				items: [
 					"**The Tool Ring** has every tool, right at your hand{{: `V`, or a right-click}}. A pen's button opens it too.",
-					"**Pencil Settings** has pressure, lean, grain and the Stabiliser. See [Settings](settings#pencil-settings).",
+					"**Pencil Settings** has pressure, lean, grain and the Stabiliser. See [Settings](settings#h-place-editor).",
 					"**DataModel** lists your sketches and sculptures under the place, each with a small picture. **Focus**{{, `F`,}} goes to where you made the one you pick.",
 				],
 			},
@@ -153,7 +153,7 @@ export function sketchAndSculptPage(): DocPage {
 				text:
 					"**Open Second View**, in Roswaal's menu, opens another window on the same place with a camera of its own, for a second " +
 					"screen. It has **Look**, **Build** and **Sketch**, and what you do in one window shows in the other. Keep the editor's window " +
-					"open: it is the one that saves. For another device, see [Share View](place-in-3d#share-view).",
+					"open: it is the one that saves. For another device, see [Share View](place-in-3d#h-share-view).",
 			},
 		],
 	};

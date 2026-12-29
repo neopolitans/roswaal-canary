@@ -14,6 +14,7 @@ import { SCULPT, SKETCH } from "../src/app/actions/sculpt.js";
 import { compile } from "../src/core/compiler/index.js";
 import { BLUEPRINT_MAP, referencedNodeIds } from "../src/core/docs/blueprints.js";
 import { CURATED, GUIDE_SCENES } from "../src/core/docs/examples.js";
+import { headingId } from "../src/core/docs/html.js";
 import {
 	documentNode,
 	documentRegistry,
@@ -23,7 +24,7 @@ import {
 } from "../src/core/docs/nodeReference.js";
 import { DOCS_BRUSHES, sketchAndSculptPage } from "../src/core/docs/pages/sketchAndSculpt.js";
 import { RELEASES } from "../src/core/docs/releases.js";
-import { buildSearchIndex, buildSite, rankDocs } from "../src/core/docs/site.js";
+import { buildSearchIndex, buildSite, findPage, rankDocs } from "../src/core/docs/site.js";
 import { BUILTIN_NODES, createRegistry } from "../src/core/nodes/index.js";
 import type { NodeDef } from "../src/core/schema.js";
 import { BrushHand } from "../src/extensions/placeEditor/app/shapes/brushHand.js";
@@ -316,5 +317,18 @@ describe("Sketch and Sculpt's page", () => {
 		expect(text).toContain(
 			`or \`${VIEW.shapes.keys[0]}\` and \`${VIEW.sketches.keys[0]}\` in Build`,
 		);
+	});
+
+	it("leads to places that are there, on the other pages too", () => {
+		const site = buildSite(createRegistry(), new Set(BUILTIN_NODES.map((d) => d.id)));
+		for (const slug of ["sketch-and-sculpt", "getting-started", "settings"]) {
+			const text = JSON.stringify(findPage(site, slug)?.blocks);
+			for (const [, to, id] of text.matchAll(/\]\(([a-z0-9-]+)#([a-z0-9-]+)\)/g)) {
+				const ids = (findPage(site, to)?.blocks ?? []).flatMap((block) =>
+					block.t === "h" && block.level === 2 ? [headingId(block.text)] : [],
+				);
+				expect(ids, `${slug} to ${to}#${id}`).toContain(id);
+			}
+		}
 	});
 });

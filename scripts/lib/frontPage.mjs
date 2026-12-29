@@ -21,14 +21,18 @@ import { BACKUP_BANNER } from "../../src/app/previewMark.ts";
 import { escapeHtml } from "../../src/core/docs/html.ts";
 import { FEEDBACK_REPOSITORY, SOURCE_REPOSITORY, STABLE_SITE } from "../../src/core/docs/links.ts";
 import { taglineFor } from "../../src/core/docs/releases.ts";
-import { metaTags, SITE_DESCRIPTION, softwareJsonLd } from "../../src/core/siteMeta.ts";
+import {
+	CANARY_LEAD,
+	metaTags,
+	SITE_DESCRIPTION,
+	SITE_LINE,
+	softwareJsonLd,
+} from "../../src/core/siteMeta.ts";
 
 const here = join(dirname(fileURLToPath(import.meta.url)), "frontPage");
 const part = (name) => readFileSync(join(here, name), "utf8");
 
-const CANARY_DESCRIPTION =
-	"Roswaal's next build, ahead of its release: node graphs that compile to clean, " +
-	"readable Luau for Roblox and Lune. Try it in your browser.";
+const CANARY_DESCRIPTION = `${CANARY_LEAD} ${SITE_DESCRIPTION}`;
 const CANARY_STRIP =
 	"This is the canary — an unreleased build of Roswaal, and not the one to start from.";
 
@@ -102,11 +106,12 @@ export function frontPage(
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-${canary || backup ? '<meta name="robots" content="noindex" />\n' : ""}<title>Roswaal${canary ? " canary" : ""} — Visual scripting for Luau</title>
+${canary || backup ? '<meta name="robots" content="noindex" />\n' : ""}<title>Roswaal${canary ? " canary" : ""} — The flow of creation, in your palms</title>
 ${metaTags(
 	{
-		title: `Roswaal${canary ? " canary" : ""} — Visual scripting for Luau, reimagined`,
+		title: `Roswaal${canary ? " canary" : ""} — The flow of creation, in your palms`,
 		description: canary ? CANARY_DESCRIPTION : SITE_DESCRIPTION,
+		preview: canary ? `${CANARY_LEAD} ${SITE_LINE}` : SITE_LINE,
 		path: "",
 		large: true,
 	},

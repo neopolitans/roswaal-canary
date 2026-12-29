@@ -94,7 +94,7 @@ export const DEMO_PROJECTS: DemoProject[] = [
 	{
 		dir: "aemoria",
 		name: "Aemoria",
-		what: "Aemoria, the Goddess of Water, in all her detail.",
+		what: "Aemoria, the Goddess of Divine Water, in all her detail.",
 		target: "roblox",
 		kind: "place",
 		tags: ["Build", "Sculpt", "Legendary", "Water"],

@@ -5,6 +5,8 @@
  * the tags have to be in the HTML, absolute, and right for the build.
  */
 
+import { existsSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -12,6 +14,7 @@ import {
 	cardUrl,
 	metaTags,
 	SITE_DESCRIPTION,
+	SITE_LINE,
 	softwareJsonLd,
 } from "../src/core/siteMeta.js";
 
@@ -32,10 +35,43 @@ describe("a page's preview tags", () => {
 		for (const name of ["og:title", "og:description", "og:image", "og:url", "og:site_name"]) {
 			expect(tag(home, name), name).toBeTruthy();
 		}
-		expect(tag(home, "og:image")).toBe("https://roswaal.app/social-card.png");
+		expect(tag(home, "og:image")).toBe("https://roswaal.app/social-aemoria.png");
 		expect(tag(home, "og:url")).toBe("https://roswaal.app/");
 		expect(home).toContain('rel="canonical" href="https://roswaal.app/"');
 		expect(home).toContain('href="https://roswaal.app/favicon-32.png"');
+	});
+
+	it("shows a chat the author's line, and tells a search engine a little more", () => {
+		const html = metaTags(
+			{
+				title: "Roswaal",
+				description: SITE_DESCRIPTION,
+				preview: SITE_LINE,
+				path: "",
+				large: true,
+			},
+			stable,
+		);
+		expect(tag(html, "og:description")).toBe(
+			"Sketch, sculpt, build, script. Flowing as one workspace.",
+		);
+		expect(tag(html, "description")).toBe(
+			"Sketch, sculpt, build, script. Flowing as one workspace. Free, for Roblox places, with nothing to install.",
+		);
+		expect(tag(html, "theme-color")).toBe("#1f5f8a");
+		expect(tag(html, "og:image:alt")).toContain("Aemoria, the Goddess of Divine Water");
+	});
+
+	it("keeps the older pictures served beside the new ones", () => {
+		// A chat keeps a preview's picture for weeks, by its address.
+		for (const file of [
+			"social-card.png",
+			"social-card-canary.png",
+			"social-aemoria.png",
+			"social-aemoria-canary.png",
+		]) {
+			expect(existsSync(new URL(`../site/${file}`, import.meta.url)), file).toBe(true);
+		}
 	});
 
 	it("keeps the description to what a search result shows", () => {
@@ -60,7 +96,7 @@ describe("a page's preview tags", () => {
 			canary,
 		);
 		expect(tag(html, "og:url")).toBe("https://canary.roswaal.app/try.html");
-		expect(tag(html, "og:image")).toBe("https://canary.roswaal.app/social-card-canary.png");
+		expect(tag(html, "og:image")).toBe("https://canary.roswaal.app/social-aemoria-canary.png");
 		expect(tag(html, "theme-color")).toBe("#b8860b");
 		expect(tag(html, "og:title")).toBe("Try Roswaal in your browser · Canary");
 		// Not twice, where the title already says so.
@@ -71,7 +107,7 @@ describe("a page's preview tags", () => {
 	it("sends the copy at the old address to roswaal.app", () => {
 		const html = metaTags({ title: "Roswaal", description: "x", path: "try.html" }, backup);
 		expect(tag(html, "og:url")).toBe("https://roswaal.app/try.html");
-		expect(cardUrl(backup)).toBe("https://roswaal.app/social-card.png");
+		expect(cardUrl(backup)).toBe("https://roswaal.app/social-aemoria.png");
 	});
 
 	it("points the app's docs page at the static docs, the ones to index", () => {

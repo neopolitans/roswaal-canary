@@ -41,6 +41,7 @@
     "build:site": "tsc --noEmit && vite build --config vite.web.config.ts",
     "build:pages": "tsx scripts/build-pages.mjs",
     "build:social": "tsx scripts/build-social.mjs",
+    "build:social-aemoria": "tsx scripts/build-social-aemoria.mjs",
     "audit:graphs": "tsx scripts/audit-graphs.mts",
     "gate:dof": "tsx scripts/dofgate.mjs",
     "gate:rooms": "node scripts/roomsgate.mjs"

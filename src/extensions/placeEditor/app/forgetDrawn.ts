@@ -4,9 +4,11 @@
  * project's root and the place's file, and would lie in the new one's place.
  */
 
+import { forgetTold } from "./second/toldName.js";
 import { forgetSculptures } from "./shapes/keeping.js";
 import { forgetBooks } from "./sketches/book.js";
 
 export async function forgetDrawn(root: string): Promise<void> {
+	forgetTold(root);
 	await Promise.all([forgetBooks(root), forgetSculptures(root)]);
 }

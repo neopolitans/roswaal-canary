@@ -375,7 +375,12 @@ describe("a project where another was that is gone", () => {
 		stored.set("roswaal.sketches.of:/temple|place.rbxl", '{"at":1}');
 		stored.set("roswaal.sketches.of:/temple-2|place.rbxl", '{"at":1}');
 		const { forgetDrawn } = await import("../src/extensions/placeEditor/app/forgetDrawn.js");
+		const { toldName } = await import("../src/extensions/placeEditor/app/second/toldName.js");
+		const told = [toldName(PLACE), toldName("/temple-2|place.rbxl")];
 		await forgetDrawn("/temple");
+		expect(toldName(PLACE)).not.toBe(told[0]);
+		expect(toldName("/temple-2|place.rbxl")).toBe(told[1]);
+		stored.delete("roswaal.sketchNames");
 		expect([...stored.keys()]).toEqual(["roswaal.sketches.of:/temple-2|place.rbxl"]);
 		const { sculptureOf } = await import("../src/extensions/placeEditor/app/shapes/keeping.js");
 		expect(sculptureOf(PLACE).shapes).toEqual([]);

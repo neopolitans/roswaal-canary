@@ -40,3 +40,15 @@ export function toldName(of: string): string {
 	}
 	return name;
 }
+
+/** The project at `root` is gone, and another there now: its sketches have other names, or a line a second view still has of the old one would go into them. */
+export function forgetTold(root: string): void {
+	const its = (of: string) => of.startsWith(`${root}|`);
+	for (const of of [...names.keys()]) if (its(of)) names.delete(of);
+	try {
+		const others = Object.entries(kept()).filter(([of]) => !its(of));
+		localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(others)));
+	} catch {
+		// Storage that refuses has kept none.
+	}
+}

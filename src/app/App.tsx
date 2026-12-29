@@ -240,7 +240,7 @@ import { setProjectFunctions, setProjectTypes } from "./projectTypes.js";
 import { askingVersion, setVersionAsker, takeRefusedProject } from "./projectVersion.js";
 import { tellPublishCopy } from "./publishCopyNotice.js";
 import { RefactorPanel } from "./RefactorPanel.jsx";
-import { forget, lastProject, remember } from "./recents.js";
+import { forget, lastProject, projectName, remember } from "./recents.js";
 import { cancelRefPick } from "./refPick.js";
 import { setRobloxStatus } from "./robloxAccount.js";
 import { setRoswaalObjectsOn, setSketchbookEffectOn } from "./roswaalObjectsOn.jsx";
@@ -3785,18 +3785,37 @@ export function App() {
 			</>
 		);
 	}
-	if (!project && !prefs.nextLayout) {
-		return (
-			<>
-				<ProjectPicker onOpen={loadProject} busy={busy} />
-				{dialog && <Dialog key={dialog.id} {...dialog} />}
-			</>
-		);
-	}
 	if (!project) {
 		return (
 			<>
-				<ProjectPicker onOpen={loadProject} busy={busy} markMenu={markActions} />
+				<ProjectPicker
+					onOpen={(root) => switchProject(root, true)}
+					onPath={loadProject}
+					doing={busy}
+					onForget={(root) => {
+						forget(root);
+						showToast({
+							title: `Took **${projectName(root)}** off the list`,
+							detail: "The folder is untouched.",
+							icon: "close",
+						});
+					}}
+					onExample={openExample}
+					onNew={() => void newProject()}
+					onSettings={() => setSettingsOpen(true)}
+					markMenu={prefs.nextLayout}
+					open={[
+						{
+							entries: [
+								hostCanBrowse && {
+									label: "Open Folder…",
+									icon: "folderOpen",
+									run: () => void browseForProject(),
+								},
+							],
+						},
+					]}
+				/>
 				{settingsOpen && (
 					<SettingsPanel
 						prefs={prefs}
@@ -4149,6 +4168,8 @@ export function App() {
 						surface="editor"
 						current={project.root}
 						onOpen={(root) => switchProject(root, true)}
+						onPath={IS_STATIC_HOST ? undefined : loadProject}
+						doing={busy}
 						folders={rememberedFolders}
 						onOpenFolder={reopenFolder}
 						onForget={forget}
@@ -4191,7 +4212,7 @@ export function App() {
 							{
 								entries: [
 									hostCanBrowse && {
-										label: "Browse…",
+										label: "Open Folder…",
 										icon: "folderOpen",
 										run: () => void browseForProject(),
 									},

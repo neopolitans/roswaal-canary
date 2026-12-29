@@ -4,16 +4,22 @@
  * a colour or a sign.
  */
 
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ProjectTile } from "../src/app/ProjectTile.jsx";
+import { chipsShown, ProjectTile } from "../src/app/ProjectTile.jsx";
 import { hasAll, PickedTags, tagCounts, toggled, wordsUsed } from "../src/app/projectFilter.jsx";
+import { PINS_KEY, pinnedFirst, pinnedProjects, pinProject } from "../src/app/projectPins.js";
 import { AboutWindow, addedTag, TagEditor } from "../src/app/projectTagEditor.jsx";
-import { DEMO_PROJECTS } from "../src/core/demoProjects.js";
+import { forget, recentProjects, remember } from "../src/app/recents.js";
+import { DEMANDING, DEMO_PROJECTS } from "../src/core/demoProjects.js";
+import { mixed } from "../src/core/oklab.js";
 import { NOTE_LONGEST } from "../src/core/projectAbout.js";
-import { cleanTags, hasTag, MADE_TAGS, shownTags, TAGS_MOST } from "../src/core/projectTags.js";
+import { cleanTags, hasTag, MADE_TAGS, TAGS_MOST, tileTags } from "../src/core/projectTags.js";
+import { contrast } from "../src/core/theme.js";
+import { BUILTIN_THEMES } from "../src/core/themeData.js";
 
 const TILES = [
 	["Build", "Sketch", "City", "Place"],
@@ -21,6 +27,70 @@ const TILES = [
 	["Graphs", "city"],
 	["Lune"],
 ];
+
+describe("two rows of tags", () => {
+	/** Chips of these widths, laid out as a row that wraps would. */
+	const laid = (widths: number[], room: number) => {
+		let [x, top] = [0, 0];
+		return widths.map((w) => {
+			if (x > 0 && x + w > room) [x, top] = [0, top + 27];
+			const chip = { top, right: x + w };
+			x += w + 5;
+			return chip;
+		});
+	};
+
+	it("show all there is room for, and leave some for the number of the others", () => {
+		expect(chipsShown(laid([60, 60, 60], 160), 160)).toBe(3);
+		expect(chipsShown(laid([88, 54, 60, 62], 158), 158)).toBe(4);
+		// Three rows' worth: the last of the second gives its place to "+3".
+		expect(chipsShown(laid([88, 54, 60, 62, 50, 70], 158), 158)).toBe(3);
+		// Room beside the last one: nothing has to go for it.
+		expect(chipsShown(laid([88, 54, 60, 140], 158), 158)).toBe(3);
+		expect(chipsShown([], 158)).toBe(0);
+	});
+});
+
+describe("pins", () => {
+	beforeEach(() => {
+		const held = new Map<string, string>();
+		vi.stubGlobal("localStorage", {
+			getItem: (key: string) => held.get(key) ?? null,
+			setItem: (key: string, value: string) => void held.set(key, value),
+			removeItem: (key: string) => void held.delete(key),
+		});
+	});
+	afterEach(() => vi.unstubAllGlobals());
+
+	it("put projects first in the order they were pinned, and leave the others as they stood", () => {
+		for (const one of ["c", "a"]) pinProject(one, true);
+		pinProject("c", true);
+		expect(pinnedProjects()).toEqual(["a", "c"]);
+		expect(pinnedFirst(["x", "c", "y", "a"], pinnedProjects(), (one) => one)).toEqual([
+			"a",
+			"c",
+			"x",
+			"y",
+		]);
+		pinProject("a", false);
+		expect(pinnedFirst([null, "c"], pinnedProjects(), (one) => one)).toEqual(["c", null]);
+	});
+
+	it("keep a project on the list however many are opened after it, until it is let go of", () => {
+		remember("/one");
+		pinProject("/one", true);
+		for (let i = 0; i < 9; i++) remember(`/p${i}`);
+		expect(recentProjects()).toEqual(["/p8", "/p7", "/p6", "/p5", "/p4", "/p3", "/one"]);
+		forget("/one");
+		expect(pinnedProjects()).toEqual([]);
+		expect(recentProjects()).not.toContain("/one");
+	});
+
+	it("are none where what is stored is no list", () => {
+		localStorage.setItem(PINS_KEY, '{"a":1}');
+		expect(pinnedProjects()).toEqual([]);
+	});
+});
 
 describe("the filter", () => {
 	it("leaves the tiles that have every tag picked, however each is written", () => {
@@ -72,34 +142,55 @@ describe("a tile", () => {
 	const tile = (more: object) =>
 		renderToStaticMarkup(createElement(ProjectTile, { name: "haven", onOpen: () => {}, ...more }));
 
-	it("says each tag in words, beside its sign and its colour", () => {
-		const html = tile({ kind: "place", tags: ["Build", "Sketch", "City"], counts: ["2 graphs"] });
-		expect(html).toMatch(/project-kind build"><svg[^>]*aria-hidden="true".*?<\/svg>Build</);
-		expect(html).toMatch(/project-kind sketch">.*?<\/svg>Sketch</);
-		expect(html).not.toContain(">Place<");
-		expect(html).toContain(
-			'<span class="project-tags"><span>City</span><span>2 graphs</span></span>',
-		);
+	/** A tile's picture, and what stands under it. */
+	const halves = (html: string) => html.split('class="project-tile-name"');
+
+	it("says each tag in words under the name, beside its sign and its colour, and none on the picture", () => {
+		const html = tile({
+			kind: "place",
+			tags: ["Legendary", "Build", "Sketch", "City"],
+			counts: ["2 graphs"],
+		});
+		const [picture, under] = halves(html);
+		expect(picture).not.toMatch(/project-kind|legendary|svg/);
+		expect(under).toMatch(/legendary-chip"><svg[^>]*aria-hidden="true".*?<\/svg>Legendary</);
+		expect(under).toMatch(/project-kind build"><svg[^>]*aria-hidden="true".*?<\/svg>Build</);
+		expect(under).toMatch(/project-kind graphs">.*?<\/svg>2 graphs</);
+		expect(under).toContain("<span>City</span>");
+		// They are heard with the project's name, though they are not in its button.
+		const id = /aria-describedby="([^"]+)"/.exec(html)?.[1];
+		expect(html).toContain(`id="${id}" class="project-tags`);
 	});
 
-	it("wears the golden tag with its star, apart from the rest and beside three others", () => {
-		const html = tile({ kind: "place", tags: ["Build", "Sculpt", "Sketch", "Legendary", "City"] });
-		expect(html.match(/project-kind /g)).toHaveLength(3);
-		expect(html).toMatch(/legendary-chip"><svg[^>]*aria-hidden="true".*?<\/svg>Legendary</);
-		expect(html).toContain('<span class="project-tags"><span>City</span></span>');
-		// Nothing else about it is another.
-		expect(html).not.toContain("demanding-chip");
+	it("has colours that can be read under the name in every theme", () => {
+		const css = readFileSync(new URL("../src/app/theme.css", import.meta.url), "utf8");
+		const colours = [...css.matchAll(/\t--tag: (#\w{6});/g)].map((m) => m[1]);
+		expect(colours).toHaveLength(5);
+		expect(css).toContain("color: color-mix(in srgb, var(--tag) 45%, var(--fg));");
+		for (const { name, look, colors } of BUILTIN_THEMES)
+			for (const colour of look ? [] : colours)
+				expect(
+					contrast(mixed(colors.text, colour, 0.45), colors.canvas),
+					`${colour} in ${name}`,
+				).toBeGreaterThan(4.5);
 	});
 
-	it("says the word once where a warning says it: the star stands alone then", () => {
+	it("has the warning's sign alone on the picture, with its words to hear and as its tooltip", () => {
 		const her = DEMO_PROJECTS.find((one) => one.dir === "aemoria")!;
-		expect(her.tags).toContain("Legendary");
-		const html = tile({ kind: her.kind, tags: her.tags, demanding: true });
-		expect(html).toMatch(/legendary-chip bare"><svg.*?<\/svg><\/span>/);
-		const seen = html.replace(/<span class="visually-hidden">.*?<\/span>/g, "");
-		expect(seen.match(/Legendary/g)).toHaveLength(1);
-		const heard = html.replace(/<span aria-hidden="true">.*?<\/span>/g, "");
-		expect(heard.match(/Legendary/g)).toHaveLength(1);
+		const [picture, under] = halves(tile({ kind: her.kind, tags: her.tags, demanding: true }));
+		expect(picture).toContain(`class="demanding-chip bare" title="${DEMANDING.spoken}"`);
+		const seen = picture
+			.replace(/<span class="visually-hidden">.*?<\/span>/g, "")
+			.replace(/<[^>]*>/g, "");
+		expect(seen).not.toContain("Legendary");
+		expect(under.match(/>Legendary</g)).toHaveLength(1);
+	});
+
+	it("can be pinned, where it is one's own", () => {
+		const html = (on: boolean) => tile({ pin: { on, onToggle: () => {} } });
+		expect(html(false)).toMatch(/project-pin" aria-pressed="false"[^>]*aria-label="Pin haven"/);
+		expect(html(true)).toMatch(/project-pin on" aria-pressed="true" title="Unpin haven"/);
+		expect(tile({})).not.toContain("project-pin");
 	});
 
 	it("shows its note as text, whatever is written in it, and nothing where there is none", () => {
@@ -107,11 +198,6 @@ describe("a tile", () => {
 			'<span class="project-tile-about">&lt;img src=x onerror=alert(1)&gt; &amp; more</span>',
 		);
 		expect(tile({ about: "" })).not.toContain("project-tile-about");
-	});
-
-	it("keeps its word for a project with no tags", () => {
-		expect(tile({ kind: "place" })).toMatch(/project-kind place">.*?<\/svg>Place</);
-		expect(tile({})).not.toContain("project-kind");
 	});
 });
 
@@ -184,6 +270,6 @@ describe.each(DEMO_PROJECTS)("the $name example's tags", (demo) => {
 		expect(cleanTags(demo.tags)).toEqual(demo.tags);
 		// A place says what was made in it.
 		expect(MADE_TAGS.some((tag) => hasTag(demo.tags, tag))).toBe(demo.kind === "place");
-		expect(shownTags(demo.kind, demo.tags).under.length).toBeGreaterThan(0);
+		expect(tileTags(demo.kind, demo.tags).length).toBeGreaterThan(1);
 	});
 });

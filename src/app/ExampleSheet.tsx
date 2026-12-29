@@ -1,7 +1,6 @@
 /**
  * An example on its own sheet: its pictures, what it is, and what opening it
- * does. The projects panel shows one for each; the start page only for one
- * that asks for strong hardware, whose tile would otherwise open it at once.
+ * does. The projects panel shows one for each.
  */
 
 import { useState } from "react";

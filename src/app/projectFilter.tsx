@@ -6,7 +6,7 @@
 import type { KeyboardEvent } from "react";
 
 import { KIND_LABEL } from "../core/projectKind.js";
-import { hasTag, LEGENDARY, MADE_TAGS, type PictureTag } from "../core/projectTags.js";
+import { hasTag, LEGENDARY, MADE_TAGS, type TagId } from "../core/projectTags.js";
 import { Icon } from "./icons.jsx";
 import { MenuSurface } from "./Menu.jsx";
 import { TAG_ICON } from "./ProjectTile.jsx";
@@ -58,7 +58,7 @@ export const toggled = (picked: readonly string[], tag: string): string[] =>
 		? picked.filter((one) => one.toLowerCase() !== tag.toLowerCase())
 		: [...picked, tag];
 
-const idOf = (tag: string) => tag.toLowerCase() as PictureTag["id"];
+const idOf = (tag: string) => tag.toLowerCase() as TagId;
 
 /** Its sign, for one of Roswaal's own. */
 function Sign({ tag }: { tag: string }) {

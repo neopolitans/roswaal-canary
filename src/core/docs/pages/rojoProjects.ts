@@ -172,7 +172,7 @@ export function rojoProjectsPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"**Browse…**, **Open .zip…** and **Open folder…** offer the same when there is a " +
+					"**Open Folder…** and **Open .zip…** offer the same when there is a " +
 					"project file no map writes, with a list to pick from when there are several. A place " +
 					"file in the zip or folder is found too.",
 			},
@@ -189,7 +189,7 @@ export function rojoProjectsPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"`roswaal new`, **Create** on the start page and **New Project…** in the editor make a project with `place.rbxl` unless you say not to: a new place, ready to build in. It has a 2048-stud `Baseplate` with its top at height 0, a 12-stud `SpawnLocation` standing on it at the centre, and a new place's usual sky, light and chat. " +
+					"`roswaal new`, **Create** where a path is typed and **New Project…** in the editor make a project with `place.rbxl` unless you say not to: a new place, ready to build in. It has a 2048-stud `Baseplate` with its top at height 0, a 12-stud `SpawnLocation` standing on it at the centre, and a new place's usual sky, light and chat. " +
 					"Roswaal writes it itself rather than copying Roblox Studio's Baseplate template. The Camera and the Terrain are made when the file is first opened there. `roswaal export` writes the " +
 					"project's scripts into it, with the folders they need. In the installed editor, " +
 					"**Choose…** beside New project's folder opens the system's folder dialog.",

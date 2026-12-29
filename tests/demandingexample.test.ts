@@ -51,11 +51,10 @@ const sheet = (demo: DemoProject) =>
 	);
 
 describe("the warning on a tile", () => {
-	it("has a sign, its words, and a sentence read aloud in their place", () => {
+	it("is its sign alone, with a sentence read aloud that is its tooltip too", () => {
 		const html = tile(STAND_IN);
-		expect(html).toContain('class="demanding-chip"');
+		expect(html).toContain(`class="demanding-chip bare" title="${DEMANDING.spoken}"`);
 		expect(html).toContain(DEMANDING.sign);
-		expect(html).toContain(`<span aria-hidden="true">${DEMANDING.label}</span>`);
 		expect(html).toContain(`<span class="visually-hidden">${DEMANDING.spoken}</span>`);
 	});
 
@@ -80,7 +79,7 @@ describe("before it opens", () => {
 	it("says why on its sheet, beside Cancel and Open", () => {
 		const html = sheet(STAND_IN);
 		expect(html).toContain(STAND_IN.demanding);
-		expect(html).toContain("demanding-chip");
+		expect(html).toContain(`<span aria-hidden="true">${DEMANDING.label}</span>`);
 		expect(html).toContain("Cancel");
 		expect(sheet(PLAIN)).not.toContain("demanding");
 	});
@@ -106,7 +105,7 @@ describe("the docs' drawing of the examples", () => {
 	it("draws the warning as the app does", () => {
 		const art = { mark: "", paths: {}, viewBox: "0 0 24 24", version: "" };
 		const drawn = WALK_WINDOWS.map((one) => layoutHtml(one, art)).join("");
-		const chip = /<span class="demanding-chip">.*?<\/span><\/span>/;
+		const chip = /<span class="demanding-chip bare".*?<\/span><\/span>/;
 		const said = (html: string) =>
 			(chip.exec(html)?.[0] ?? "").replace(/><\/path>/, "/>").replace("fillRule", "fill-rule");
 		expect(DEMO_PROJECTS.some((one) => one.demanding !== undefined)).toBe(true);

@@ -154,7 +154,7 @@ describe("a walkthrough on the page", () => {
 			/^<figure class="docs-walk"><div class="docs-walk-window"><div class="docs-walk-frame walk-window" data-point="[^"]+">/,
 		);
 		expect(figure.slice(0, figure.indexOf("</figure>"))).toContain(
-			'class="docs-walk-frame walk-window" data-point="more" hidden',
+			'class="docs-walk-frame walk-window" data-point="type-a-path" hidden',
 		);
 	});
 

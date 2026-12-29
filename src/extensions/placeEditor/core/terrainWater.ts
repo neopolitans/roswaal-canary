@@ -1117,6 +1117,8 @@ export class WaterMesher {
 	readonly blocks: LevelNodes;
 	private readonly pyramid: WaterPyramid;
 	private readonly ground: ChunkPyramid;
+	/** Each chunk's water, for waterMap.ts to go by. */
+	readonly states: ReadonlyMap<string, WaterState>;
 
 	constructor(
 		source: TerrainSource,
@@ -1124,6 +1126,7 @@ export class WaterMesher {
 		ground?: ChunkPyramid,
 	) {
 		const states = waterStates(source);
+		this.states = states;
 		this.levels = levelNodes(waterChunks(source, states));
 		this.blocks = this.levels[0];
 		this.ground = ground ?? new ChunkPyramid(source, cache);
@@ -1268,10 +1271,17 @@ export function stitchWater(block: WaterBlock, coarser: readonly number[]): Uint
 /** Studs a side of a water block: the solid blocks'. */
 export const WATER_BLOCK_STUDS = BLOCK_STUDS;
 
+/** One of the water's faces straight over or under a point: how many studs off, and whether it faces up. */
+export interface WaterFace {
+	studs: number;
+	up: boolean;
+}
+
 /**
- * Whether `eye` is under water: the nearest of the water's surfaces
- * straight above it faces up, as a lake's top does seen from inside it.
- * Only blocks over the eye are looked at.
+ * Whether `eye` is under water, by its surfaces alone: the nearest straight
+ * above it faces up, as a lake's top does seen from inside it. So it is
+ * under a lake's bed too, as water has no face where it meets the ground:
+ * waterMap.ts tells the two apart.
  */
 export function underWater(blocks: Iterable<WaterBlock>, eye: readonly number[]): boolean {
 	return waterOver(blocks, eye) !== null;
@@ -1279,11 +1289,26 @@ export function underWater(blocks: Iterable<WaterBlock>, eye: readonly number[])
 
 /** How many studs of water are over `eye`, up to that surface; null where it is not under water. */
 export function waterOver(blocks: Iterable<WaterBlock>, eye: readonly number[]): number | null {
+	const { over } = waterFaces(blocks, eye);
+	return over?.up ? over.studs : null;
+}
+
+/**
+ * The water's faces nearest `eye` straight over it, however far, and under
+ * it within `down` studs; null where there is none.
+ */
+export function waterFaces(
+	blocks: Iterable<WaterBlock>,
+	eye: readonly number[],
+	down = 0,
+): { over: WaterFace | null; under: WaterFace | null } {
 	const [ex, ey, ez] = eye;
-	let nearest = Infinity;
-	let up = false;
+	const low = ey - down;
+	let over: WaterFace | null = null;
+	let under: WaterFace | null = null;
 	for (const b of blocks) {
-		if (ex < b.min[0] || ex > b.max[0] || ez < b.min[2] || ez > b.max[2] || b.max[1] < ey) continue;
+		if (ex < b.min[0] || ex > b.max[0] || ez < b.min[2] || ez > b.max[2] || b.max[1] < low)
+			continue;
 		const v = b.vertices;
 		const idx = b.indices;
 		for (let t = 0; t < idx.length; t += 3) {
@@ -1304,15 +1329,19 @@ export function waterOver(blocks: Iterable<WaterBlock>, eye: readonly number[]):
 			const w2 = 1 - w0 - w1;
 			if (w0 < 0 || w1 < 0 || w2 < 0) continue;
 			const y = w0 * v[a + 1] + w1 * v[c + 1] + w2 * v[d + 1];
-			if (y < ey || y >= nearest) continue;
-			nearest = y;
+			const above = y >= ey;
+			const studs = above ? y - ey : ey - y;
+			const had = above ? over : under;
+			if ((had && studs >= had.studs) || (!above && studs >= down)) continue;
 			// The face's way, from its winding: counter-clockwise seen from the air.
 			const e1 = [bx - ax, v[c + 1] - v[a + 1], bz - az];
 			const e2 = [qx - ax, v[d + 1] - v[a + 1], qz - az];
-			up = e1[2] * e2[0] - e1[0] * e2[2] > 0;
+			const face = { studs, up: e1[2] * e2[0] - e1[0] * e2[2] > 0 };
+			if (above) over = face;
+			else under = face;
 		}
 	}
-	return up ? nearest - ey : null;
+	return { over, under };
 }
 
 /**

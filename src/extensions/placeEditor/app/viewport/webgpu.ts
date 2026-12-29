@@ -46,6 +46,7 @@ import {
 } from "../../core/terrainGrass.js";
 import { type TerrainBlock, terrainRow } from "../../core/terrainScene.js";
 import { WATER_VERTEX, type WaterBlock, type WaterLook } from "../../core/terrainWater.js";
+import type { WaterMap } from "../../core/waterMap.js";
 import { gizmoEdgeOf, STANDARD_GIZMOS } from "../../gizmoColours.js";
 import { shaderHash } from "../../shaderEvent.js";
 import {
@@ -9116,6 +9117,11 @@ fn at(c: vec2i) -> u32 {
 			pass.setIndexBuffer(w.indices, "uint32");
 			pass.drawIndexed(w.count);
 		}
+	}
+
+	setWaterMap(map: WaterMap | null): void {
+		this.water.setMap(map);
+		this.onRedraw?.();
 	}
 
 	setWaterLook(look: WaterLook | null): void {

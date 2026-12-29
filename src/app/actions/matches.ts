@@ -2,7 +2,7 @@
  * Keys and mouse buttons as somebody has learned them elsewhere, by the work
  * they come from. Each has what differs from Roswaal's own alone, and only
  * what the makers' manuals say (read 29 December 2026): what they do not say
- * stays Roswaal's. Which manual each is from is on the Acknowledgements page.
+ * stays Roswaal's.
  *
  * A letter that is a tool in one of them still flies where that is held with
  * the right mouse button, as it does there.

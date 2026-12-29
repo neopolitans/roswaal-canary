@@ -40,8 +40,8 @@ import { says } from "./settingsList.js";
 import { Search } from "./settingsParts.jsx";
 import { WORDS } from "./settingWords.js";
 import { showToast } from "./Toast.jsx";
-import { BUILTIN_THEMES, DAY_AND_NIGHT, findTheme } from "./theme.js";
-import { CLASSIC_SYSTEM, DEVICE_PAIR } from "./themeChoices.js";
+import { BUILTIN_THEMES, findTheme, PAIRS } from "./theme.js";
+import { CLASSIC_SYSTEM, CONTRAST_PAIR, DEVICE_PAIR } from "./themeChoices.js";
 import { editTheme } from "./themeEditing.js";
 import { missingFonts, missingSaid } from "./themeFonts.js";
 import { download } from "./zip.js";
@@ -106,7 +106,6 @@ export function ThemeCards({
 	};
 	if (query && !page && !says(WORDS.theme, query)) return null;
 
-	const classic = schemes.findIndex((t) => t.name.startsWith("Classic"));
 	const card = (theme: Theme) => (
 		<Card
 			key={theme.name}
@@ -246,14 +245,18 @@ export function ThemeCards({
 				<h3>With Roswaal</h3>
 			</div>
 			<div className="theme-grid">
-				<Card
-					name={DEVICE_PAIR.name}
-					what={DEVICE_PAIR.what}
-					on={prefs.theme === DEVICE_PAIR.key}
-					onWear={() => wear(DEVICE_PAIR.key)}
-					picture={<Pair day={named(DAY_AND_NIGHT.day)} night={named(DAY_AND_NIGHT.night)} />}
-				/>
-				{schemes.slice(0, classic).map(card)}
+				{[DEVICE_PAIR, CONTRAST_PAIR].map(({ key, name, what }) => (
+					<Card
+						key={name}
+						name={name}
+						what={what}
+						on={prefs.theme === key}
+						onWear={() => wear(key)}
+						picture={
+							<Pair day={named(PAIRS[key ?? ""].day)} night={named(PAIRS[key ?? ""].night)} />
+						}
+					/>
+				))}
 				<Card
 					name={CLASSIC_SYSTEM.name}
 					what={CLASSIC_SYSTEM.what}
@@ -261,7 +264,7 @@ export function ThemeCards({
 					onWear={() => wear(null)}
 					picture={<Pair day={named("Classic Day")} night={named("Classic Night")} />}
 				/>
-				{schemes.slice(classic).map(card)}
+				{schemes.map(card)}
 				<EmptyPlace prefs={prefs} onPrefs={onPrefs} onWear={wear} />
 			</div>
 

@@ -9,8 +9,13 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { keepTheme, OWN_THEMES_KEY, ownThemes } from "../src/app/ownThemes.js";
-import { BY_DAY_AND_NIGHT, NEWCOMER_KEY, readPreferences } from "../src/app/preferences.js";
-import { findTheme } from "../src/app/theme.js";
+import {
+	BY_DAY_AND_NIGHT,
+	CONTRAST_BY_DAY_AND_NIGHT,
+	NEWCOMER_KEY,
+	readPreferences,
+} from "../src/app/preferences.js";
+import { findTheme, PAIRS } from "../src/app/theme.js";
 import { themeChoices } from "../src/app/themeChoices.js";
 import {
 	ANY_ROLES,
@@ -197,7 +202,7 @@ describe("one's own themes in this browser", () => {
 			name: "Harbour at six",
 			what: "Made from Nord, by Sven Greb (MIT)",
 		});
-		expect(themeChoices().map((c) => c.name)).toContain("Classic System");
+		expect(themeChoices().map((c) => c.name)).toContain("Match Classic System");
 		// One that is gone leaves the page in Classic System.
 		expect(findTheme("own:gone")).toBeUndefined();
 	});
@@ -208,6 +213,24 @@ describe("one's own themes in this browser", () => {
 		expect(ownThemes()).toEqual([good]);
 		at({ [OWN_THEMES_KEY]: "[{" });
 		expect(ownThemes()).toEqual([]);
+	});
+
+	it("has High Contrast by day and by night, its words at 7 to 1", () => {
+		const words = (name: string) => {
+			const { colors } = findTheme(name) ?? expect.fail(name);
+			const grounds = [colors.app, colors.panel, colors.canvas, colors.input, colors.nodeBody];
+			return [colors.text, colors.subText, colors.dimText, colors.accent].map((word) =>
+				Math.min(...grounds.map((ground) => contrast(word, ground))),
+			);
+		};
+		for (const { day, night } of Object.values(PAIRS))
+			for (const name of [day, night]) expect(findTheme(name)?.name).toBe(name);
+		expect(findTheme(CONTRAST_BY_DAY_AND_NIGHT)?.name).toMatch(/High Contrast$/);
+		for (const least of words("Harbour High Contrast")) expect(least).toBeGreaterThanOrEqual(7);
+		// Her accent is a sign's colour, and reads so on all but the lightest of her grounds.
+		const [text, quieter, quietest, accent] = words("Aemoria High Contrast");
+		for (const least of [text, quieter, quietest]) expect(least).toBeGreaterThanOrEqual(6.95);
+		expect(accent).toBeGreaterThan(words("Aemoria")[3]);
 	});
 
 	it("take a name that is free", () => {

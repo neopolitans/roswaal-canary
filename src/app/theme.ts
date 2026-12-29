@@ -35,7 +35,7 @@ import { NODE } from "./layers.js";
 import { applyTreeRow } from "./menuRow.js";
 import { applyMotion } from "./motion.js";
 import { ownThemes } from "./ownThemes.js";
-import { BY_DAY_AND_NIGHT, type Preferences } from "./preferences.js";
+import { BY_DAY_AND_NIGHT, CONTRAST_BY_DAY_AND_NIGHT, type Preferences } from "./preferences.js";
 import { keepRows } from "./rowNow.js";
 import { applyFonts } from "./themeFonts.js";
 
@@ -43,6 +43,11 @@ export { BUILTIN_THEMES };
 
 /** The two somebody new starts with, by day and by night. */
 export const DAY_AND_NIGHT = { day: "Harbour", night: "Aemoria" } as const;
+/** What is one theme by day and another by night, by what a preference keeps. */
+export const PAIRS: Readonly<Record<string, { day: string; night: string }>> = {
+	[BY_DAY_AND_NIGHT]: DAY_AND_NIGHT,
+	[CONTRAST_BY_DAY_AND_NIGHT]: { day: "Harbour High Contrast", night: "Aemoria High Contrast" },
+};
 
 const NIGHT = "(prefers-color-scheme: dark)";
 const isNight = () => typeof matchMedia === "function" && matchMedia(NIGHT).matches;
@@ -53,7 +58,8 @@ const isNight = () => typeof matchMedia === "function" && matchMedia(NIGHT).matc
  */
 export function findTheme(chosen: string | null): Theme | undefined {
 	if (chosen === null) return undefined;
-	if (chosen === BY_DAY_AND_NIGHT) return findTheme(DAY_AND_NIGHT[isNight() ? "night" : "day"]);
+	const pair = Object.hasOwn(PAIRS, chosen) ? PAIRS[chosen] : undefined;
+	if (pair) return findTheme(pair[isNight() ? "night" : "day"]);
 	const ours = BUILTIN_THEMES.find((t) => themeKey(t) === chosen);
 	if (ours) return ours;
 	const own = ownThemes().find((one) => ownKey(one.id) === chosen);
@@ -70,7 +76,7 @@ export function wearTheme(chosen: string | null): void {
 	if (listening || typeof matchMedia !== "function") return;
 	listening = true;
 	matchMedia(NIGHT).addEventListener("change", () => {
-		if (worn === BY_DAY_AND_NIGHT) applyTheme(findTheme(worn));
+		if (worn !== null && Object.hasOwn(PAIRS, worn)) applyTheme(findTheme(worn));
 	});
 }
 

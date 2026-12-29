@@ -1,0 +1,41 @@
+{
+  "name": "Harbour High Contrast",
+  "builtin": true,
+  "order": 0.5,
+  "dark": false,
+  "credit": "neopolitans",
+  "source": "https://github.com/neopolitans/Roswaal",
+  "colors": {
+    "app": "#f3ede3",
+    "panel": "#fbf8f2",
+    "canvas": "#ece5da",
+    "input": "#ffffff",
+    "text": "#140e08",
+    "subText": "#3f352b",
+    "dimText": "#51463b",
+    "border": "#b3a797",
+    "borderStrong": "#85796a",
+    "nodeBody": "#fffdf9",
+    "nodeBorder": "#8f8373",
+    "wireExec": "#30281f",
+    "accent": "#6f391f",
+    "danger": "#7e2d23",
+    "warning": "#5c450a",
+    "ok": "#15522e",
+    "select": "#683e0b",
+    "pure": "#2e5026",
+    "capsule": "#e9e1d4",
+    "capsuleBorder": "#9a8e7e"
+  },
+  "code": {
+    "keyword": "#603f61",
+    "string": "#275339",
+    "number": "#63441d",
+    "comment": "#51463b",
+    "operator": "#743b20",
+    "property": "#00535d",
+    "global": "#00535d",
+    "function": "#5c4718",
+    "type": "#135446"
+  }
+}

@@ -85,11 +85,13 @@ const KEY = PREFERENCES_KEY;
 
 /** The choice of Harbour by day and Aemoria by night. Not a theme's name, and stored as it is here. */
 export const BY_DAY_AND_NIGHT = "Harbour and Aemoria";
+/** The same of their high contrast ones. */
+export const CONTRAST_BY_DAY_AND_NIGHT = "Harbour and Aemoria, High Contrast";
 
 export interface Preferences {
 	/**
 	 * The theme, by what it is kept as (`themeKey`): `BY_DAY_AND_NIGHT` for the
-	 * two somebody new starts with, `own:` and an id for one of one's own, or
+	 * two somebody new starts with, `CONTRAST_BY_DAY_AND_NIGHT`, `own:` and an id for one of one's own, or
 	 * `null` for Classic System, the stylesheet's own light and dark.
 	 *
 	 * One that is there no more falls back to Classic System rather than

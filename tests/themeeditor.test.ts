@@ -179,7 +179,14 @@ describe("the Themes page", () => {
 	it("names every theme, says which is worn, and has the Classic ones by name", () => {
 		keepTheme(own({ name: "<img src=x onerror=alert(1)>" }));
 		const page = html();
-		for (const name of ["Harbour and Aemoria", "Classic System", "Classic Day", "Classic Night"])
+		for (const name of [
+			"Match System",
+			"Match High Contrast",
+			"Match Classic System",
+			"Harbour High Contrast",
+			"Classic Day",
+			"Classic Night",
+		])
 			expect(page).toContain(`>${name}</span>`);
 		expect(page.match(/aria-pressed="true"/g)).toHaveLength(1);
 		expect(page).toMatch(/aria-pressed="true"[^>]*>.*?&lt;img src=x onerror=alert\(1\)&gt;/);

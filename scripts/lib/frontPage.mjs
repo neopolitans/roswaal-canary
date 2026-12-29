@@ -33,8 +33,18 @@ const here = join(dirname(fileURLToPath(import.meta.url)), "frontPage");
 const part = (name) => readFileSync(join(here, name), "utf8");
 
 const CANARY_DESCRIPTION = `${CANARY_LEAD} ${SITE_DESCRIPTION}`;
-const CANARY_STRIP =
-	"You're seeing the future of Roswaal! Our creativity is still meandering, so things may not flow naturally.";
+const CANARY_STRIP = {
+	badge: "Work in Progress",
+	says: "You're seeing the future of Roswaal!",
+	/** Aemoria's own way of saying so. */
+	hers: "Our creativity is still finding its course, so things may not flow naturally.",
+};
+
+/** How high the strip is, for what stands under it: with its badge over the words, on a narrow screen, a line more. */
+const stripRoom = (badge) =>
+	badge
+		? ":root{--bar:24px}\n@media (max-width:840px){:root{--bar:47px}}\n@media (max-width:640px){:root{--bar:65px}}\n"
+		: ":root{--bar:24px}\n@media (max-width:640px){:root{--bar:42px}}\n";
 
 /** The page's script: the draft's, then what chooses between live, film and stills. */
 export const FRONT_SCRIPT = `${part("front.script")}\n${part("choose.script")}\n${part("hand.script")}`;
@@ -85,7 +95,7 @@ export function frontPage(
 	const strip = backup
 		? `<p class="strip"><b>${escapeHtml(BACKUP_BANNER.mark)}</b> ${escapeHtml(BACKUP_BANNER.app)} <a href="${STABLE_SITE}">${escapeHtml(BACKUP_BANNER.wayOut)}</a></p>\n`
 		: canary
-			? `<p class="strip">${escapeHtml(CANARY_STRIP)}</p>\n`
+			? `<p class="strip"><span class="said"><span class="wip">${escapeHtml(CANARY_STRIP.badge)}</span> ${escapeHtml(CANARY_STRIP.says)} <span class="hers">${escapeHtml(CANARY_STRIP.hers)}</span></span></p>\n`
 			: "";
 	const foot = `<footer class="foot">
   <ul>
@@ -121,7 +131,7 @@ ${metaTags(
 ${softwareJsonLd({ canary, backup })}
 <link rel="icon" href="${faviconHref()}" />
 <style>
-${part("front.css")}${strip ? ":root{--bar:24px}\n@media (max-width:640px){:root{--bar:42px}}\n" : ""}</style>
+${part("front.css")}${strip ? stripRoom(!backup) : ""}</style>
 <script src="front/front.js?v=${v}" defer></script>
 </head>
 <body>

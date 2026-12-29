@@ -134,6 +134,9 @@ h1,h2{margin:0;font-weight:900;line-height:1.02;text-wrap:balance;letter-spacing
 .foot .version{font-weight:700;color:#e9f3f7}.foot p{margin:0;max-width:92ch;font-size:12px;text-wrap:pretty}
 @media (pointer:coarse){.foot li{min-height:32px}}
 .strip{position:fixed;z-index:6;top:0;left:0;right:0;margin:0;padding:3px var(--pad);font-size:12px;font-weight:600;text-align:center;color:#231a00;background:#f0c24b}.strip a{color:inherit}
+/* The words alone stand in the middle: the badge hangs from their left edge, and over it where there is no room beside them. */
+.strip .said{position:relative;display:inline-block}.strip .wip{position:absolute;right:calc(100% + 10px);top:50%;transform:translateY(-50%);padding:0 9px;border-radius:20px;font-size:11px;line-height:1.65;white-space:nowrap;color:#ffe29a;background:#2a1d02}
+@media(max-width:840px){.strip .wip{position:static;display:table;transform:none;margin:1px 0 3px}}
 #shows{position:fixed;z-index:6;right:10px;bottom:6px;margin:0;min-width:5.6ch;text-align:right;font:500 11px/1.4 inherit;font-variant-numeric:tabular-nums;letter-spacing:.04em;color:#d3e4ecb3;text-shadow:0 0 2px #06182e,0 1px 2px #06182e;pointer-events:none;user-select:none}#shows[hidden]{display:none}
 @media print{#shows{display:none}}
 .fv.first{transition:opacity .9s linear}

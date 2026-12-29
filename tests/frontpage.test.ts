@@ -44,6 +44,8 @@ describe("the front page", () => {
 		expect(canary).toContain('<meta name="robots" content="noindex" />');
 		expect(canary).toContain("<title>Roswaal canary");
 		expect(canary).toContain("seeing the future of Roswaal!");
+		// Said plainly, and then her way.
+		expect(canary).toMatch(/class="wip">Work in Progress<[\s\S]*still finding its course/);
 		expect(frontPage("9.9.9", { canary: false, backup: true })).toContain('content="noindex"');
 	});
 

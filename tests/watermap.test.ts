@@ -226,7 +226,8 @@ describe("whether the eye is in the water", () => {
 		}
 		// Less than an eighth of what the file has for the whole of its ground.
 		expect(waterMapBytes(map)).toBeLessThan(grid.length / 8);
-	});
+		// A whole city's terrain is read: a small computer takes more than five seconds.
+	}, 60_000);
 });
 
 describe("the map of a grid's water", () => {

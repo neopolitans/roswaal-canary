@@ -22,12 +22,15 @@ import { LAYER } from "../../../../app/layers.js";
 import { bloom, type Flower, leaving, wilt } from "../../../../app/motion.js";
 import { type Readout, SliderReadout } from "../../../../app/SliderField.jsx";
 import { fineWords, scrubStep, startScrub } from "../../../../app/scrub.js";
+import { type HandMenuParts, useHandMenu } from "../rooms/handMenu.js";
 import { placed, type RingMode, useOwnRing, useToolRing } from "../rooms/ownRing.js";
 import { inRings } from "../rooms/parts.js";
 import type { Tool } from "../rooms/Tool.jsx";
 import { ArrangeRing } from "./ArrangeRing.jsx";
 import { sayAtHand } from "./AtHand.jsx";
+import { HandMenu } from "./HandMenu.jsx";
 import { type HandAsk, handAt, handWas, onHandAsk } from "./handAsks.js";
+import { useHandKey } from "./handKey.js";
 import {
 	FLICK,
 	MIDDLE,
@@ -62,6 +65,7 @@ type Rings = readonly (readonly Tool[])[];
 export function HandTools({
 	mode,
 	given,
+	menu,
 	rings: said,
 	every,
 	needed = false,
@@ -71,6 +75,8 @@ export function HandTools({
 	mode: RingMode;
 	/** The first ring as it comes, by the ids of its tools. */
 	given: readonly string[];
+	/** What is round the pointer, asked for as that opens. */
+	menu: () => HandMenuParts;
 	/** As a function, asked for each time it opens. */
 	rings: Rings | (() => Rings);
 	/** All that can be put in the ring, where that is more than is in the rings. */
@@ -85,8 +91,10 @@ export function HandTools({
 	const [arranging, setArranging] = useState(false);
 	const own = useOwnRing(mode);
 	const [ringOn] = useToolRing();
+	const [menuOn] = useHandMenu();
 	const opens = useRef(true);
 	opens.current = needed || ringOn === "on";
+	useHandKey(menuOn === "on");
 	useEffect(() => {
 		handWas({ x: innerWidth / 2, y: innerHeight / 2 });
 		const moved = (e: PointerEvent) => handWas({ x: e.clientX, y: e.clientY });
@@ -120,6 +128,8 @@ export function HandTools({
 		);
 	}
 	const close = () => setOpen(null);
+	if (open.what === "menu")
+		return <HandMenu mode={mode} parts={menu()} from={handAt()} onClose={close} />;
 	if (open.what === "ring") {
 		const { nth = 0, held } = open;
 		const from = open.at ?? held ?? handAt();

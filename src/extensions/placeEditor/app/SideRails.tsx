@@ -31,6 +31,7 @@ import { SnapChip } from "./BarChips.jsx";
 import { modeSection } from "./ModeTabs.jsx";
 import { CaptureTile, useViewTiles, type ViewTilesProps } from "./NextBar.jsx";
 import { Shelf } from "./rooms/Blocks.jsx";
+import { modeMenu, modeTools } from "./rooms/handMenu.js";
 import { arrangeRails } from "./rooms/parts.js";
 import { RING, sketchedTools } from "./rooms/shared.js";
 import { ToolTile } from "./rooms/Tool.jsx";
@@ -292,6 +293,7 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 														mode={parts.mode}
 														given={parts.ring}
 														rings={ring}
+														menu={() => modeMenu(parts, modeTools(controller, parts.mode))}
 														needed
 														sizes={parts.sizes}
 														there={sketchedTools(controller)}

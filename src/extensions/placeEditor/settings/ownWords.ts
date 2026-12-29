@@ -25,6 +25,12 @@ export const DRAWING = {
 		words: ["pie menu", "radial menu", "quick tools", "arrange the ring", "pen button"],
 		needs: ["nextLayout"],
 	},
+	handMenu: {
+		title: "Hand Menu",
+		help: "Everything a mode has, round the pointer. Off, a tap of its key does nothing.",
+		words: ["space", "every tool", "menu at the cursor", "all tools", "letters"],
+		needs: ["nextLayout", "keyboard"],
+	},
 	drawingHand: {
 		title: "Drawing hand",
 		help: "In Desk the tools are at the other side, clear of it, and the view's ball at this one.",

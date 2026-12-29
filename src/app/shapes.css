@@ -1496,6 +1496,152 @@
 	display: none;
 }
 
+/* The menu round the pointer: a column at each side, and rows over and under the hand. */
+.hand-menu {
+	position: absolute;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	max-width: calc(100% - 16px);
+	max-height: calc(100% - 16px);
+	color: var(--fg);
+	outline: 0;
+}
+
+.hand-menu.measured {
+	visibility: hidden;
+}
+
+.hand-menu-middle {
+	display: grid;
+	justify-items: center;
+	gap: 8px;
+}
+
+:is(.hand-menu-row, .hand-menu-column) {
+	min-width: 0;
+	margin: 0;
+	padding: 4px;
+	background: var(--bg-panel);
+	border: 1px solid var(--border-strong);
+	border-radius: 12px;
+	box-shadow: 0 6px 18px rgb(0 0 0 / 0.3);
+}
+
+.hand-menu-row {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 2px;
+	max-width: 420px;
+}
+
+.hand-menu-column {
+	width: 210px;
+	max-height: calc(100vh - 32px);
+	overflow: auto;
+}
+
+.hand-menu-column > b {
+	display: block;
+	padding: 3px 8px 4px;
+	font-size: var(--text-sm);
+	color: var(--fg-muted);
+}
+
+:is(.hand-menu-tile, .hand-menu-line, .hand-menu-dot) {
+	font: inherit;
+	color: inherit;
+	background: none;
+	border: 0;
+	border-radius: 9px;
+	cursor: pointer;
+}
+
+.hand-menu-tile {
+	display: grid;
+	place-items: center;
+	width: 44px;
+	height: 46px;
+	padding: 4px 0 2px;
+}
+
+.hand-menu-tile > small {
+	font-size: 11px;
+	line-height: 1;
+	color: var(--fg-muted);
+	text-decoration: underline;
+}
+
+.hand-menu-line {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	width: 100%;
+	min-height: 32px;
+	padding: 4px 8px;
+	text-align: left;
+}
+
+.hand-menu-line > kbd {
+	margin-left: auto;
+	font: inherit;
+	font-size: var(--text-sm);
+	white-space: nowrap;
+	color: var(--fg-muted);
+}
+
+.hand-menu .now {
+	background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.hand-menu .off {
+	opacity: 0.45;
+}
+
+.hand-menu-dot {
+	display: grid;
+	place-items: center;
+	width: 50px;
+	height: 50px;
+	margin-top: 24px;
+	background: var(--bg-panel);
+	border: 1px solid var(--accent);
+	border-radius: 50%;
+}
+
+.hand-menu button:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -2px;
+}
+
+/* A glyph's name, over it, for the pointer or the keyboard on it. */
+:is(.hand-menu-tile, .hand-menu-dot) {
+	position: relative;
+}
+
+:is(.hand-menu-tile, .hand-menu-dot):is(:hover, :focus-visible)::after {
+	position: absolute;
+	bottom: calc(100% + 4px);
+	left: 50%;
+	z-index: 1;
+	padding: 2px 8px;
+	font-size: var(--text-sm);
+	white-space: nowrap;
+	content: attr(data-name);
+	background: var(--bg-panel);
+	border: 1px solid var(--border-strong);
+	border-radius: 7px;
+	transform: translateX(-50%);
+	pointer-events: none;
+}
+
+@media (hover: hover) {
+	.hand-menu :is(.hand-menu-tile, .hand-menu-line, .hand-menu-dot):hover {
+		background: color-mix(in srgb, var(--accent) 34%, var(--bg-panel));
+	}
+}
+
 /* The ring being arranged: its places at the left, and all there is beside them. */
 .ring-arrange {
 	position: absolute;

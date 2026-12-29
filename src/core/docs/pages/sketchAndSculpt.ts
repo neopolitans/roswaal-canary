@@ -129,6 +129,7 @@ export function sketchAndSculptPage(): DocPage {
 				t: "ul",
 				items: [
 					"**The Tool Ring** has every tool, right at your hand{{: `V`, or a right-click}}. A pen's button opens it too. It is in Build as well{{, on the same key}}. **More**, then **Arrange**, lets you choose what is at each place, for each mode by itself.",
+					"**The Hand Menu** has everything a mode has, round the pointer, in Build too{{: tap `Space`}}. Each entry shows a letter that chooses it{{, and `1` to `3` change the mode}}. {{Held, `Space` turns the view as ever. }}Settings can turn both off.",
 					"**Pencil Settings** has pressure, lean, grain and the Stabiliser. See [Settings](settings#h-place-editor).",
 					"**DataModel** lists your sketches and sculptures under the place, each with a small picture. **Focus**{{, `F`,}} goes to where you made the one you pick.",
 				],

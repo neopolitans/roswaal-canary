@@ -10,6 +10,7 @@ import { HandTools } from "../shapes/HandTools.jsx";
 import { askHand } from "../shapes/handAsks.js";
 import type { ViewportController } from "../viewport/controller.js";
 import { BUILD_RING, buildRings, buildTools } from "./buildTools.js";
+import { buildMenu, modeTools } from "./handMenu.js";
 import { sketchedTools } from "./shared.js";
 
 const OPEN = '[role$="dialog"], [role="menu"], dialog[open]';
@@ -33,6 +34,7 @@ export function BuildRing({ controller }: { controller: ViewportController }) {
 			given={BUILD_RING}
 			rings={() => buildRings(all())}
 			every={all}
+			menu={() => buildMenu(all(), modeTools(controller, "build"))}
 			sizes={[]}
 			there={sketchedTools(controller)}
 		/>

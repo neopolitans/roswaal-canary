@@ -7,6 +7,7 @@ import { useNextLayout } from "../../../app/nextLayout.js";
 import { useMedia, usePhone } from "../../../app/Popout.jsx";
 import { noteChanged } from "../../../app/settingsChanged.js";
 import { Row } from "../../../app/settingsParts.jsx";
+import { useHandMenu } from "../app/rooms/handMenu.js";
 import { useToolRing } from "../app/rooms/ownRing.js";
 import { HANDS, useHand } from "../app/shapes/modeForm.js";
 import { DRAWING } from "./ownWords.js";
@@ -96,6 +97,17 @@ export function RingRow() {
 			words={words}
 		>
 			<Ways label={title} ways={NAMES} now={ring} set={noted("toolRing", setRing)} />
+		</Row>
+	);
+}
+
+export function HandMenuRow() {
+	const [menu, setMenu] = useHandMenu();
+	if (!useNextLayout()) return null;
+	const { title, help, words } = DRAWING.handMenu;
+	return (
+		<Row label={title} setting="handMenu" help={help} words={words}>
+			<Ways label={title} ways={NAMES} now={menu} set={noted("handMenu", setMenu)} />
 		</Row>
 	);
 }

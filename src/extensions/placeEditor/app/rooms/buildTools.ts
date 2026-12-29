@@ -49,7 +49,11 @@ const SIDES = new Set(
 export function buildTools(offers: ReadonlyMap<string, Offer>): Tool[] {
 	return ACTIONS.flatMap((action): Tool[] => {
 		const offer = offers.get(action.id);
-		const left = action === PLACE_MORE.ring || action.number || SIDES.has(action.id);
+		const left =
+			action === PLACE_MORE.ring ||
+			action === PLACE_MORE.hand ||
+			action.number ||
+			SIDES.has(action.id);
 		if (action.where !== "place" || !offer || left) return [];
 		return [
 			{

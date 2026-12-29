@@ -135,6 +135,7 @@ export function placeOffers({
 		}),
 		...offersOf(PLACE_MORE, {
 			ring: { run: () => askHand({ what: "ring" }) },
+			hand: { run: () => askHand({ what: "menu" }) },
 			tile: own("tile"),
 			inPlace: tree("duplicateInPlace"),
 			children: hierarchy("selectChildren"),

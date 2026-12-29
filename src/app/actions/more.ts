@@ -104,6 +104,14 @@ export const MAP_MORE = actions("map", {
 });
 
 export const PLACE_MORE = actions("place", {
+	/** A tap: held, it is the view's (`heldView.ts`). */
+	hand: {
+		also: ["sculpt", "sketch"],
+		name: "Hand Menu",
+		icon: "vpBox",
+		words: ["every tool", "at the pointer", "all tools", "quick menu"],
+		keys: ["Space"],
+	},
 	ring: {
 		name: "Tool Ring",
 		icon: "tileRing",

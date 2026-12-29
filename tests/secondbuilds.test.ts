@@ -660,6 +660,13 @@ describe("what a change touched", () => {
 		touched.own("s299", "v");
 		expect(touched.since("s298", "v", four)).toBeNull();
 	});
+	it("is nothing where all that was done was taken back, however often", () => {
+		const touched = new Touched();
+		for (const stamp of ["moved", "first", "moved again", "first"])
+			touched.heard({ stamp, undoes: [step("CFrame")] });
+		expect(touched.since("first", "v", new Set([4]))).toBeNull();
+		expect(touched.since("moved", "v", new Set([4]))).toBe("these");
+	});
 });
 
 it("finds what is picked again by its path, and lets go of what may be another", () => {

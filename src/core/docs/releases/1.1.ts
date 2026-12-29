@@ -77,6 +77,8 @@ export const RELEASES_1_1: Release[] = [
 		fixed: [
 			"With two tabs open on an installed Roswaal, a change made in one just before the other opened another project was written into that project, over a graph of the same name. It no longer is, and the tab says which change was not saved.",
 			"Opening another project no longer ends in a message that the daemon moved to it. A second tab is still told, in fewer words.",
+			"A Model dragged past others stays on its ground, and is no longer put on the roof the pointer happens to be on. Hold still over the roof for a moment to set it there. Nor is it put on what Terrain hides, and in a second window it rests on Terrain too.",
+			"A second window no longer says that a part was changed meanwhile, where the change was undone.",
 			"The docs and Node Design open where Roswaal is installed under a folder whose name starts with a dot, as `nvm` has it.",
 			"`Ctrl` + `S`, easily pressed while flying, no longer opens the browser's Save As.",
 			"**⋯** on a theme of your own, in Settings, opens its menu. The menu opened behind Settings.",

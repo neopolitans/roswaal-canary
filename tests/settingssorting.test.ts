@@ -49,6 +49,7 @@ Controls
  Keys
   Show Keys: showKeys showKeysSide
   Every Key:
+  Your Background: keysMatch
   Hands: keysHands keysOneAtATime
   Keyboard: keysLayout
   Your Keys: keysFile

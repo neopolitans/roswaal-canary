@@ -159,6 +159,12 @@ export const WORDS = {
 		needs: ["keyboard"],
 		beside: "showKeys",
 	},
+	keysMatch: {
+		title: "Match",
+		help: "Keys and mouse buttons you know from elsewhere. Those you changed stay.",
+		asked: "Which shortcuts match your background",
+		words: ["preset", "profile", "keymap", "shortcuts", "switching", "background", "mouse"],
+	},
 	keysHands: {
 		title: "Keys for",
 		help: "Left or Right puts every key under that hand. Those you changed stay.",

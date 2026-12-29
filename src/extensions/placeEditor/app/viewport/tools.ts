@@ -4,6 +4,8 @@
  * no tool the view only moves the camera.
  */
 
+import { viewWay } from "../../../../app/actions/bound.js";
+import type { ViewWay } from "../../../../app/actions/matches.js";
 import { VIEW } from "../../../../app/actions/place.js";
 
 import { heldMove } from "../../../../app/heldView.js";
@@ -53,9 +55,19 @@ export interface ViewPress {
  * pans, and Alt and one zooms too; and a finger or a pen orbits, or pans with
  * Shift. With `boxSelect` (the bar's Box, for a finger) those draw a box
  * instead, where a tool picks: a pen not with Alt, which turns the view.
+ * `way`: with keys that match another program's, the middle button may turn it
+ * (`matches.ts`).
  */
-export function dragMode(press: ViewPress, tool: Tool | null, boxSelect = false): DragMode {
-	if (press.button === 1) return "pan";
+export function dragMode(
+	press: ViewPress,
+	tool: Tool | null,
+	boxSelect = false,
+	way: ViewWay = viewWay(),
+): DragMode {
+	if (press.button === 1) {
+		if (way === "own") return "pan";
+		return press.ctrlKey || press.metaKey ? "zoom" : press.shiftKey ? "pan" : "orbit";
+	}
 	if (press.button === 2) {
 		const { ctrlKey = false, metaKey = false, shiftKey, altKey } = press;
 		const does = heldMove({ ctrlKey, metaKey, shiftKey, altKey });

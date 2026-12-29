@@ -11,6 +11,7 @@ import { type Bound, boundFile, boundNow, onBound, openedFile, setBound } from "
 import { findActions } from "./actions/find.js";
 import { insteadOf, keysOf, meets } from "./actions/keys.js";
 import { ACTIONS, actionOf, WHERE_SAID } from "./actions/list.js";
+import { isMatch, MATCHES, type MatchId } from "./actions/matches.js";
 import { onWaiting, waitingNow } from "./actions/oneAtATime.js";
 import { keptByBrowser, writtenKey } from "./actions/writtenKey.js";
 import { Caps } from "./Caps.jsx";
@@ -466,6 +467,36 @@ function Choice<T extends string>({
 	);
 }
 
+/** What the keys and the mouse's buttons match of what somebody knows. */
+export function KeysMatch() {
+	const { match, hands } = useBound();
+	const { help } = WORDS.keysMatch;
+	const said = match ? MATCHES[match].says : help;
+	return (
+		<Row
+			{...rowOf("keysMatch", WORDS.keysMatch)}
+			help={hands === "both" ? said : "One hand's keys go before these. The mouse still matches."}
+		>
+			<select
+				className="tb"
+				aria-label="Which shortcuts match your background"
+				value={match ?? ""}
+				onChange={(e) => {
+					setBound({ match: isMatch(e.target.value) ? e.target.value : null });
+					noteChanged("keysMatch");
+				}}
+			>
+				<option value="">Roswaal</option>
+				{(Object.keys(MATCHES) as MatchId[]).map((id) => (
+					<option key={id} value={id}>
+						{MATCHES[id].name}
+					</option>
+				))}
+			</select>
+		</Row>
+	);
+}
+
 /** Which hand is on the keyboard, and keys pressed one at a time. */
 export function KeysHands() {
 	const { hands, oneAtATime } = useBound();
@@ -536,7 +567,7 @@ export function KeysFile() {
 	const open = async (from: File) => {
 		const read = openedFile(await from.text(), (id) => actionOf(id) !== undefined);
 		if (!read) return setSaid("That is not a file of keys. Nothing changed.");
-		setBound({ hands: read.hands, own: read.own });
+		setBound({ hands: read.hands, match: read.match, own: read.own });
 		noteChanged("keysFile");
 		const n = Object.keys(read.own).length;
 		setSaid(

@@ -45,7 +45,7 @@ import { DeclaredSetting } from "./DeclaredSetting.jsx";
 import { ErrorBoundary } from "./ErrorBoundary.jsx";
 import { type ExtensionControls, useExtension } from "./extensionSettings.js";
 import { Icon } from "./icons.jsx";
-import { EveryKey, KeysFile, KeysHands, KeysLayout } from "./KeysPage.jsx";
+import { EveryKey, KeysFile, KeysHands, KeysLayout, KeysMatch } from "./KeysPage.jsx";
 import { useKeyboardHere } from "./keyboardHere.js";
 import { LAYER } from "./layers.js";
 import { useMedia } from "./Popout.jsx";
@@ -469,6 +469,7 @@ function Folded({ group: { title, ids } }: { group: SortedGroup }) {
 /** What draws itself, by the first setting it has. */
 const OWN: Readonly<Record<string, ComponentType>> = {
 	robloxAccount: RobloxAccountRow,
+	keysMatch: KeysMatch,
 	keysHands: KeysHands,
 	keysLayout: KeysLayout,
 	keysFile: KeysFile,

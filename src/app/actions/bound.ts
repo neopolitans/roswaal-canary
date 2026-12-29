@@ -6,6 +6,7 @@
 
 import type { Action, Key } from "./action.js";
 import { SETS } from "./hands.js";
+import { isMatch, MATCHES, type MatchId, type ViewWay } from "./matches.js";
 
 /** Which hand is on the keyboard: every key is under that one, or both are. */
 export type Hands = "both" | "left" | "right";
@@ -13,6 +14,8 @@ export type OwnKeys = Readonly<Record<string, readonly Key[]>>;
 
 export interface Bound {
 	hands: Hands;
+	/** What the keys match of what one knows; null for Roswaal's own. With one hand, that hand's go before. */
+	match: MatchId | null;
 	/** By the action's id. None for one that has had its key taken away. */
 	own: OwnKeys;
 	/** Shift, Ctrl and Alt are pressed and let go, and then the key. */
@@ -21,7 +24,7 @@ export interface Bound {
 	layout: string | null;
 }
 
-const AS_IT_COMES: Bound = { hands: "both", own: {}, oneAtATime: false, layout: null };
+const AS_IT_COMES: Bound = { hands: "both", match: null, own: {}, oneAtATime: false, layout: null };
 const KEPT = "roswaal.keys";
 
 const isKey = (one: unknown): one is Key =>
@@ -36,14 +39,16 @@ export function readBound(from: unknown): Bound {
 			if (Array.isArray(keys) && keys.length < 5 && keys.every(isKey)) own[id] = keys;
 	return {
 		hands: kept.hands === "left" || kept.hands === "right" ? kept.hands : "both",
+		match: isMatch(kept.match) ? kept.match : null,
 		own,
 		oneAtATime: kept.oneAtATime === true,
 		layout: typeof kept.layout === "string" ? kept.layout : null,
 	};
 }
 
-const written = ({ hands, own, oneAtATime, layout }: Bound) => ({
+const written = ({ hands, match, own, oneAtATime, layout }: Bound) => ({
 	hands,
+	match,
 	keys: own,
 	oneAtATime,
 	layout,
@@ -95,7 +100,12 @@ export function keepBound(): void {
 
 /** The keys set for an action, or undefined where it has those it comes with. */
 export const setFor = ({ id }: Pick<Action, "id">): readonly Key[] | undefined =>
-	now.own[id] ?? (now.hands === "both" ? undefined : SETS[now.hands][id]);
+	now.own[id] ??
+	(now.hands === "both" ? undefined : SETS[now.hands][id]) ??
+	(now.match && now.hands === "both" ? MATCHES[now.match].keys[id] : undefined);
+
+/** What moves the view with a mouse, as it is set. */
+export const viewWay = (): ViewWay => (now.match ? MATCHES[now.match].view : "own");
 
 // -- as a file ----------------------------------------------------------------------
 
@@ -103,13 +113,17 @@ export const setFor = ({ id }: Pick<Action, "id">): readonly Key[] | undefined =
 const FILE = 1;
 
 export const boundFile = (): string =>
-	JSON.stringify({ roswaalKeys: FILE, hands: now.hands, keys: now.own }, null, "\t");
+	JSON.stringify(
+		{ roswaalKeys: FILE, hands: now.hands, match: now.match, keys: now.own },
+		null,
+		"\t",
+	);
 
 /** A file's keys: those for an action there is, and how many were for one there is not. Null for no such file. */
 export function openedFile(
 	text: string,
 	known: (id: string) => boolean,
-): { hands: Hands; own: OwnKeys; left: number } | null {
+): { hands: Hands; match: MatchId | null; own: OwnKeys; left: number } | null {
 	let from: { roswaalKeys?: unknown } | null = null;
 	try {
 		from = JSON.parse(text) as { roswaalKeys?: unknown } | null;
@@ -117,8 +131,8 @@ export function openedFile(
 		return null;
 	}
 	if (from?.roswaalKeys !== FILE) return null;
-	const { hands, own } = readBound(from);
+	const { hands, match, own } = readBound(from);
 	const all = Object.entries(own);
 	const mine = all.filter(([id]) => known(id));
-	return { hands, own: Object.fromEntries(mine), left: all.length - mine.length };
+	return { hands, match, own: Object.fromEntries(mine), left: all.length - mine.length };
 }

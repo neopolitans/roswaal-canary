@@ -218,6 +218,7 @@ describe("a file of keys", () => {
 		setBound({ hands: "left", own: { "place.duplicate": ["Ctrl+J"], "graph.copy": [] } });
 		expect(openedFile(boundFile(), known)).toEqual({
 			hands: "left",
+			match: null,
 			own: { "place.duplicate": ["Ctrl+J"], "graph.copy": [] },
 			left: 0,
 		});
@@ -227,6 +228,7 @@ describe("a file of keys", () => {
 		const text = JSON.stringify({ roswaalKeys: 1, keys: { "place.undo": ["Z"], "x.y": ["Q"] } });
 		expect(openedFile(text, known)).toEqual({
 			hands: "both",
+			match: null,
 			own: { "place.undo": ["Z"] },
 			left: 1,
 		});

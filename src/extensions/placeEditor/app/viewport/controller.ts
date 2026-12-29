@@ -7,7 +7,7 @@
 
 import { onBound } from "../../../../app/actions/bound.js";
 import { heard, insteadOf, keyFor } from "../../../../app/actions/keys.js";
-import { flyCode, HOLD, TURNS, type TurnKey } from "../../../../app/actions/place.js";
+import { flyCode, HOLD, PLACE, TURNS, type TurnKey } from "../../../../app/actions/place.js";
 import { luminance } from "../../../../app/colourMath.js";
 import type { ColourSource } from "../../../../app/colourSource.js";
 import type { ColourPreview, EffectPreview } from "../../../../app/effectPreview.js";
@@ -11551,7 +11551,9 @@ export class ViewportController {
 					}
 				}
 				const flies = flyCode(e.code);
-				if (flies && !e.altKey) {
+				// A letter that is an action's flies only as the right button is held, where the two meet.
+				const taken = action !== null || heard(e, PLACE) !== null;
+				if (flies && !e.altKey && (this.rightHeld || !taken)) {
 					this.held.add(flies);
 					this.fly();
 					return;
@@ -11565,6 +11567,9 @@ export class ViewportController {
 			blur: () => this.held.clear(),
 		};
 	}
+
+	/** The mouse's right button is down over the view. */
+	private rightHeld = false;
 
 	/** The box a left-drag draws, over the canvas; there only while it is drawn. */
 	private marquee: HTMLElement | null = null;
@@ -11604,6 +11609,11 @@ export class ViewportController {
 	 * with a second finger it is a pinch. Only then is it the stick's.
 	 */
 	private attach(el: HTMLCanvasElement): void {
+		const right = (e: PointerEvent) => {
+			this.rightHeld = e.pointerType === "mouse" && (e.buttons & 2) !== 0;
+		};
+		for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const)
+			el.addEventListener(type, right);
 		const pointers = new Map<number, { x: number; y: number }>();
 		// The pointers that hold the view drawing every frame: see pointerdown.
 		const holding = new Set<number>();

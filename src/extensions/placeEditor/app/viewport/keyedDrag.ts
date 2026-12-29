@@ -1,7 +1,7 @@
 /**
  * What a drag that moves the camera does as it goes on: the keys held are read
  * at every move, so another held is another thing done, from where the pointer
- * is. A mouse's right button, and a pen or a mouse's left button where a press
+ * is. A mouse's middle and right buttons, and a pen or a mouse's left button where a press
  * of it moves the camera at all (`dragMode`).
  */
 
@@ -36,7 +36,7 @@ export class KeyedDrag {
 		const { button, pointerType } = press;
 		const camera = mode !== "box" && mode !== "none";
 		const left = button === 0 && pointerType !== "touch" && camera;
-		return left || button === 2 ? new KeyedDrag(press, mode, at) : null;
+		return left || button === 2 || button === 1 ? new KeyedDrag(press, mode, at) : null;
 	}
 
 	/** The pointer goes from `was` to `now`. Answers whether it does something else from there. */
@@ -55,7 +55,7 @@ export class KeyedDrag {
 	}
 
 	private does(press: ViewPress): DragMode {
-		if (press.button === 2) return dragMode(press, null);
+		if (press.button !== 0) return dragMode(press, null);
 		// No box and no picking half-way: with every key let go it turns, as with Space.
 		return dragMode({ ...press, altKey: true }, null);
 	}

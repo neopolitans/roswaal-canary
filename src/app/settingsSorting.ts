@@ -124,6 +124,7 @@ export const CATEGORIES: readonly Category[] = [
 				groups: [
 					{ title: "Show Keys", ids: ["showKeys", "showKeysSide"] },
 					{ title: "Every Key", ids: [], bare: true },
+					{ title: "Your Background", ids: ["keysMatch"] },
 					{ title: "Hands", ids: ["keysHands", "keysOneAtATime"] },
 					{ title: "Keyboard", ids: ["keysLayout"] },
 					{ title: "Your Keys", ids: ["keysFile"] },
@@ -391,7 +392,7 @@ export const STOOD: Readonly<Record<string, readonly string[]>> = {
 	"Nodes › Class icons": ["nodeClassIcons", "pickerClassIcons"],
 	"Docs › Reading": ["docsFont", "docsPreviewScale"],
 	"Workspace › Show Keys": ["showKeys", "showKeysSide"],
-	Keys: ["keysHands", "keysOneAtATime", "keysLayout", "keysFile"],
+	Keys: ["keysMatch", "keysHands", "keysOneAtATime", "keysLayout", "keysFile"],
 	"Canvas › Moving around": ["wheel", "flipOrbitX", "flipOrbitY"],
 	"Themes › Colour picker": ["colourWheel", "colourPencil"],
 	"Editing places › In the 3D view": [

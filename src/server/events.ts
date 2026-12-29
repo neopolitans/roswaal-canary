@@ -59,9 +59,12 @@ export function broadcast(event: string, data: unknown): void {
 	}
 }
 
-/** Tells every open editor that the daemon now serves a different project. */
-export function broadcastProject(root: string | null): void {
-	broadcast("project", { root });
+/**
+ * Tells every open editor that the daemon now serves a different project, and
+ * which tab asked for it, by the name that tab gave itself: that one knows.
+ */
+export function broadcastProject(root: string | null, by?: string): void {
+	broadcast("project", { root, by });
 }
 
 /**

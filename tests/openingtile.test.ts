@@ -43,6 +43,19 @@ describe("a project's tile", () => {
 		});
 	});
 
+	it("is this tab's own opening by its name, and another's is followed without opening it again", () => {
+		const app = source("../src/app/App.tsx");
+		expect(app).toContain("if (!root || root === open || by === thisTab()) return;");
+		expect(app).toContain('await loadProject(to, "follow");');
+		// What still waited to be written would go into the other project.
+		const leave = app.slice(
+			app.indexOf("const leaveDocuments ="),
+			app.indexOf("const loadProject ="),
+		);
+		expect(leave).toContain('saves.drop("");');
+		expect(app.match(/store\.closeAll\(\)/g)).toHaveLength(1);
+	});
+
 	it("is told which by the editor, for a project and for a remembered folder", () => {
 		const app = source("../src/app/App.tsx");
 		const load = app.slice(

@@ -63,6 +63,7 @@ describe("the project guard", () => {
 		// the guard would then refuse the very request meant to resolve it.
 		expect(refusesRequest("POST", "/project/open", HERE, THERE)).toBe(false);
 		expect(refusesRequest("POST", "/project/init", HERE, THERE)).toBe(false);
+		expect(refusesRequest("POST", "/project/new", HERE, THERE)).toBe(false);
 		expect(refusesRequest("POST", "/shutdown", HERE, THERE)).toBe(false);
 	});
 

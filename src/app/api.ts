@@ -315,6 +315,18 @@ export interface CompileStep {
  */
 let projectRoot: string | null = null;
 
+let tab: string | null = null;
+/**
+ * This tab's name for itself, new each time it loads. It goes with the opening
+ * of a project, and comes back in the daemon's news of it to every tab.
+ */
+export function thisTab(): string {
+	tab ??= [...crypto.getRandomValues(new Uint8Array(8))]
+		.map((byte) => byte.toString(16).padStart(2, "0"))
+		.join("");
+	return tab;
+}
+
 /** Thrown when the daemon has moved to a different project under this tab. */
 export class ProjectChangedError extends Error {
 	constructor(
@@ -804,15 +816,17 @@ export const api = {
 	 * with `acceptVersion`.
 	 */
 	openProject: (root: string, acceptVersion = false) =>
-		post<ProjectInfo>("/api/project/open", { root, acceptVersion }).catch((err: unknown) => {
-			if (err instanceof ProjectVersionError) noteRefusedProject(root);
-			throw err;
-		}),
+		post<ProjectInfo>("/api/project/open", { root, acceptVersion, by: thisTab() }).catch(
+			(err: unknown) => {
+				if (err instanceof ProjectVersionError) noteRefusedProject(root);
+				throw err;
+			},
+		),
 	initProject: (root: string, acceptVersion = false) =>
-		post<ProjectInfo>("/api/project/init", { root, acceptVersion }),
+		post<ProjectInfo>("/api/project/init", { root, acceptVersion, by: thisTab() }),
 	/** A project from nothing, in a folder that is empty or not there yet. */
 	newProject: (root: string, choice: NewProjectChoice) =>
-		post<ProjectInfo>("/api/project/new", { root, ...choice }),
+		post<ProjectInfo>("/api/project/new", { root, ...choice, by: thisTab() }),
 	saveConfig: (config: RoswaalConfig) =>
 		request<{ config: RoswaalConfig }>("/api/project/config", {
 			method: "PUT",

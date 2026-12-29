@@ -73,6 +73,8 @@ export const RELEASES_1_1: Release[] = [
 			"New in the Rendering panel's Tests, off: Leave out parts under a pixel. It aims to make large places seen from afar faster. WebGPU and WebGL2.",
 		],
 		fixed: [
+			"With two tabs open on an installed Roswaal, a change made in one just before the other opened another project was written into that project, over a graph of the same name. It no longer is, and the tab says which change was not saved.",
+			"Opening another project no longer ends in a message that the daemon moved to it. A second tab is still told, in fewer words.",
 			"The docs and Node Design open where Roswaal is installed under a folder whose name starts with a dot, as `nvm` has it.",
 			"`Ctrl` + `S`, easily pressed while flying, no longer opens the browser's Save As.",
 			"`Esc` closes a menu in the projects panel, and no longer the panel with it.",

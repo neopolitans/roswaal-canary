@@ -235,7 +235,7 @@ const PROJECT_HEADER = "x-roswaal-project";
  * inside the middleware — spelling them in full here would match nothing and
  * quietly lock the editor out of switching projects at all.
  */
-const SWITCHES_PROJECT = new Set(["/project/open", "/project/init"]);
+const SWITCHES_PROJECT = new Set(["/project/open", "/project/init", "/project/new"]);
 
 /**
  * Whether this request must be refused because it belongs to another project.
@@ -254,7 +254,7 @@ export function refusesRequest(
 	// Reading is harmless: the worst case is showing the new project's files,
 	// which is what the tab is about to be told to do anyway.
 	if (method === "GET" || method === "HEAD") return false;
-	// The two routes whose whole job is to change the answer, and shutdown,
+	// The routes whose whole job is to change the answer, and shutdown,
 	// which is not about a project at all.
 	if (SWITCHES_PROJECT.has(routePath) || routePath === "/shutdown") return false;
 	// No claim means an older client. The guard is a safety net for a race, not
@@ -303,7 +303,7 @@ export function createDaemon(
 	const session: ApiSession = new ApiSession({
 		capabilities: hostCapabilities(),
 		extensions: extensions.capabilities,
-		projectChanged: (project, { switched }) => {
+		projectChanged: (project, { switched, by }) => {
 			// Watches the open project, compiling on change in Dynamic mode only.
 			// The stored value is still `"hot"`. Manual mode is watched too, so an
 			// open graph hears that its file changed underneath it.
@@ -313,7 +313,7 @@ export function createDaemon(
 			// would close every document it has open.
 			// And no device goes on looking at another project than the one it was let in to.
 			share.projectIs(project.root);
-			if (switched) broadcastProject(project.root);
+			if (switched) broadcastProject(project.root, by);
 		},
 		compileStep: broadcastCompile,
 		demos: installedDemos,

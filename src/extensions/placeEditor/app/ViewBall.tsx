@@ -338,7 +338,7 @@ export function ViewBall({
 			id: "focus",
 			icon: "locate",
 			label: "Focus",
-			title: hint("Focus on what is picked", VIEW.focus),
+			title: hint(controller.focusSaid(), VIEW.focus),
 			why: controller.focusOff(),
 			run: () => controller.act("focus"),
 		},

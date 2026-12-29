@@ -8,8 +8,11 @@ import type { SketchSession } from "./session.js";
 /** A key's share of a size each time it is heard. */
 const LARGER = 1.12;
 
-/** Until the returned function. */
-export function listenSketchKeys(session: SketchSession): () => void {
+/** Until the returned function. `picked`: something sketched is picked in DataModel. */
+export function listenSketchKeys(
+	session: SketchSession,
+	picked: () => boolean = () => false,
+): () => void {
 	const { getState } = session;
 	const once = (run: () => void) => (again: boolean) => {
 		if (!again) run();
@@ -36,7 +39,9 @@ export function listenSketchKeys(session: SketchSession): () => void {
 		look: once(() => session.look(!getState().looking)),
 		colour: once(() => session.setOpen(getState().open === "colour" ? null : "colour")),
 		ring: once(() => askHand({ what: "ring" })),
-		size: once(() => askHand({ what: "size" })),
+		// With something picked it goes to that, as in Build and in Sculpt: the view's own.
+		size: (again) =>
+			getState().tool === "edit" || picked() ? "on" : !again && askHand({ what: "size" }),
 		strength: once(() => askHand({ what: "second" })),
 		bare: once(() => session.setBare(!getState().bare)),
 		smaller: () => session.wider(1 / LARGER),

@@ -39,8 +39,8 @@ export function placeOffers({
 	const own = (id: ViewActionId, switches = false): Offer => {
 		const shown = viewAction(id, view);
 		const why = () => {
-			if (view.picked === 0 && ["clear", "focus", "isolate", "tile", "pivot"].includes(id))
-				return PICK;
+			if (id === "focus") return controller.focusOff()?.replace(/\.$/, "");
+			if (view.picked === 0 && ["clear", "isolate", "tile", "pivot"].includes(id)) return PICK;
 			if (!shown.disabled || shown.needsEditing) return undefined;
 			if (id === "undo" || id === "redo") return `Nothing to ${id}`;
 			// What a greyed one's hint says after its name.

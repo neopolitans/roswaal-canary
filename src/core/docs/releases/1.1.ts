@@ -24,6 +24,8 @@ export const RELEASES_1_1: Release[] = [
 			"**Themes as files**: export one, and import one somebody gave you.",
 			"**Harbour** and **Aemoria**, by day and by night: what somebody new to Roswaal starts with. If you used Roswaal before, your colours stay as they are.",
 			"**Aemoria High Contrast**, a theme after her lighter shade of blue and her golden detailing.",
+			"**Focus**, on `F`, takes you to a note, a drawing or a sculpture as you saw it when you made it. `F` again brings it near.",
+			"Each sculpture in DataModel has a small picture of the brush or the shape it was made with, in its own colours.",
 			"**A note on a project**: what it is, or where you stopped. **⋯** on a project, then **Note and Tags…**. The start of it shows under the name. It is kept in the project, so whoever you give the project to can read it.",
 			"**Tags on your projects**, in the same window: Build, Sculpt and Sketch, each with a sign and a colour, and words of your own. They are kept in the project and go with it.",
 			"**Legendary**, a golden tag with a star, for whatever you think has earned it.",

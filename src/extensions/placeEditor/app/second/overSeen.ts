@@ -5,6 +5,7 @@ import type { ViewSide } from "../../../../app/secondView/viewSide.js";
 import { EMPTY_SKETCH, type Sketch } from "../../../../core/sketches/sketch.js";
 import { SketchBook } from "../sketches/book.js";
 import type { ViewportController } from "../viewport/controller.js";
+import type { MadeFrom } from "../viewport/madeFrom.js";
 import { DrawnHere } from "./drawnHere.js";
 import { HandHearer } from "./handTold.js";
 import { ShapesHearer, type ShapesTold } from "./shapesTold.js";
@@ -46,6 +47,7 @@ export function followOver(
 	});
 
 	side.on("assets", () => controller.assetsAgain());
+	side.on<MadeFrom | null>("made", (made) => controller.seeMade(made));
 	side.on<PicksTold>("picks", ({ stamp, items }) => controller.seePicks(stamp, items));
 
 	const shapes = new ShapesHearer();

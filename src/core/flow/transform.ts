@@ -21,6 +21,7 @@ import {
 	type Placed,
 	type RingsShape,
 	readRecipe,
+	type Seen,
 	type Taper,
 	type TaperEnd,
 	type Vec,
@@ -213,6 +214,18 @@ function styleFlipped(s: PathStyle): PathStyle {
  */
 export function sizeShape<F extends FlowShape>(f: F, by: V, about: V): F {
 	const c = into(f, about);
+	return seenWith(f, sized(f, by, about), (p) => p.map((v, i) => c[i] + (v - c[i]) * by[i]));
+}
+/** `next`, which is `f` with each place of its own space where `at` has it, with the camera it was made from there too. */
+function seenWith<F extends FlowShape>(f: F, next: F, at: (p: V) => V): F {
+	if (!f.seen) return next;
+	const [eye, to] = [f.seen.slice(0, 3), f.seen.slice(3, 6)].map((p) =>
+		into(next, outOf(f, at(p as number[]))),
+	);
+	return { ...next, seen: [...eye, ...to, ...f.seen.slice(6)] as Seen };
+}
+function sized<F extends FlowShape>(f: F, by: V, about: V): F {
+	const c = into(f, about);
 	const at = (p: V): Vec => [0, 1, 2].map((i) => c[i] + (p[i] - c[i]) * by[i]) as Vec;
 	const same = Math.abs(by[0] - by[1]) + Math.abs(by[1] - by[2]) < 1e-6;
 	const u = by[0];
@@ -354,6 +367,10 @@ function mirrored(o: Outline): Outline {
 
 /** `f` mirrored along its own X, about `about`. */
 export function flipShape<F extends FlowShape>(f: F, about: V): F {
+	const c = into(f, about)[0];
+	return seenWith(f, flipped(f, about), ([x, y, z]) => [2 * c - x, y, z]);
+}
+function flipped<F extends FlowShape>(f: F, about: V): F {
 	const c = into(f, about)[0];
 	const m = (x: number) => 2 * c - x;
 	const piv = f.piv ? { piv: [m(f.piv[0]), f.piv[1], f.piv[2]] as Vec } : {};

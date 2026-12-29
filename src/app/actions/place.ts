@@ -98,10 +98,13 @@ export const VIEW = actions("place", {
 		keys: ["Ctrl+L"],
 	},
 	focus: {
-		also: ["sculpt"],
+		also: ["sculpt", "sketch"],
 		name: "Focus",
 		icon: "locate",
-		words: ["Frame the selection", "Bring it near", "zoom to", "find it", "look at"],
+		words: [
+			...["Frame the selection", "Bring it near", "zoom to", "find it", "look at"],
+			...["where it was drawn", "where it was made"],
+		],
 		keys: ["F", "Num ."],
 	},
 	fit: {

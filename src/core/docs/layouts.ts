@@ -29,7 +29,7 @@
 import { DEMANDING, DEMO_PROJECTS } from "../demoProjects.js";
 import { EMPTY_SERVICES, EMPTY_VARIABLES, emptyModules } from "../panelHints.js";
 import type { ProjectKind } from "../projectKind.js";
-import { shownTags, TAG_GLYPH } from "../projectTags.js";
+import { LEGENDARY, shownTags, TAG_GLYPH } from "../projectTags.js";
 import type { Target } from "../schema.js";
 import {
 	type NodePreview,
@@ -525,11 +525,14 @@ function projectTileHtml(
 			: `<span class="demanding-chip"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">` +
 				`<path d="${DEMANDING.sign}" fill="currentColor" fill-rule="evenodd"/></svg>` +
 				`<span aria-hidden="true">${DEMANDING.label}</span><span class="visually-hidden">${DEMANDING.spoken}</span></span>`;
+	const legendary = !shown.legendary
+		? ""
+		: `<span class="legendary-chip${tile.demanding ? " bare" : ""}">${glyphHtml("star", 12, art)}${tile.demanding ? "" : LEGENDARY}</span>`;
 	const detail =
 		tile.detail === undefined ? "" : `<span class="detail-chip">${escapeXml(tile.detail)}</span>`;
 	return (
 		`<div class="project-tile${on ? " on" : ""}"${attributes}><button type="button" class="project-tile-open"${INERT}>` +
-		`<span class="project-tile-picture"><span class="project-picture-foot"><span class="project-kinds">${kinds}</span>${detail}</span>${warning}</span>` +
+		`<span class="project-tile-picture"><span class="project-picture-foot"><span class="project-kinds">${kinds}</span>${detail}${tile.demanding ? legendary : ""}</span>${tile.demanding ? warning : legendary}</span>` +
 		`<span class="project-tile-name">${escapeXml(tile.name)}</span>` +
 		(tile.what ? `<span class="project-tile-about">${escapeXml(tile.what)}</span>` : "") +
 		(tile.note ? `<span class="project-tile-note">${escapeXml(tile.note)}</span>` : "") +

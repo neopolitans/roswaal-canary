@@ -22,6 +22,7 @@ export const RELEASES_1_1: Release[] = [
 			"**Harbour** and **Aemoria**, by day and by night: what somebody new to Roswaal starts with. If you used Roswaal before, your colours stay as they are.",
 			"**A note on a project**: what it is, or where you stopped. **⋯** on a project, then **Note and Tags…**. The start of it shows under the name. It is kept in the project, so whoever you give the project to can read it.",
 			"**Tags on your projects**, in the same window: Build, Sculpt and Sketch, each with its sign on the picture, and words of your own. They are kept in the project and go with it.",
+			"**Legendary**, a golden tag with a star, for whatever you think has earned it.",
 			"Filter the projects panel by several tags at once, your own projects and the examples together. Each says how many it would leave.",
 			"`P` turns **Pivot** on and off in the 3D view.",
 			"**A new colour picker**, everywhere a colour is picked: three wheels, Roblox's named colours, numbers, hex and Luau typed or pasted, a dropper for the 3D view, and saved colours. A part shows its colour as you pick it, and the whole of it is one step to undo.",

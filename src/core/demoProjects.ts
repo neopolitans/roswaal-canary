@@ -97,7 +97,7 @@ export const DEMO_PROJECTS: DemoProject[] = [
 		what: "Aemoria, the Goddess of Water, in all her detail.",
 		target: "roblox",
 		kind: "place",
-		tags: ["Build", "Sculpt", "Water"],
+		tags: ["Build", "Sculpt", "Legendary", "Water"],
 		graphs: 0,
 		size: "9 MB",
 		place: "place.rbxl",

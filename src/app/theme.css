@@ -20025,6 +20025,53 @@ p.licence-meta,
 	max-width: calc(100% - 14px);
 }
 
+/* The golden tag. Gold on a dark ground of its own, so it is as gold in a light
+   theme as in a dark one, and stays so where the system sets the colours; its
+   star says the same without any. A warning is dark on yellow, and has a
+   triangle. */
+.legendary-chip,
+.tag-chip.legendary.on {
+	forced-color-adjust: none;
+	border: 1px solid #c9973a;
+	background: #1d1606;
+	color: #f6d583;
+}
+
+.legendary-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 1px 8px 1px 6px;
+	border-radius: 12px;
+	font-size: var(--text-sm);
+	font-weight: 700;
+	line-height: 1.55;
+	white-space: nowrap;
+}
+
+.legendary-chip .icon {
+	flex: none;
+}
+
+.legendary-chip.bare {
+	margin-left: auto;
+	padding: 3px;
+}
+
+.project-tile-picture > .legendary-chip {
+	position: absolute;
+	top: 7px;
+	left: 7px;
+}
+
+/* As high as the tags it stands among. */
+.project-tags > .legendary-chip {
+	padding: 0 8px 0 6px;
+	border-color: #c9973a;
+	border-radius: 12px;
+	color: #f6d583;
+}
+
 /* How much a technical demo draws: beside its kind, and as quiet. */
 .detail-chip {
 	padding: 2px 7px;
@@ -20236,6 +20283,41 @@ button.tb.project-more {
 	background: color-mix(in srgb, var(--accent) 16%, transparent);
 	font-weight: 600;
 	color: var(--fg);
+}
+
+/* A little apart from what a project was made with. */
+.tag-chip.legendary {
+	position: relative;
+	margin-left: 10px;
+	overflow: hidden;
+}
+
+.tag-chip.legendary > .icon:first-child,
+.legendary-star {
+	color: #a8761a;
+}
+
+.tag-chip.legendary.on > .icon:first-child,
+.intro-tag .legendary-star,
+.intro-chip[aria-checked="true"] .legendary-star {
+	color: inherit;
+}
+
+/* Once, as it is given. */
+.tag-chip.legendary.given::after {
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(100deg, transparent 30%, rgb(255 244 210 / 75%) 50%, transparent 70%);
+	content: "";
+	pointer-events: none;
+	transform: translateX(-100%);
+	animation: legendary-shine 900ms var(--come) both;
+}
+
+@keyframes legendary-shine {
+	to {
+		transform: translateX(100%);
+	}
 }
 
 .tag-add {

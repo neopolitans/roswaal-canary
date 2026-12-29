@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 
 import { DEMANDING, detailSaid } from "../core/demoProjects.js";
 import type { ProjectKind } from "../core/projectKind.js";
-import { type PictureTag, shownTags, TAG_GLYPH } from "../core/projectTags.js";
+import { LEGENDARY, type PictureTag, shownTags, TAG_GLYPH } from "../core/projectTags.js";
 import { cx } from "./cx.js";
 import { Icon, type IconName } from "./icons.jsx";
 
@@ -62,13 +62,15 @@ export function ProjectTile(props: ProjectTileProps) {
 					style={picture ? { backgroundImage: `url("${picture}")` } : undefined}
 				>
 					{!picture && (props.noPicture ?? "No picture yet")}
-					{(shown.picture.length > 0 || props.detail !== undefined) && (
+					{(shown.picture.length > 0 || props.detail !== undefined || shown.legendary) && (
 						<span className="project-picture-foot">
 							<PictureTags tags={shown.picture} />
 							{props.detail !== undefined && <span className="detail-chip">{props.detail}</span>}
+							{shown.legendary && props.demanding && <LegendaryChip bare />}
 						</span>
 					)}
 					{props.demanding && <DemandingChip />}
+					{shown.legendary && !props.demanding && <LegendaryChip />}
 					{props.elsewhere && (
 						<span className="project-elsewhere">
 							<Icon name="external" size={14} />
@@ -95,6 +97,19 @@ export function DemandingChip() {
 			</svg>
 			<span aria-hidden="true">{DEMANDING.label}</span>
 			<span className="visually-hidden">{DEMANDING.spoken}</span>
+		</span>
+	);
+}
+
+/**
+ * Roswaal's golden tag: a star and its name, on a dark ground of its own in
+ * every theme. `bare`, the star alone, beside a warning that says the word.
+ */
+export function LegendaryChip({ bare }: { bare?: boolean }) {
+	return (
+		<span className={cx("legendary-chip", bare && "bare")}>
+			<Icon name="star" size={12} />
+			{!bare && LEGENDARY}
 		</span>
 	);
 }
@@ -126,9 +141,9 @@ export function ProjectTags({ tags }: { tags: readonly string[] }) {
 	if (tags.length === 0) return null;
 	return (
 		<span className="project-tags">
-			{tags.map((tag) => (
-				<span key={tag}>{tag}</span>
-			))}
+			{tags.map((tag) =>
+				tag === LEGENDARY ? <LegendaryChip key={tag} /> : <span key={tag}>{tag}</span>,
+			)}
 		</span>
 	);
 }

@@ -24,6 +24,7 @@ import { firstLine, pictureOf, type SketchThing } from "../../../../core/sketche
 import type { ViewportController } from "../viewport/controller.js";
 import { GO_TO_SKETCH } from "./Layers.jsx";
 import { type BesideRow, besideRows, goesTo, MORE, type Shape } from "./rows.js";
+import { SculptPicture } from "./SculptPicture.jsx";
 import { useStepAside } from "./stepAside.js";
 
 const NEVER = () => () => undefined;
@@ -280,7 +281,15 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 							<span className="label">{name}</span>
 						)}
 						{of.kind === "thing" && <RowPicture thing={of.thing} />}
-						{(of.kind !== "thing" || of.thing.kind === "dot") && (
+						{of.kind === "shape" && (
+							<SculptPicture
+								controller={controller}
+								stamp={at.stamp}
+								row={of.index}
+								picked={isPicked}
+							/>
+						)}
+						{(of.kind !== "thing" || of.thing.kind === "dot") && of.kind !== "shape" && (
 							<span className="place-class" title={row.detail || undefined}>
 								{row.detail}
 							</span>

@@ -6771,6 +6771,11 @@ export class ViewportController {
 		};
 		return was;
 	}
+	/** A hand is at work on the place, whatever it does: nothing else is to take the page's time. */
+	isAtHand(): boolean {
+		const { sketching, shaping } = this.state;
+		return !!(this.drag || sketching?.hands.busy || shaping?.hands.busy);
+	}
 	/** A line is being drawn here. */
 	handBusy(): boolean {
 		return this.state.sketching?.isDrawing ?? false;

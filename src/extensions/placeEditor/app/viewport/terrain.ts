@@ -44,6 +44,7 @@ import {
 	type WaterLook,
 	WaterMesher,
 } from "../../core/terrainWater.js";
+import { type WaterMap, waterMap, waterMapBytes } from "../../core/waterMap.js";
 import { lowMemory, touchScreen } from "../../touch.js";
 import { DrawnLand } from "./drawnLand.js";
 import { type Box, boxesTogether } from "./fitBox.js";
@@ -133,6 +134,8 @@ export interface TerrainTarget {
 	terrainFillChanged?(): void;
 	/** The water's blocks, as setTerrain's (see terrainWater.ts). */
 	setWater?(blocks: readonly WaterBlock[]): void;
+	/** Where the grid's water is, voxel by voxel, for whether the eye is in it (see waterMap.ts); null with none. */
+	setWaterMap?(map: WaterMap | null): void;
 	/** Terrain's water properties, or none with no Terrain. */
 	setWaterLook?(look: WaterLook | null): void;
 	/**
@@ -149,15 +152,14 @@ class PageMesher {
 	private mesher: TerrainMesher | null = null;
 	async grid(grid: Uint8Array, packed: Uint32Array) {
 		this.mesher = new TerrainMesher(grid, packed);
+		const { source, cache, pyramid } = this.mesher;
+		this.water = new WaterMesher(source, cache, pyramid);
 		return {
 			chunks: this.mesher.chunks,
 			materials: this.mesher.materials(),
 			levels: listLevels(this.mesher),
-			water: (this.water = new WaterMesher(
-				this.mesher.source,
-				this.mesher.cache,
-				this.mesher.pyramid,
-			)).list(),
+			water: this.water.list(),
+			waterMap: waterMap(source, this.water.states),
 		};
 	}
 	private water: WaterMesher | null = null;
@@ -291,6 +293,8 @@ function nodeLevels(lists: readonly Int32Array[]): Map<string, NodeInfo>[] {
 interface WaterNodes {
 	/** Each level's nodes, by key. */
 	levels: Map<string, NodeInfo>[];
+	/** Where it is, voxel by voxel: the grid's, whatever is drawn. */
+	map: WaterMap | null;
 	/** Meshes kept, by key, most lately used last; null for a node with no surface. */
 	meshes: Map<string, WaterBlock | null>;
 	kept: number;
@@ -308,6 +312,7 @@ interface WaterNodes {
 
 const emptyWater = (): WaterNodes => ({
 	levels: [],
+	map: null,
 	meshes: new Map(),
 	kept: 0,
 	triangles: new Map(),
@@ -455,7 +460,8 @@ export class TerrainLoader {
 				if (this.mesher === mesher) this.mesherHolds = bytes;
 			});
 		}
-		return this.kept + this.water.kept + (mesher ? this.mesherHolds : 0);
+		const water = this.water.kept + waterMapBytes(this.water.map);
+		return this.kept + water + (mesher ? this.mesherHolds : 0);
 	}
 	private asking = false;
 	/** What the mesher said it holds. */
@@ -482,6 +488,7 @@ export class TerrainLoader {
 		this.target()?.setTerrain?.([]);
 		this.target()?.setTerrainFill?.(null);
 		this.target()?.setWater?.([]);
+		this.target()?.setWaterMap?.(null);
 		this.land.setGround([]);
 		this.land.setWater([]);
 	}
@@ -491,6 +498,7 @@ export class TerrainLoader {
 		view.setTerrain?.([]);
 		view.setTerrainFill?.(null);
 		view.setWater?.([]);
+		view.setWaterMap?.(null);
 		view.setGrass?.(null, [0, 0, 0], false);
 	}
 
@@ -500,6 +508,7 @@ export class TerrainLoader {
 		view?.setTerrain?.(this.blocksShown());
 		view?.setTerrainFill?.(this.fillCells);
 		view?.setWaterLook?.(this.waterLook);
+		view?.setWaterMap?.(this.water.map);
 		if (this.grass) view?.setGrass?.(this.grass.look, this.grass.wind, this.grass.preview);
 		view?.setWater?.(this.water.given);
 	}
@@ -649,6 +658,8 @@ export class TerrainLoader {
 		this.levels = nodeLevels(listed.levels);
 		this.surfaceChunks = this.levels[0]?.size ?? 0;
 		this.water.levels = nodeLevels(listed.water ?? []);
+		this.water.map = listed.waterMap;
+		this.target()?.setWaterMap?.(listed.waterMap);
 		// Its voxels in the light grid's paths to lights, asked for as the window reaches them.
 		const mesher = this.mesher;
 		const cells: TerrainFill = new TerrainFill(

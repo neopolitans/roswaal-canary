@@ -45,6 +45,7 @@ const { packTerrainLook, TerrainMesher, terrainLooks } = await from(
 	"extensions/placeEditor/core/terrainScene.js",
 );
 const { WATER_DEFAULT, WaterMesher } = await from("extensions/placeEditor/core/terrainWater.js");
+const { waterMap } = await from("extensions/placeEditor/core/waterMap.js");
 
 type Camera = { eye: number[]; at: number[]; near: number; far: number; fovY: number };
 // biome-ignore lint/suspicious/noExplicitAny: the other tree's types are its own.
@@ -309,6 +310,7 @@ function sea() {
 	const solid = new TerrainMesher(bytes, Uint32Array.from(looks, packTerrainLook));
 	const water = new WaterMesher(solid.source, solid.cache);
 	return {
+		map: waterMap(solid.source),
 		// biome-ignore lint/suspicious/noExplicitAny: the mesher's blocks.
 		blocks: [...solid.blocks.keys()].flatMap((k: any) => solid.mesh(k) ?? []),
 		// biome-ignore lint/suspicious/noExplicitAny: the mesher's blocks.
@@ -395,7 +397,7 @@ describe.skipIf(!found)("under the sea on Dawn", () => {
 		};
 		return { view, run };
 	}
-	const { blocks, water } = sea();
+	const { blocks, water, map } = sea();
 	/** The middle of the sea, looking level: its floor, sides and surface are all past the fog's end. */
 	const LEVEL_LOOK = camera([384, 128, 384], [384, 128, 0]);
 	const UP = (depth: number) => camera([384, LEVEL - depth, 384], [384, LEVEL - depth + 70, 300]);
@@ -464,6 +466,37 @@ describe.skipIf(!found)("under the sea on Dawn", () => {
 		};
 		expect(await of(30)).toBeGreaterThan(0.1);
 		expect(await of(140)).toBe(0);
+		v.view.destroy();
+	}, 600_000);
+
+	it("draws the same in the sea and over it with the grid's voxels to go by, and the sky from below its bed", async () => {
+		const v = await seaIn(sceneOf([], []));
+		const sky = { ...lightingWith(), ...SKY };
+		const poses = {
+			deep: LEVEL_LOOK,
+			near: UP(30),
+			shallow: UP(1),
+			"over it": camera([384, LEVEL + 6, 384], [384, LEVEL, 200]),
+		};
+		for (const [what, pose] of Object.entries(poses)) {
+			v.view.setWaterMap(null);
+			const was = await v.run(sky, pose);
+			v.view.setWaterMap(map);
+			expect(unlike(was, await v.run(sky, pose)), what).toBe(0);
+		}
+		// Below the bed, looking up past the grid's side: fog alone, as the surface alone has it.
+		const below = camera([384, -60, 384], [384, -20, 0]);
+		v.view.setWaterMap(null);
+		expect(uneven(await v.run(sky, below))).toBe(0);
+		v.view.setWaterMap(map);
+		const f = await v.run(sky, below);
+		savePng("sea-below-the-bed", f, ...SIZE);
+		expect(uneven(f)).toBeGreaterThan(50);
+		// As it is with no water at all, but where the sea's own sides show.
+		v.view.setWater([]);
+		v.view.setWaterMap(null);
+		expect(unlike(await v.run(sky, below), f)).toBeLessThan(0.05);
+		expect(v.view.gpuErrors()).toEqual([]);
 		v.view.destroy();
 	}, 600_000);
 

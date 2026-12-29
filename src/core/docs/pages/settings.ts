@@ -278,7 +278,7 @@ export function settingsPage(): DocPage {
 				rows: [
 					[
 						"Theme",
-						"The colours of the whole of Roswaal. **Harbour and Aemoria**, the default, are one by day and one by night, as your device is. **Classic Day**, **Classic Night** and **Classic System** are the colours Roswaal had before. See [Themes](#themes).",
+						"The colours of the whole of Roswaal. **Harbour and Aemoria**, the default, are one by day and one by night, as your device is. **Aemoria High Contrast** is by itself. **Classic Day**, **Classic Night** and **Classic System** are the colours Roswaal had before. See [Themes](#themes).",
 					],
 					[
 						"Reduced UX Animations",

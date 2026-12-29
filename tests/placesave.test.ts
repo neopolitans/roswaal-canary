@@ -426,6 +426,28 @@ describe("the scene after an edit", () => {
 	});
 });
 
+describe("edits not saved, when another tab opens another project", () => {
+	it("are there when their project is opened again, as that tab is told", async () => {
+		const { session, tree, at, post } = await open();
+		const changed = (await post("/place/property", {
+			stamp: tree.stamp,
+			index: at(tree, "Crate"),
+			property: "Transparency",
+			value: 0.5,
+		})) as Written;
+		const other = await mkdtemp(path.join(os.tmpdir(), "roswaal-other-"));
+		try {
+			await writeFile(path.join(other, "roswaal.json"), JSON.stringify({ schemaVersion: 1 }));
+			await post("/project/open", { root: other, acceptVersion: true });
+			await post("/project/open", { root, acceptVersion: true });
+			const again = (await session.handle("GET", "/place")) as Tree;
+			expect(again).toMatchObject({ stamp: changed.stamp, unsaved: true });
+		} finally {
+			await rm(other, { recursive: true, force: true });
+		}
+	});
+});
+
 describe("the editor's word for edits not saved", () => {
 	it("follows each answer, and a file changed under no edits is nothing to ask about", () => {
 		notePlaceSave({ unsaved: true });

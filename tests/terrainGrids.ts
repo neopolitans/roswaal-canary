@@ -9,7 +9,8 @@ import {
 	voxelIndex,
 } from "../src/core/rbx/terrain.js";
 
-export type Voxel = { m: number; q: number };
+/** A voxel's material and occupancy, and the water in one of ground. */
+export type Voxel = { m: number; q: number; wet?: number };
 export type Field = (x: number, y: number, z: number) => Voxel;
 
 /** A grid of the chunks from `lo` to `hi` (chunk indices, inclusive), each voxel as `field` has it. */
@@ -20,6 +21,7 @@ export function gridOf(lo: number[], hi: number[], field: Field): Uint8Array {
 			for (let cz = lo[2]; cz <= hi[2]; cz++) {
 				const material = new Uint8Array(CHUNK_VOXELS);
 				const occupancy = new Uint8Array(CHUNK_VOXELS);
+				let liquid: Uint8Array | null = null;
 				for (let y = 0; y < CHUNK_SIZE; y++)
 					for (let z = 0; z < CHUNK_SIZE; z++)
 						for (let x = 0; x < CHUNK_SIZE; x++) {
@@ -27,8 +29,12 @@ export function gridOf(lo: number[], hi: number[], field: Field): Uint8Array {
 							const i = voxelIndex(x, y, z);
 							material[i] = v.m;
 							occupancy[i] = v.m === AIR ? 0 : v.q;
+							if (v.wet) {
+								liquid ??= new Uint8Array(CHUNK_VOXELS);
+								liquid[i] = v.wet;
+							}
 						}
-				chunks.push({ x: cx, y: cy, z: cz, uniform: null, material, occupancy, liquid: null });
+				chunks.push({ x: cx, y: cy, z: cz, uniform: null, material, occupancy, liquid });
 			}
 	return encodeSmoothGrid({ version: 1, chunkShift: 5, chunks });
 }

@@ -195,10 +195,10 @@ describe("which room", () => {
 
 describe("which hand draws", () => {
 	it("is not kept where the brushes are, and is still found there from before", () => {
-		const own = (file: string) =>
-			readFileSync(`src/extensions/placeEditor/app/shapes/${file}`, "utf8");
-		const [, brushes] = own("brushHand.ts").match(/const HAND = "([^"]+)"/) ?? [];
-		const [, hand] = own("modeForm.ts").match(/kept<Hand>\("([^"]+)"/) ?? [];
+		const own = (file: string) => readFileSync(`src/${file}`, "utf8");
+		const [, brushes] =
+			own("extensions/placeEditor/app/shapes/brushHand.ts").match(/const HAND = "([^"]+)"/) ?? [];
+		const [, hand] = own("app/drawingHand.ts").match(/kept<Hand>\("([^"]+)"/) ?? [];
 		expect(brushes).toBeTruthy();
 		expect(hand).toBeTruthy();
 		expect(hand).not.toBe(brushes);

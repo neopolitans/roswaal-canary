@@ -62,13 +62,18 @@ describe("the front page", () => {
 	it("has the opening line in type until the handwriting is there, with the badges over it", () => {
 		expect(html).toContain("The flow of creation, in your palms.");
 		expect(html).not.toContain("data-hand");
+		// each tag: its sign, one drawing, then its word
 		for (const [name, to] of [
 			["Sketch", "#s1"],
 			["Sculpt", "#s2"],
 			["Build", "#s5"],
 			["Script", "#s7"],
 		])
-			expect(html).toContain(`<a href="${to}">${name}</a>`);
+			expect(html).toMatch(
+				new RegExp(
+					`<a href="${to}"><svg viewBox="0 -960 960 960" aria-hidden="true"><path [^>]*/></svg>${name}</a>`,
+				),
+			);
 		expect(FRONT_SCRIPT).toContain("__HAND");
 	});
 

@@ -7,6 +7,9 @@ the layer "Lines", and Claude in orange, on the layer "Claude".
 The sketches are in `.roswaal/sketches`, not in the place. In Sketch, Layers
 hides either of the two, and what you draw goes on a layer like any other.
 
+A third layer, "Later that night", is hidden as you open it. Show it in Layers
+for three notes and a small drawing May made after the session.
+
 The city is as it stood on 28 December 2026 in 1.1.0-rc.33, and every line is
 as it was drawn: nothing was tidied for this copy. Aemoria stands here as she
 did that evening; her finished form is an example of her own. What is not as

@@ -20,7 +20,8 @@
  *
  * - `scripts/social/aemoria-on-the-sea.jpg`, 2400 by 1260: her picture, drawn
  *   by the front page's own drawing from her final figure. It was made once,
- *   outside this repository, and is kept here as it is.
+ *   outside this repository, and is kept here as it is. She is by MayLizbeth
+ *   and Claude, CC BY 4.0, here as everywhere.
  * - `site/front/yours.json`: the author's strokes.
  * - Microsoft Edge or Chrome, run headless: `ROSWAAL_SOCIAL_BROWSER` names
  *   another than Edge's usual place on Windows.

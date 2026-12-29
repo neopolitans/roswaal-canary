@@ -140,5 +140,6 @@ Anthropic.
 Everything else in this repository is Roswaal's own and is 0BSD: use it, modify it, ship
 it, train on it, no attribution required. Four of its examples ask for credit, under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): Aemoria, Aemoria (Low Detail),
-Cliffside Haven Sketches and Quiet Shrine, by MayLizbeth and Claude. Each has
-its licence in its folder.
+Cliffside Haven Sketches and Quiet Shrine, by MayLizbeth and Claude. So does Aemoria herself
+wherever she stands in Roswaal: on the front page, in its film and in its pictures. Each
+example has its licence in its folder.

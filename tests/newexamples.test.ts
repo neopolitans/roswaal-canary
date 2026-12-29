@@ -114,13 +114,15 @@ describe("Cliffside Haven Sketches", () => {
 		doc = readRbx(read("cliffside-haven-sketches/place.rbxl"));
 	}, LONG);
 
-	it("has every line of both, none hidden, Claude's alone in orange", () => {
+	it("has every line of both from that evening, Claude's alone in orange, and the later ones hidden", () => {
 		const layers = sketch.pages.flatMap((page) => page.layers);
 		expect(layers.map(({ name, lines }) => [name, lines.length])).toEqual([
 			["Claude", 467],
 			["Lines", 1052],
+			["Later that night", 151],
 		]);
-		expect(layers.some((one) => one.hidden)).toBe(false);
+		// The evening is what one sees; what came after it is a press away.
+		expect(layers.map((one) => one.hidden === true)).toEqual([false, false, true]);
 		const colours = (name: string) =>
 			new Set(layers.find((one) => one.name === name)?.lines.map((one) => one.colour));
 		expect([...colours("Claude")]).toEqual(["#ff9d14"]);

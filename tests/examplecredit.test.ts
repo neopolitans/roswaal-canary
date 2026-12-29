@@ -11,6 +11,8 @@ import { describe, expect, it, vi } from "vitest";
 
 // @ts-expect-error -- build tooling, plain JS, no declarations to import.
 import { exampleZip } from "../scripts/lib/exampleZips.mjs";
+// @ts-expect-error -- build tooling, plain JS, no declarations to import.
+import { frontPage } from "../scripts/lib/frontPage.mjs";
 import { ExampleSheet } from "../src/app/ExampleSheet.jsx";
 import { unzip } from "../src/app/unzip.js";
 import { DEMO_PROJECTS, type DemoProject } from "../src/core/demoProjects.js";
@@ -88,7 +90,26 @@ it("is said wherever the rest is said to be 0BSD", () => {
 		for (const file of ["README.md", "ATTRIBUTIONS.md"])
 			expect(flat(read(file)), file).toContain(flat(EXAMPLES_CREDITED));
 	}
-	const said = "Four of its examples ask for credit";
-	expect(page(attributionsPage().blocks)).toContain(said);
-	expect(page(termsPage().blocks)).toContain(said);
+	for (const said of [
+		"Four of its examples ask for credit",
+		"Aemoria herself wherever she stands",
+	]) {
+		expect(page(attributionsPage().blocks)).toContain(said);
+		expect(page(termsPage().blocks)).toContain(said);
+	}
+});
+
+describe("Aemoria on the front page", () => {
+	it("has the licence beside her shape", () => {
+		const licence = read("site/front/LICENSE.txt");
+		expect(licence.startsWith('"Aemoria" by MayLizbeth and Claude')).toBe(true);
+		expect(licence).toContain("data-goddess.js");
+		expect(licence.endsWith(read("notices/upstream/creator-docs.txt"))).toBe(true);
+	});
+
+	it("has her credit in the small print, the licence a link", () => {
+		expect(frontPage("1.1.0")).toContain(
+			`Aemoria is by MayLizbeth and Claude, under <a href="${URL_BY}" rel="noreferrer noopener">CC BY 4.0</a>.`,
+		);
+	});
 });

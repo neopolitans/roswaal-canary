@@ -157,16 +157,17 @@ function film(F,fromLive){document.body.classList.add('filmed');if(!fromLive)sti
  for(const n of need){const s=document.createElement('script');s.src=`front/data-${n}.js${VER}`;s.async=true;s.onerror=()=>{if(!live){say('stills','her pieces did not come');stills()}};document.head.append(s)}
  setTimeout(()=>{if(!live&&shows==='live')stills()},2500)})();
 
-// ---- Reshade Your World: the street of Build Places, painted. It turns to ink, to watercolour, to oil, and back to the street as
-// it is. The three pictures were drawn once by the editor's own SketchbookEffect (its presets Ink and wash, Watercolour, Oil
+// ---- Reshade Your World: the street of Build Places, painted. It turns to ink, to watercolour, to oil, to brush strokes, and back to the street as
+// it is. The first three pictures were drawn once by the editor's own SketchbookEffect (its presets Ink and wash, Watercolour, Oil
 // painting) from a place holding this very street and her, at this stop's camera; nothing here imitates them. Each change takes
 // half a second and rests three; a press on the picture goes to the next. With less motion asked for the first picture is there
 // and nothing changes by itself.
+// The fourth is the same place under a PainterlyEffect, Roswaal's own object, at its own settings (site/painted/painterly.mts).
 // The pictures are wider than any screen shows: the camera stands in one place at every shape of screen, opens as far up and
 // down, and only sets what it looks at more or less to one side. So each screen is given its own cut of them: as high as the view,
 // from 2.46 view-half-heights left of what the camera looks at to 3.14 right of it (PAINT). Held upright the view is the upper
 // part of the screen, and the cut is of that.
-(()=>{const AT=5,HERE=EXTRA+1,LOOKS=[['ink','Ink and wash'],['watercolour','Watercolour'],['oil','Oil painting']],box=document.createElement('div');box.id='paint';box.setAttribute('aria-hidden','true');
+(()=>{const AT=5,HERE=EXTRA+1,LOOKS=[['ink','Ink and wash'],['watercolour','Watercolour'],['oil','Oil painting'],['painterly','Painterly']],box=document.createElement('div');box.id='paint';box.setAttribute('aria-hidden','true');
  const cap=document.createElement('p');cap.id='painted';cap.setAttribute('role','status');document.querySelector('.dip').before(box);box.after(cap);
  let imgs=null,state=-1,since=0,held=0,there=0;
  const PAINT=[-2.46,3.14],cut=()=>{const w=view.clientWidth,h=view.clientHeight,a=w/h,x=WAY[AT]?WAY[AT].x:0;return{h,left:(-1-x)*a,right:(1-x)*a}};

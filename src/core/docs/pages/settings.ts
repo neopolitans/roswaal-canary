@@ -178,7 +178,7 @@ export function settingsPage(): DocPage {
 						"`tags`",
 						"",
 						"none",
-						"What was made in the project, for the projects panel: `Build`, `Sculpt`, `Sketch` and words of your own, 12 at most. Change them there, with **⋯** on the project, then **Note and Tags…**.",
+						"What was made in the project, for the projects panel: `Build`, `Sculpt`, `Sketch`, `Legendary` and words of your own, 12 at most. Change them there, with **⋯** on the project, then **Note and Tags…**.",
 					],
 					[
 						"`note`",

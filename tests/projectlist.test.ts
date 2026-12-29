@@ -13,7 +13,7 @@ import { hasAll, PickedTags, tagCounts, toggled, wordsUsed } from "../src/app/pr
 import { AboutWindow, addedTag, TagEditor } from "../src/app/projectTagEditor.jsx";
 import { DEMO_PROJECTS } from "../src/core/demoProjects.js";
 import { NOTE_LONGEST } from "../src/core/projectAbout.js";
-import { cleanTags, isMade, shownTags, TAGS_MOST } from "../src/core/projectTags.js";
+import { cleanTags, hasTag, MADE_TAGS, shownTags, TAGS_MOST } from "../src/core/projectTags.js";
 
 const TILES = [
 	["Build", "Sketch", "City", "Place"],
@@ -41,6 +41,12 @@ describe("the filter", () => {
 		]);
 		expect(words.map(({ tag, count }) => `${tag} ${count}`)).toEqual(["City 1", "Water 1"]);
 		expect(wordsUsed(TILES)).toEqual(["City", "Water"]);
+	});
+
+	it("finds the golden one among Roswaal's own", () => {
+		const { roswaals, words } = tagCounts([["Legendary", "Build"], ["Lune"]], []);
+		expect(roswaals.map(({ tag }) => tag)).toEqual(["Build", "Legendary", "Lune"]);
+		expect(words).toEqual([]);
 	});
 
 	it("picks a tag and lets go of it", () => {
@@ -76,6 +82,26 @@ describe("a tile", () => {
 		);
 	});
 
+	it("wears the golden tag with its star, apart from the rest and beside three others", () => {
+		const html = tile({ kind: "place", tags: ["Build", "Sculpt", "Sketch", "Legendary", "City"] });
+		expect(html.match(/project-kind /g)).toHaveLength(3);
+		expect(html).toMatch(/legendary-chip"><svg[^>]*aria-hidden="true".*?<\/svg>Legendary</);
+		expect(html).toContain('<span class="project-tags"><span>City</span></span>');
+		// Nothing else about it is another.
+		expect(html).not.toContain("demanding-chip");
+	});
+
+	it("says the word once where a warning says it: the star stands alone then", () => {
+		const her = DEMO_PROJECTS.find((one) => one.dir === "aemoria")!;
+		expect(her.tags).toContain("Legendary");
+		const html = tile({ kind: her.kind, tags: her.tags, demanding: true });
+		expect(html).toMatch(/legendary-chip bare"><svg.*?<\/svg><\/span>/);
+		const seen = html.replace(/<span class="visually-hidden">.*?<\/span>/g, "");
+		expect(seen.match(/Legendary/g)).toHaveLength(1);
+		const heard = html.replace(/<span aria-hidden="true">.*?<\/span>/g, "");
+		expect(heard.match(/Legendary/g)).toHaveLength(1);
+	});
+
 	it("shows its note as text, whatever is written in it, and nothing where there is none", () => {
 		expect(tile({ about: "<img src=x onerror=alert(1)> & more" })).toContain(
 			'<span class="project-tile-about">&lt;img src=x onerror=alert(1)&gt; &amp; more</span>',
@@ -106,6 +132,18 @@ describe("the tags' window", () => {
 		expect(editor({ seen: ["Sketch"] })).toContain("if you want to tag Sketch");
 		expect(editor({ seen: ["Sketch"] })).toMatch(/aria-pressed="false"[^>]*><svg.*?<\/svg>Sketch</);
 		expect(editor({ seen: ["Sketch"], tags: ["Sketch"] })).not.toContain("if you want");
+	});
+
+	it("has Legendary to give, which shines only as it is given", () => {
+		expect(editor({})).toMatch(/tag-chip legendary" aria-pressed="false"/);
+		const html = editor({ tags: ["Legendary"] });
+		expect(html).toMatch(/tag-chip legendary on" aria-pressed="true"/);
+		// It is not among one's own words, nor offered as another project's.
+		expect(html).not.toContain("Take Legendary off");
+		expect(editor({ others: ["Legendary"] })).not.toContain("On your other projects");
+		expect(addedTag(["City", "Build"], "LEGENDARY")).toMatchObject({
+			tags: ["Build", "Legendary", "City"],
+		});
 	});
 
 	it("adds a word once, and says why it does not", () => {
@@ -145,7 +183,7 @@ describe.each(DEMO_PROJECTS)("the $name example's tags", (demo) => {
 	it("are such as a project can have, with Roswaal's own first", () => {
 		expect(cleanTags(demo.tags)).toEqual(demo.tags);
 		// A place says what was made in it.
-		expect(demo.tags.some(isMade)).toBe(demo.kind === "place");
+		expect(MADE_TAGS.some((tag) => hasTag(demo.tags, tag))).toBe(demo.kind === "place");
 		expect(shownTags(demo.kind, demo.tags).under.length).toBeGreaterThan(0);
 	});
 });

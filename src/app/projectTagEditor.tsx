@@ -12,7 +12,8 @@ import {
 	cleanTag,
 	cleanTags,
 	hasTag,
-	isMade,
+	isRoswaals,
+	LEGENDARY,
 	MADE_TAGS,
 	type PictureTag,
 	TAG_LONGEST,
@@ -75,13 +76,16 @@ export function TagEditor({
 		if (cleanTag(typed) === null) return;
 		if (add(typed) || hasTag(tags, cleanTag(typed) ?? "")) setTyped("");
 	};
-	const own = tags.filter((one) => !isMade(one));
-	const offered = others.filter((one) => !isMade(one) && !hasTag(tags, one)).slice(0, OFFERED);
+	const own = tags.filter((one) => !isRoswaals(one));
+	const offered = others.filter((one) => !isRoswaals(one) && !hasTag(tags, one)).slice(0, OFFERED);
+	const legendary = hasTag(tags, LEGENDARY);
+	// It shines once, as it is given: not on a project that has it as the window opens.
+	const [given, setGiven] = useState(false);
 	const hint = seen.find((one) => !hasTag(tags, one));
 	return (
 		<div className="tag-editor">
 			<div role="group" aria-labelledby={`${id}-made`}>
-				<h4 id={`${id}-made`}>Made with</h4>
+				<h4 id={`${id}-made`}>Roswaal’s tags</h4>
 				<div className="tag-row">
 					{MADE_TAGS.map((tag) => {
 						const on = hasTag(tags, tag);
@@ -100,6 +104,20 @@ export function TagEditor({
 							</button>
 						);
 					})}
+					<button
+						type="button"
+						className={cx("tag-chip legendary", legendary && "on", legendary && given && "given")}
+						aria-pressed={legendary}
+						onClick={() => {
+							setGiven(!legendary);
+							if (legendary) take(LEGENDARY);
+							else add(LEGENDARY);
+						}}
+					>
+						<Icon name="star" size={14} />
+						{LEGENDARY}
+						{legendary && <Icon name="check" size={13} />}
+					</button>
 				</div>
 				{hint && <p className="tag-hint">There are sketches in here, if you want to tag {hint}.</p>}
 			</div>

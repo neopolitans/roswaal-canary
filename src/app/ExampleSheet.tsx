@@ -8,6 +8,7 @@ import { useState } from "react";
 
 import type { DemoProject } from "../core/demoProjects.js";
 import { KIND_LABEL } from "../core/projectKind.js";
+import { LEGENDARY } from "../core/projectTags.js";
 import { cx } from "./cx.js";
 import { EXAMPLE_PICTURES } from "./examplePictures.js";
 import { DemandingChip, DetailChip, ProjectTags } from "./ProjectTile.jsx";
@@ -92,7 +93,13 @@ export function ExampleSheet(props: ExampleSheetProps) {
 							{demo.what}
 							{size}
 						</p>
-						<ProjectTags tags={[KIND_LABEL[demo.kind], ...demo.tags]} />
+						<ProjectTags
+							tags={[
+								KIND_LABEL[demo.kind],
+								// The warning below says the word already.
+								...demo.tags.filter((tag) => tag !== LEGENDARY || demo.demanding === undefined),
+							]}
+						/>
 						{demo.demanding !== undefined && (
 							<div className="example-demanding">
 								<DemandingChip />

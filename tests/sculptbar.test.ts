@@ -44,10 +44,10 @@ describe("the keys said at rest", () => {
 
 	it("are those with no button of their own, where the buttons say theirs", () => {
 		const view = ["Turn the view", "Make it clean", "Move the view", "Zoom"];
-		// And before them the ring, which nobody finds by looking.
-		const every = ["Tool Ring", "Every Tool"];
+		// And before them the ring and the menu, which nobody finds by looking (May, 29 Dec 2026).
+		const every = ["Tool Ring", "Every Tool", "Hand Menu"];
 		const [sculpt, sketch] = [shapeGestures("draw", ask, true), sketchGestures(ask, true)];
-		for (const all of [sculpt, sketch]) expect(loud(all).slice(0, 2)).toEqual(every);
+		for (const all of [sculpt, sketch]) expect(loud(all).slice(0, 3)).toEqual(every);
 		expect(loud(sculpt).sort()).toEqual([...every, ...view, "Set points"].sort());
 		expect(loud(sketch).sort()).toEqual([...every, ...view].sort());
 		expect(loud(shapeGestures("edit", ask, true))).toContain("Add to what is picked");

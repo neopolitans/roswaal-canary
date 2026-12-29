@@ -35,6 +35,7 @@ import {
 	versionRefusal,
 	writePlaceImport,
 } from "../server/project.js";
+import { refusesRequest } from "../server/projectGuard.js";
 import { RobloxSignIn } from "../server/roblox/signin.js";
 import { ApiSession, type ErrorBody, errorResponse } from "../server/routes.js";
 import { answerRequest } from "./answer.js";
@@ -346,6 +347,13 @@ async function request(message: ApiRequestMessage): Promise<void> {
 				409,
 				"This project is open in another tab now, so nothing is saved here.",
 			);
+		// As the daemon does: another may have opened since the editor sent it.
+		const root = session.current?.root ?? null;
+		if (root !== null && refusesRequest(method, path, message.project, root))
+			throw new HttpError(409, "Its project is not open any more. Nothing was written.", {
+				code: "project-changed",
+				root,
+			});
 		return session.handle(method, path, req);
 	}, message);
 	self.postMessage(reply, transfer);

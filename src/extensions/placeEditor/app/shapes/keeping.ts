@@ -143,6 +143,21 @@ export function sculptureOf(place: string): Sculpture {
 /** Whether `place` has shapes not made yet, as far as this window knows. */
 export const hasSculpture = (place: string): boolean => open.get(place)?.waits ?? false;
 
+/** What was sculpted in the places of the project at `root` is gone, with it: another is there now. */
+export async function forgetSculptures(root: string): Promise<void> {
+	const its = (place: string) => place.startsWith(`${root}|`);
+	for (const all of [open, waiting])
+		for (const place of [...all.keys()]) if (its(place)) all.delete(place);
+	for (const key of await keysKept()) {
+		const place = key.startsWith(OLD)
+			? key.slice(OLD.length)
+			: key.startsWith(KEY)
+				? key.slice(key.indexOf(":", KEY.length) + 1)
+				: null;
+		if (place !== null && its(place)) await dropKept(key);
+	}
+}
+
 // -- what was left behind -------------------------------------------------------------
 
 /** What is kept for `place` by others than this window: each by its name in the storage, and the window it is of, "" for none. */

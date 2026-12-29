@@ -77,5 +77,6 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 				import("./settings/BenchmarkRows.jsx").then((m) => ({ default: m.BenchmarkCompare })),
 		},
 	],
+	forgets: (root) => import("./app/forgetDrawn.js").then(({ forgetDrawn }) => forgetDrawn(root)),
 	load: () => import("./app/placeEditorModule.js"),
 };

@@ -82,6 +82,9 @@ export const RELEASES_1_1: Release[] = [
 			"New in the Rendering panel's Tests, off: Leave out parts under a pixel. It aims to make large places seen from afar faster. WebGPU and WebGL2.",
 		],
 		fixed: [
+			"On the website, a change made just before you open a folder stays in its own project. It was written into the folder, over a graph of the same name.",
+			"A line drawn just before you open another project on the website is kept with its own place, and not put into the other one's sketch.",
+			"A new project with the name of one you deleted starts empty. The old one's sketch and shapes lay in it, and what you drew there was not kept.",
 			"With two tabs open on an installed Roswaal, a change made in one just before the other opened another project was written into that project, over a graph of the same name. It no longer is, and the tab says which change was not saved.",
 			"Opening another project no longer ends in a message that the daemon moved to it. A second tab is still told, in fewer words.",
 			"A Model dragged past others stays on its ground, and is no longer put on the roof the pointer happens to be on. Hold still over the roof for a moment to set it there. Nor is it put on what Terrain hides, and in a second window it rests on Terrain too.",

@@ -24,6 +24,7 @@ import {
 	type NewProjectRequest,
 	type PlacePreview,
 	setRememberedFolders,
+	settleOpen,
 	useDirectoryOpener,
 	useFolderForgetter,
 	usePlaceImporter,
@@ -107,6 +108,7 @@ async function inBrowser<T extends object>(opening: Promise<T>): Promise<T> {
  * is not one they were working in.
  */
 async function openFolder(handle: FileSystemDirectoryHandle): Promise<DirectoryPick | null> {
+	if (!(await settleOpen())) return null;
 	const opened = await askingVersion((accepted) =>
 		transport.mount(handle, undefined, undefined, accepted),
 	);
@@ -245,6 +247,7 @@ async function makeNewProject(request: NewProjectRequest): Promise<{ root: strin
 		if ((err as DOMException)?.name === "AbortError") return null;
 		throw err;
 	}
+	if (!(await settleOpen())) return null;
 	const made = await transport.mount(handle, false, {
 		target: request.target,
 		place: request.place,

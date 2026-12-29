@@ -44,7 +44,7 @@ const eisdir = (call: string, target: string) =>
 export class DirectoryFs implements ProjectFs {
 	/**
 	 * @param root the picked folder
-	 * @param mount where it appears, which is `/` plus the folder's own name
+	 * @param mount where it appears: see `mountFor`
 	 */
 	constructor(
 		private readonly root: FileSystemDirectoryHandle,
@@ -263,10 +263,14 @@ export function canOpenDirectory(): boolean {
 	);
 }
 
-/** Where a picked folder is mounted: its own name, so the editor shows that. */
+/**
+ * Where a picked folder is mounted: under its own name, so the editor shows
+ * that, and apart from the projects the browser keeps, of which one may have
+ * the same name. All that is remembered of a project goes by its root.
+ */
 export function mountFor(handle: FileSystemDirectoryHandle): string {
 	const name = handle.name.replace(/[/\\]/g, "").trim();
-	return "/" + (name === "" ? "project" : name);
+	return `/disk/${name === "" ? "project" : name}`;
 }
 
 /**

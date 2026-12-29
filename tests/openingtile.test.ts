@@ -56,6 +56,22 @@ describe("a project's tile", () => {
 		expect(app.match(/store\.closeAll\(\)/g)).toHaveLength(1);
 	});
 
+	it("is written, drawings too, before a folder on the disk takes its place", () => {
+		const site = source("../src/web/main.tsx");
+		for (const [start, mount] of [
+			["async function openFolder(", "transport.mount(handle"],
+			["async function makeNewProject(", "transport.mount(handle"],
+		]) {
+			const from = site.slice(site.indexOf(start));
+			expect(from.indexOf("await settleOpen()"), start).toBeGreaterThan(0);
+			expect(from.indexOf("await settleOpen()"), start).toBeLessThan(from.indexOf(mount));
+		}
+		const app = source("../src/app/App.tsx");
+		expect(app).toContain("installSettling(settleProject)");
+		const settle = app.slice(app.indexOf("const settlePlace ="));
+		expect(settle.indexOf("await keepSketches()")).toBeLessThan(settle.indexOf("settleFile(null)"));
+	});
+
 	it("is told which by the editor, for a project and for a remembered folder", () => {
 		const app = source("../src/app/App.tsx");
 		const load = app.slice(
@@ -71,6 +87,6 @@ describe("a project's tile", () => {
 		);
 		expect(reopen).toContain("if (!opened) return false;");
 		expect(reopen).toContain("throw err;");
-		expect(reopen).toContain("return loadProject(opened.root, false, true);");
+		expect(reopen).toContain('return loadProject(opened.root, false, true, "kept");');
 	});
 });

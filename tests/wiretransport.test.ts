@@ -46,7 +46,7 @@ import { ApiSession } from "../src/server/routes.js";
 import { TOKEN_HEADER } from "../src/server/token.js";
 import { answerRequest } from "../src/web/answer.js";
 import type { ApiRequestMessage, FromWorker } from "../src/web/protocol.js";
-import { workerTransport } from "../src/web/transport.js";
+import { requestOf, workerTransport } from "../src/web/transport.js";
 import { richPlace } from "./sceneplaces.js";
 
 const KEY = "0123456789abcdef".repeat(4);
@@ -486,5 +486,16 @@ describe("the daemon alone", () => {
 		expect(Buffer.compare(kept, Buffer.from(bytes))).toBe(0);
 		const bad = await post(JSON.stringify({ fileName: "plain.rbxl", data: 7 }), "application/json");
 		expect(bad.status).toBe(400);
+	});
+});
+
+describe("a write's project", () => {
+	it("crosses to the worker as the daemon reads it from its header", () => {
+		vi.stubGlobal("self", { location: { origin: "http://127.0.0.1:4178" } });
+		const sent = (headers: Record<string, string>) =>
+			requestOf(1, "/api/script", { method: "PUT", body: "{}", headers }).message.project;
+		expect(sent({ "X-Roswaal-Project": "/one" })).toBe("/one");
+		expect(sent({})).toBeUndefined();
+		vi.unstubAllGlobals();
 	});
 });

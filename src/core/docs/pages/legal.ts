@@ -12,6 +12,7 @@
  * machine, never sold or used to train AI, and deleted when access ends.
  */
 
+import { EXAMPLES_CREDITED } from "../attributions.js";
 import { FEEDBACK_REPOSITORY } from "../links.js";
 import type { DocPage } from "../site.js";
 
@@ -24,7 +25,7 @@ const EFFECTIVE = "7 November 2026";
  * (`LegalNotice.tsx`) is shown again when either moves.
  */
 export const LEGAL_EDITED = {
-	terms: "10 December 2026",
+	terms: "29 December 2026",
 	privacy: "28 December 2026",
 } as const;
 
@@ -288,7 +289,7 @@ export function termsPage(): DocPage {
 				t: "ul",
 				items: [
 					"**Use Roswaal for anything**, personal or commercial, with no account.",
-					"**Copy, change and share Roswaal's own code and assets**, as they are or modified, under its 0BSD licence, without needing to credit anyone. The third-party parts it includes keep their own licences, which you must follow; the [Attributions](attributions) page lists each one.",
+					`**Copy, change and share Roswaal's own code and assets**, as they are or modified, under its 0BSD licence, without needing to credit anyone. ${EXAMPLES_CREDITED} The third-party parts it includes keep their own licences, which you must follow; the [Attributions](attributions) page lists each one.`,
 					"**Keep, publish and sell what you make with it.** Your graphs, scripts and places are yours.",
 					"**Sign in with Roblox** to draw your places' meshes, images and sky, and sign out at any time, which deletes what was downloaded. It is optional: you can make projects without it.",
 				],

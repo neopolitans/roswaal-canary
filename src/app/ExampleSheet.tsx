@@ -99,6 +99,14 @@ export function ExampleSheet(props: ExampleSheetProps) {
 								...demo.tags.filter((tag) => tag !== LEGENDARY || demo.demanding === undefined),
 							]}
 						/>
+						{demo.credit !== undefined && (
+							<p className="example-credit">
+								By {demo.credit.by} ·{" "}
+								<a href={demo.credit.url} target="_blank" rel="noreferrer noopener">
+									{demo.credit.licence}
+								</a>
+							</p>
+						)}
 						{demo.demanding !== undefined && (
 							<div className="example-demanding">
 								<DemandingChip />

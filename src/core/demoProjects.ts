@@ -55,7 +55,23 @@ export interface DemoProject {
 	 * What the hardware is cannot be known, so nothing is refused.
 	 */
 	demanding?: string;
+	/** Whose work it is, where it has a licence of its own and not Roswaal's 0BSD. Its folder holds the licence. */
+	credit?: ExampleCredit;
 }
+
+/** Said on an example's sheet; the licence is a link. */
+export interface ExampleCredit {
+	by: string;
+	licence: string;
+	url: string;
+}
+
+/** What two made together: anybody may do anything with it, and the credit stands. */
+const MADE_TOGETHER: ExampleCredit = {
+	by: "MayLizbeth and Claude",
+	licence: "CC BY 4.0",
+	url: "https://creativecommons.org/licenses/by/4.0/",
+};
 
 /** The warning on a demanding example's tile: its words, what is read aloud, and its sign on a 16 by 16 box. */
 export const DEMANDING = {
@@ -78,6 +94,7 @@ export const DEMO_PROJECTS: DemoProject[] = [
 		size: "4 MB",
 		detail: "Low detail",
 		place: "place.rbxl",
+		credit: MADE_TOGETHER,
 	},
 	{
 		dir: "aemoria-low",
@@ -90,6 +107,7 @@ export const DEMO_PROJECTS: DemoProject[] = [
 		size: "2 MB",
 		detail: "Low detail",
 		place: "place.rbxl",
+		credit: MADE_TOGETHER,
 	},
 	{
 		dir: "aemoria",
@@ -103,6 +121,7 @@ export const DEMO_PROJECTS: DemoProject[] = [
 		place: "place.rbxl",
 		demanding:
 			"Designed for enthusiast workstations. Devices running an M2 processor or later can run it at 60 Hz, but not smoothly, and weaker devices may slow harshly or close the page. There is a lighter Aemoria for them.",
+		credit: MADE_TOGETHER,
 	},
 	{
 		dir: "cliffside-haven-sketches",
@@ -114,6 +133,7 @@ export const DEMO_PROJECTS: DemoProject[] = [
 		graphs: 0,
 		size: "7 MB",
 		place: "place.rbxl",
+		credit: MADE_TOGETHER,
 	},
 	{
 		dir: "demo",

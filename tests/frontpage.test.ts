@@ -96,6 +96,17 @@ describe("the front page", () => {
 		expect(html.match(/<li><a href="#s/g)?.length).toBe(11);
 	});
 
+	it("shows none of its neighbours' handles at Reshade Your World, and has its paintings ready ahead", () => {
+		// Both steps beside it play handles (the street's house, the lantern): each is held back by how much the page stands at it.
+		expect(
+			FRONT_SCRIPT.match(/near[56]=\([^;,]*\)\*\(1-smooth\(atExtra\(\)\*1\.6\)\)/g)?.length,
+		).toBe(2);
+		// There the street stands quickly, not house by house as at Build Places.
+		expect(FRONT_SCRIPT).toContain("g===5?(atExtra()>.5?1.2:10)");
+		// The paintings are fetched once the page rests, wherever it stands.
+		expect(FRONT_SCRIPT).toContain("if(fits()&&(early||Math.abs(pageAt()-HERE)<1.6))load();");
+	});
+
 	it("asks for the film and for her pieces only where each is shown", () => {
 		expect(FRONT_SCRIPT).toContain("front/film/");
 		expect(FRONT_SCRIPT).toContain("front/data-");

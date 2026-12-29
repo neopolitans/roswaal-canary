@@ -1,0 +1,160 @@
+/** The `sketch-and-sculpt` page of the documentation: drawing in the place, and making parts by drawing. `buildSite` places it. */
+
+import type { DocPage } from "../site.js";
+
+/** How many brushes Sculpt comes with, and in how many sets its library has them: `docs.test.ts` holds both to the library itself. */
+export const DOCS_BRUSHES = { count: 175, sets: 14, water: 42 };
+
+export function sketchAndSculptPage(): DocPage {
+	return {
+		slug: "sketch-and-sculpt",
+		narrow: true,
+		title: "Sketch and Sculpt",
+		summary:
+			"Draw and write in your place, and make ropes, fences, cloth and water by drawing them.",
+		blocks: [
+			{
+				t: "p",
+				text:
+					"**Sketch** is for notes and drawings, in the 3D view itself. They are kept beside your " +
+					"place, and are no part of it. **Sculpt** makes parts: you draw a line, and a brush " +
+					"lays pieces along it.",
+			},
+			{
+				t: "p",
+				text:
+					"Open a place in the [Place Editor](place-in-3d), and press **Sculpt** or **Sketch** beside **Build** at the top{{, or `5` and `6` in Build}}. " +
+					"A mouse, a pen and a finger all draw. Once you have used a pen, fingers move the view instead; " +
+					"**Fingers draw too**, in **Pen**, changes that. " +
+					"{{`Space` and a drag turn the view, and `Enter` goes back to Build.}}",
+			},
+			{ t: "h", level: 2, text: "Sketch" },
+			{
+				t: "table",
+				head: ["Tool", "What it does"],
+				rows: [
+					[
+						"**Pencil**{{, `6`}}",
+						"Draws with a paper's grain, darker as a pen is pressed and broader as it leans",
+					],
+					["**Ink**{{, `7`}}", "A smooth line, thin to thick"],
+					["**Highlight**{{, `8`}}", "Marks what is there"],
+					["**Wash**{{, `9`}}", "A soft, wide shade"],
+					[
+						"**Rub Out**{{, `X`}}",
+						"**Part of it** takes what you rub over. **All of it** takes whole lines",
+					],
+					[
+						"**Edit**{{, `1`}}",
+						"Press a line, then drag its points or the line. Twice on it puts a point, twice on a point takes it. Move, Rotate and Scale are for the whole line",
+					],
+				],
+			},
+			{
+				t: "p",
+				text: "Where a line goes is under **Draw On**{{; `G` goes to the next of the last three}}:",
+			},
+			{
+				t: "table",
+				head: ["Draw on", "Where the line is"],
+				rows: [
+					[
+						"**Note**{{, `N`}}",
+						"Right where you write. It faces you, and is always seen. Again begins a new note",
+					],
+					["**In 3D**", "In the air, on walls and from corner to corner"],
+					["**Paper**", "On a flat sheet: facing you, front, side, top, or on a wall you tap"],
+					["**Surface**", "On what is there: ground, walls, parts"],
+				],
+			},
+			{
+				t: "ul",
+				items: [
+					"**A clean shape**: keep still at the end of a line, and it becomes the line, circle or other shape you meant. **As drawn** gives yours back.",
+					"**Going on**: begin on or near a line, and yours joins it there. A ring shows where.{{ `J` turns that off and on.}}",
+					"**Layers** has the layers of what you draw on: name, hide, lock, order and strength. **Fade the scene** pales the place behind your drawing.",
+					"**Go to Sketch View**, in Layers and in a note's menu, takes you to where you drew it, to go on with it. **Go Back** returns you.",
+				],
+			},
+			{ t: "h", level: 2, text: "Sculpt" },
+			{
+				t: "ol",
+				items: [
+					"Choose a brush with **Brushes**{{, `B`}}.",
+					"Drag to draw. Or tap to set points one by one.",
+					"Press **Done**{{, `Enter`}}. Each line is now a Model of anchored parts, in a **Shapes** folder in Workspace. Undo takes them out again, the last one first.",
+				],
+			},
+			{
+				t: "p",
+				text:
+					`There are ${DOCS_BRUSHES.count} brushes in ${DOCS_BRUSHES.sets} sets: cloth, festival, hair, fur and feathers, rope, water, leaves, trees, sea, weather and fire, stone, building, ornament and ink. ` +
+					`Water has ${DOCS_BRUSHES.water} of them, for waves, foam, falls and streams. They are made of parts, beside Terrain's own water. ` +
+					"For a brush of your own, choose **Use as Brush Tip** in the menu of a part or a Model.",
+			},
+			{
+				t: "table",
+				head: ["Tool", "What it does"],
+				rows: [
+					["**Draw**{{, `5`}}", "Draws a line of the brush in hand"],
+					["**Rub Out**{{, `X`}}", "Takes part of a line, or all of it"],
+					[
+						"**Edit**{{, `1`}}",
+						"Press a sculpture, then drag its points. Move, Rotate and Scale are for all of it, and **Numbers** has its values",
+					],
+					["**Grid**{{, `G`}}", "A flat to draw on, which you can turn and move"],
+				],
+			},
+			{
+				t: "p",
+				text:
+					"A line follows what it begins on. The button that says **Follows** has **Lies on**, **In the air** and **On the grid** too, " +
+					"and **Follow Sketched Lines**: tap a line from your sketch, and the brush is laid along it.",
+			},
+			{ t: "h", level: 3, text: "Changing one later" },
+			{
+				t: "p",
+				text:
+					"Pick it and choose **Edit Shape** in its menu, or press it in Sculpt with **Edit**. It is a line again, with its " +
+					"brush, colours and width. If its parts were changed by hand since, Roswaal says so.",
+			},
+			{ t: "h", level: 2, text: "In both" },
+			{
+				t: "ul",
+				items: [
+					"**The Tool Ring** has every tool, right at your hand{{: `V`, or a right-click}}. A pen's button opens it too.",
+					"**Pencil Settings** has pressure, lean, grain and the Stabiliser. See [Settings](settings#h-place-editor).",
+					"**DataModel** lists your sketches and sculptures under the place, each with a small picture. **Focus**{{, `F`,}} goes to where you made the one you pick.",
+				],
+			},
+			{ t: "h", level: 2, text: "What is kept where" },
+			{
+				t: "table",
+				head: ["What", "Where it is"],
+				rows: [
+					[
+						"A sketch",
+						"In your project, in a file beside the place: under `.roswaal/sketches`, by the place's own path. It is written as you draw",
+					],
+					[
+						"A sketch in Roblox Studio",
+						"Only if you ask: **Sketches in Studio** as you export the place, or **With its notes** in **Save as RBXM…** for the notes by a model",
+					],
+					[
+						"A sculpture after Done",
+						"In the place, as parts. Its Model keeps how it was drawn in an attribute, so it can be changed after Studio has saved it too",
+					],
+					["A sculpture before Done", "In this browser, until you go on with it"],
+				],
+			},
+			{ t: "h", level: 2, text: "Second View" },
+			{
+				t: "p",
+				text:
+					"**Open Second View**, in Roswaal's menu, opens another window on the same place with a camera of its own, for a second " +
+					"screen. It has **Look**, **Build** and **Sketch**, and what you do in one window shows in the other. Keep the editor's window " +
+					"open: it is the one that saves. For another device, see [Share View](place-in-3d#h-share-view).",
+			},
+		],
+	};
+}

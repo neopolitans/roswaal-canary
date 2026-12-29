@@ -71,6 +71,7 @@ import { rojoProjectsPage } from "./pages/rojoProjects.js";
 import { roswaalObjectsPage } from "./pages/roswaalObjects.js";
 import { servicesPage } from "./pages/services.js";
 import { settingsPage } from "./pages/settings.js";
+import { sketchAndSculptPage } from "./pages/sketchAndSculpt.js";
 import { theInterfacePage } from "./pages/theInterface.js";
 import { toolbarsPage } from "./pages/toolbars.js";
 import { typesPage } from "./pages/types.js";
@@ -759,6 +760,7 @@ export function buildSite(registry: Registry, builtinIds: ReadonlySet<string>): 
 		placeIn3dPage,
 		placeEditorMovingPage,
 		placeEditorEditingPage,
+		sketchAndSculptPage,
 		placeEditorDrawingPage,
 		placeEditorRenderingPage,
 		placeEditorPerformancePage,

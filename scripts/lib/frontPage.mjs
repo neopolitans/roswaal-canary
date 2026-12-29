@@ -95,7 +95,7 @@ export function frontPage(
 	const strip = backup
 		? `<p class="strip"><b>${escapeHtml(BACKUP_BANNER.mark)}</b> ${escapeHtml(BACKUP_BANNER.app)} <a href="${STABLE_SITE}">${escapeHtml(BACKUP_BANNER.wayOut)}</a></p>\n`
 		: canary
-			? `<p class="strip"><span class="said"><span class="wip">${escapeHtml(CANARY_STRIP.badge)}</span> ${escapeHtml(CANARY_STRIP.says)} <span class="hers">${escapeHtml(CANARY_STRIP.hers)}</span></span></p>\n`
+			? `<p class="strip"><span class="said"><span class="wip">${escapeHtml(CANARY_STRIP.badge)}</span> ${escapeHtml(CANARY_STRIP.says)} ${escapeHtml(CANARY_STRIP.hers)}</span></p>\n`
 			: "";
 	const foot = `<footer class="foot">
   <ul>

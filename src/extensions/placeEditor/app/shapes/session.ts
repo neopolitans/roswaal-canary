@@ -69,6 +69,7 @@ import { rayHit } from "../viewport/geometry.js";
 import type { HandleBuilder } from "../viewport/handles.js";
 import { screenPoint, type ViewShot } from "../viewport/marquee.js";
 import type { ViewRenderer } from "../viewport/view.js";
+import { type HandWords, sayAtHand } from "./AtHand.jsx";
 import { lyingOn } from "./along.js";
 import { type BrushHand, brushHand, isLine } from "./brushHand.js";
 import type { Clean } from "./clean.js";
@@ -453,6 +454,14 @@ const ON_IT = 0.35;
 
 /** Lines no further from each other than this on the page are drawn beside each other, in pixels. */
 const SIDE_BY_SIDE = 160;
+
+/** Said at the top, once a tap has shown that somebody may take a note for a line to build along. */
+const NOT_A_NOTE: HandWords = {
+	words: "That's a note, so brushes don't follow it",
+	more: "Draw it In 3D or on a Surface to build along it",
+	atTop: true,
+	stays: true,
+};
 
 export class ShapesSession {
 	readonly hands: Hands;
@@ -2457,7 +2466,10 @@ export class ShapesSession {
 		}
 		const isMade = !on && hit && this.host.madeAt(hit.id) >= 0;
 		if (tool === "draw" && draws && isLine(this.brushes.brush) && (this.chain || !(on || isMade))) {
-			if (!this.chain) sculpture.choose(-1);
+			if (!this.chain) {
+				sculpture.choose(-1);
+				if (this.sketched.isNoteAt(x, y, this.wide)) sayAtHand(NOT_A_NOTE);
+			}
 			void this.tapPoint(x, y);
 			return;
 		}

@@ -16,7 +16,11 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { asks } from "../../../../app/actions/keys.js";
+import { PLACE_MORE } from "../../../../app/actions/more.js";
+import { SCULPT, SKETCH } from "../../../../app/actions/sculpt.js";
 import { cx } from "../../../../app/cx.js";
+import { kept } from "../../../../app/drawRoom.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { LAYER } from "../../../../app/layers.js";
 import { bloom, type Flower, leaving, wilt } from "../../../../app/motion.js";
@@ -58,6 +62,15 @@ interface At {
 	x: number;
 	y: number;
 }
+
+const RING_KEYS = [SCULPT.ring, SKETCH.ring, PLACE_MORE.ring];
+
+/** Where the number stands as a size follows the hand. */
+export const useSizeShown = kept<"hand" | "middle" | "hidden">(
+	"roswaal.hand.sizeShown",
+	["hand", "middle", "hidden"],
+	() => "hand",
+);
 
 type Rings = readonly (readonly Tool[])[];
 
@@ -129,7 +142,7 @@ export function HandTools({
 	}
 	const close = () => setOpen(null);
 	if (open.what === "menu")
-		return <HandMenu mode={mode} parts={menu()} from={handAt()} onClose={close} />;
+		return <HandMenu mode={mode} parts={menu()} from={open.at ?? handAt()} onClose={close} />;
 	if (open.what === "ring") {
 		const { nth = 0, held } = open;
 		const from = open.at ?? held ?? handAt();
@@ -223,7 +236,9 @@ function ToolRing({
 			if (e.repeat) return;
 			if (e.key === "ArrowRight" || e.key === "ArrowDown") step(1);
 			else if (e.key === "ArrowLeft" || e.key === "ArrowUp") step(-1);
-			// Esc, or its own key again.
+			// Its own key again takes what the hand has gone towards, as letting go of it held does.
+			else if (latest.current.way >= 0 && RING_KEYS.some((one) => asks(e, one)))
+				pick(latest.current.way);
 			else latest.current.onClose();
 		};
 		const move = (e: PointerEvent) => {
@@ -364,6 +379,9 @@ function ToolRing({
 	);
 }
 
+/** A key let go of sooner was tapped, in milliseconds. */
+const TAPPED = 260;
+
 /**
  * A size that follows the hand: more to the right, finer with Shift, in round
  * steps with Ctrl. A press or its key keeps it, held or pressed again; Esc and
@@ -387,11 +405,13 @@ function SizeByHand({
 		left: from.x,
 		top: Math.max(4, from.y - 120),
 	}));
+	const [shown] = useSizeShown();
 	useEffect(() => {
 		const { size } = latest.current;
 		const was = size.value ?? 0;
 		const range = rangeOf(size);
 		const by = startScrub(range, was, { width: LONG, trackY: 0 }, false, isWhole(size));
+		const since = performance.now();
 		let last = from.x;
 		let now = was;
 		const show = (v: number) => {
@@ -438,7 +458,9 @@ function SizeByHand({
 			if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
 			// Held while the hand moved: let go, it is kept. Only pressed, it goes on following.
 			removeEventListener("keyup", keyUp, true);
-			if (Math.abs(last - from.x) > FLICK / 4) end(true);
+			const far = Math.abs(last - from.x);
+			// A pen is never still: what it wandered in a tap is no size drawn out.
+			if (far > (e.timeStamp - since < TAPPED ? FLICK : FLICK / 4)) end(true);
 		};
 		const lost = () => end(true);
 		addEventListener("pointermove", move, true);
@@ -459,7 +481,16 @@ function SizeByHand({
 	}, [from]);
 	return (
 		<div data-own-keys="">
-			<SliderReadout label={size.label} at={readout} />
+			{shown !== "hidden" && (
+				<SliderReadout
+					label={size.label}
+					at={
+						shown === "middle"
+							? { ...readout, left: innerWidth / 2, top: innerHeight / 2 - 40 }
+							: readout
+					}
+				/>
+			)}
 		</div>
 	);
 }

@@ -85,6 +85,24 @@ interface Own {
 	/** The line it is a detail of, or itself. */
 	main: SketchLine;
 }
+/** All the writing in sight there. */
+const written = new WeakMap<Sketch, readonly Own[]>();
+const notesIn = (sketch: Sketch): readonly Own[] => {
+	let own = written.get(sketch);
+	if (!own) {
+		own = sketch.pages.flatMap(({ paper, hidden, layers }) =>
+			paper || hidden
+				? []
+				: layers.flatMap(({ lines, hidden: unseen }) =>
+						unseen
+							? []
+							: shownLines(lines).flatMap((line) => (line.note ? [{ line, main: line }] : [])),
+					),
+		);
+		written.set(sketch, own);
+	}
+	return own;
+};
 const lists = new WeakMap<Sketch, readonly Own[]>();
 /** The lines of a sketch that may be followed: in the place itself, on layers that are seen and not locked, and no writing. */
 export function followable(sketch: Sketch): readonly Own[] {
@@ -208,7 +226,26 @@ export class SketchFollow {
 		const book = host.book();
 		if (!this.on || !book || book.hidden || !isLine(host.brush().brush)) return null;
 		const own = followable(book.sketch);
-		if (own.length === 0) return null;
+		for (const { own: one, p } of this.under(own, x, y, finger).slice(0, ASKED)) {
+			const lit = !host.isHidden(p) && (this.offer(one.main, own, p) ?? this.alone(one, p));
+			if (lit) return lit;
+		}
+		return null;
+	}
+
+	/** A tap there is on a note, which a brush does not follow, by somebody who may think it does. */
+	isNoteAt(x: number, y: number, finger = false): boolean {
+		const { host } = this;
+		const book = host.book();
+		if (!this.on || !book || book.hidden || !isLine(host.brush().brush)) return false;
+		return this.under(notesIn(book.sketch), x, y, finger).some(({ p }) => !host.isHidden(p));
+	}
+
+	/** Of those lines the ones under the pointer, the nearest first. */
+	private under(own: readonly Own[], x: number, y: number, finger: boolean) {
+		const near: { far: number; own: Own; p: Vec }[] = [];
+		if (own.length === 0) return near;
+		const { host } = this;
 		const reach = finger ? NEAR.finger : NEAR.pen;
 		const eye = host.eye();
 		// The page about the pointer, as places are seen from the eye: across, and down.
@@ -216,12 +253,11 @@ export class SketchFollow {
 		const beside = unit(host.ray(x + 8, y) as unknown as V3);
 		const off = sub(beside, to);
 		const pixel = Math.hypot(...off) / 8;
-		if (!(pixel > 0)) return null;
+		if (!(pixel > 0)) return near;
 		const across = unit(
 			sub(off, [to[0] * dot(off, to), to[1] * dot(off, to), to[2] * dot(off, to)]),
 		);
 		const down = cross(to, across);
-		const near: { far: number; own: Own; p: Vec }[] = [];
 		for (const one of own) {
 			const { points, wide } = one.line;
 			const { low, high, size } = boxOf(one.line);
@@ -238,12 +274,7 @@ export class SketchFollow {
 			if (found)
 				near.push({ ...found, far: found.far + (one.main === one.line ? 0 : DETAIL), own: one });
 		}
-		near.sort((a, b) => a.far - b.far);
-		for (const { own: one, p } of near.slice(0, ASKED)) {
-			const lit = !host.isHidden(p) && (this.offer(one.main, own, p) ?? this.alone(one, p));
-			if (lit) return lit;
-		}
-		return null;
+		return near.sort((a, b) => a.far - b.far);
 	}
 
 	/** `line` with all its details, where a tap has something to do for it. */

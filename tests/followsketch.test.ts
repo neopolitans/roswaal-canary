@@ -337,7 +337,7 @@ function open(sketch: Sketch, boxes: readonly Box[] = [], id = "bunting") {
 		await Promise.resolve();
 		return lit;
 	};
-	return { session, sculpture, book, hover, press };
+	return { session, sculpture, book, hover, press, page: (p: Vec) => see.page(p) };
 }
 const MID: Vec = [4, 11, 0];
 
@@ -446,6 +446,18 @@ describe("a sketched line under a pen", () => {
 			expect(on.hover(MID)).toBe(null);
 			on.session.end();
 		}
+		// And whoever taps a note as if it were is told: not of a line, nor beside the note.
+		const noted = open(sketchOf(notes));
+		const at = (px: number, py: number) => noted.session.sketched.isNoteAt(px, py);
+		const [x, y] = noted.page(MID);
+		expect([at(x, y), at(x, y - 200)]).toEqual([true, false]);
+		noted.session.followSketch(false);
+		expect(at(x, y)).toBe(false);
+		noted.session.followSketch(true);
+		noted.session.end();
+		const drawnOnes = open(sketchOf(lines));
+		expect(drawnOnes.session.sketched.isNoteAt(x, y)).toBe(false);
+		drawnOnes.session.end();
 		const wall = open(sketchOf(lines), [{ p: [4, 10, 10], s: [30, 30, 1] }]);
 		expect(wall.hover(MID)).toBe(null);
 		wall.session.end();

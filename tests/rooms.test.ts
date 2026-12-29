@@ -127,6 +127,13 @@ describe("the rooms", () => {
 		// All of drawing at one side: the hand that draws lies over the other.
 		expect(kinds(desk.tools)).toEqual(["tools", "colours", "sizes", "brushes", "tools", "tools"]);
 		expect([desk.beside, desk.near, desk.shelf]).toEqual([[], [], []]);
+		// What is about the place stands by the view, and every way to a tool with the tools.
+		const withPlace = { ...sketch, panels: of("pen datamodel") };
+		const { tools: side, view } = arrange("desk", withPlace, RING, of("handMenu find"));
+		expect(view.map(({ id }) => id)).toEqual(["square", "layers", "datamodel"]);
+		expect(toolsIn(side.at(-2) ?? []).map(({ id }) => id)).toEqual([
+			..."pen ring handMenu find".split(" "),
+		]);
 		expect(kinds(arrange("desk", editing, RING).beside)).toEqual(["tools"]);
 		const scene = arrange("scene", sculpt, RING);
 		expect([scene.tools, scene.beside, scene.near]).toEqual([[], [], []]);

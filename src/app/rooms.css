@@ -452,7 +452,8 @@
 @media (min-height: 700px) {
 	:root[data-tool-names] .vp-view--ball:not(.vp-view--bare) {
 		--name: 6px;
-		--wide: 58px;
+		/* DataModel is the longest name in it, as in the columns. */
+		--wide: 62px;
 	}
 
 	:root[data-tool-names] .vp-view--ball:not(.vp-view--bare) .vp-side-name {

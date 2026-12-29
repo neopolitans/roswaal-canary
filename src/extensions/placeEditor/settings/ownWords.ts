@@ -31,6 +31,12 @@ export const DRAWING = {
 		words: ["space", "every tool", "menu at the cursor", "all tools", "letters"],
 		needs: ["nextLayout", "keyboard"],
 	},
+	sizeShown: {
+		title: "Size Number",
+		help: "Where it stands while a brush's size follows your hand.",
+		words: ["brush size", "readout", "pixels", "at the cursor", "screen centre", "hide", "F"],
+		needs: ["nextLayout"],
+	},
 	drawingHand: {
 		title: "Drawing hand",
 		help: "In Desk the tools are at the other side, clear of it, and the view's ball at this one.",

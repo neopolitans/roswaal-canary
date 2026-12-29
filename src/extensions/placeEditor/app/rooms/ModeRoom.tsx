@@ -14,10 +14,10 @@ import { ViewBall } from "../ViewBall.jsx";
 import type { ViewportController, ViewportState } from "../viewport/controller.js";
 import { Shelf, Standing } from "./Blocks.jsx";
 import { Dock } from "./Dock.jsx";
-import { modeMenu, modeTools } from "./handMenu.js";
+import { modeMenu, modeTools, useHandMenu } from "./handMenu.js";
 import { useToolRing } from "./ownRing.js";
 import { arrange, type Block } from "./parts.js";
-import { RING, sketchedTools } from "./shared.js";
+import { HAND_MENU, RING, SEARCH, sketchedTools } from "./shared.js";
 import type { Tool } from "./Tool.jsx";
 import type { Mode } from "./WithMode.jsx";
 
@@ -88,7 +88,14 @@ export function ModeRoom({
 	const [ringOn] = useToolRing();
 	// In Table most tools are in the ring alone.
 	const ringed = room === "table" || ringOn === "on";
-	const { tools, beside, near, shelf, view, ring } = arrange(room, parts, ringed ? RING : null);
+	const [menuOn] = useHandMenu();
+	const finders = menuOn === "on" ? [HAND_MENU, SEARCH] : [SEARCH];
+	const { tools, beside, near, shelf, view, ring } = arrange(
+		room,
+		parts,
+		ringed ? RING : null,
+		finders,
+	);
 	const rests: Hand = hand === "right" ? "left" : "right";
 	const first: readonly (readonly Block[])[] = modes ? [[{ kind: "tools", tools: modes }]] : [];
 	if (bare) return children;
@@ -116,7 +123,7 @@ export function ModeRoom({
 					bare={room === "table"}
 					side={room === "desk" ? hand : "right"}
 					tools={view}
-					card={[...parts.card, ...more]}
+					card={[...(room === "desk" ? [] : finders), ...parts.card, ...more]}
 				>
 					{near.map((blocks, i) => (
 						<div

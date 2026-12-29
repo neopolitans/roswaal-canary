@@ -154,8 +154,16 @@ export function ringsOf(parts: ModeParts): Tool[][] {
 	return [first, all.filter((one) => !first.includes(one))];
 }
 
-/** `ringTool`: none where the ring is turned off. */
-export function arrange(room: Room, parts: ModeParts, ringTool: Tool | null): Arranged {
+/** What is about the place and not the pen: Desk has it by the view, clear of the tools. */
+const ABOUT = ["datamodel"];
+
+/** `ringTool`: none where the ring is turned off. `finders`: the other ways to every tool, which Desk alone has room for. */
+export function arrange(
+	room: Room,
+	parts: ModeParts,
+	ringTool: Tool | null,
+	finders: readonly Tool[] = [],
+): Arranged {
 	const { on, now, lies, panels, done, steps, view, near } = parts;
 	const rings = ringsOf(parts);
 	const sizes: Block[] =
@@ -188,7 +196,11 @@ export function arrange(room: Room, parts: ModeParts, ringTool: Tool | null): Ar
 	if (room === "desk")
 		return {
 			...none,
-			view,
+			view: [
+				...view,
+				...(parts.layers ? [parts.layers.tool] : []),
+				...panels.filter(({ id }) => ABOUT.includes(id)),
+			],
 			ring: rings,
 			// More than a pair would push the names off all the others.
 			beside: boxes([isMuch ? tools(now) : lead]),
@@ -199,7 +211,7 @@ export function arrange(room: Room, parts: ModeParts, ringTool: Tool | null): Ar
 				brushes,
 				tools(on, "Draw On"),
 				isMuch ? [] : trail,
-				tools([...lies, parts.layers?.tool, ...panels, ringTool]),
+				tools([...lies, ...panels.filter(({ id }) => !ABOUT.includes(id)), ringTool, ...finders]),
 				tools([...steps, done]),
 			]),
 		};

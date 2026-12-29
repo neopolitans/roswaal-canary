@@ -13,7 +13,7 @@ import { useShowing } from "../../../../app/pageHost.jsx";
 import { askHand } from "./handAsks.js";
 
 /** Longer than this it was held, in milliseconds. */
-export const TAP = 350;
+export const TAP = 600;
 const OPEN = '[role$="dialog"], [role="menu"], dialog[open]';
 
 export function useHandKey(on: boolean): void {

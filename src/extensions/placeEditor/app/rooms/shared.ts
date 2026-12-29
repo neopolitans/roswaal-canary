@@ -1,8 +1,10 @@
 /** The tools that Sculpt and Sketch have alike. */
 
 import { keyFor } from "../../../../app/actions/keys.js";
+import { APP, PLACE_MORE } from "../../../../app/actions/more.js";
+import { setFinding } from "../../../../app/actions/open.js";
 import { SCULPT } from "../../../../app/actions/sculpt.js";
-import { askHand } from "../shapes/handAsks.js";
+import { askHand, viewMiddle } from "../shapes/handAsks.js";
 import type { ViewportController } from "../viewport/controller.js";
 import type { Tool } from "./Tool.jsx";
 
@@ -13,7 +15,29 @@ export const RING: Tool = {
 	label: "Tool Ring",
 	title: "Every tool, at the hand. A tap of the pen's button opens it there",
 	keys: keyFor(SCULPT.ring),
-	run: () => askHand({ what: "ring" }),
+	run: () => askHand({ what: "ring", at: viewMiddle() }),
+};
+
+/** The menu that Space opens round the pointer, for whoever has not met it there. */
+export const HAND_MENU: Tool = {
+	id: "handMenu",
+	icon: PLACE_MORE.hand.icon,
+	label: PLACE_MORE.hand.name,
+	short: "Menu",
+	title: "Everything here in one menu, each with a letter. A tap of its key opens it at the hand",
+	keys: keyFor(PLACE_MORE.hand),
+	run: () => askHand({ what: "menu", at: viewMiddle() }),
+};
+
+/** The search for anything that can be done. */
+export const SEARCH: Tool = {
+	id: "find",
+	icon: APP.find.icon,
+	label: APP.find.name,
+	short: "Search",
+	title: "Type what you want to do",
+	keys: keyFor(APP.find),
+	run: () => setFinding(true),
 };
 
 /** Undo and Redo, of all that was done in the place. */

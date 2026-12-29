@@ -9,6 +9,7 @@ import { noteChanged } from "../../../app/settingsChanged.js";
 import { Row } from "../../../app/settingsParts.jsx";
 import { useHandMenu } from "../app/rooms/handMenu.js";
 import { useToolRing } from "../app/rooms/ownRing.js";
+import { useSizeShown } from "../app/shapes/HandTools.jsx";
 import { HANDS, useHand } from "../app/shapes/modeForm.js";
 import { DRAWING } from "./ownWords.js";
 
@@ -108,6 +109,23 @@ export function HandMenuRow() {
 	return (
 		<Row label={title} setting="handMenu" help={help} words={words}>
 			<Ways label={title} ways={NAMES} now={menu} set={noted("handMenu", setMenu)} />
+		</Row>
+	);
+}
+
+const SIZE_SHOWN = [
+	["hand", "At the Pointer"],
+	["middle", "In the Middle"],
+	["hidden", "Hidden"],
+] as const;
+
+export function SizeShownRow() {
+	const [shown, setShown] = useSizeShown();
+	if (!useNextLayout()) return null;
+	const { title, help, words } = DRAWING.sizeShown;
+	return (
+		<Row label={title} setting="sizeShown" help={help} words={words}>
+			<Ways label={title} ways={SIZE_SHOWN} now={shown} set={noted("sizeShown", setShown)} />
 		</Row>
 	);
 }

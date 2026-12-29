@@ -22,6 +22,8 @@ export interface HandWords {
 	more?: string;
 	/** What they are of, and stand beside; left out, they go with the hand. */
 	by?: Element;
+	/** At the top of the view, in its middle: about how things work, and not about this touch. */
+	atTop?: boolean;
 	/** A colour in hand, shown before them, as CSS paints it. */
 	paint?: string;
 	/** Something was refused, or is about to be lost. */
@@ -49,6 +51,8 @@ export const readingTime = (words: string): number =>
 
 /** How far off the pointer they stand, in pixels: over a finger and the hand behind it, beside a pen's tip. */
 const OFF = { touch: { x: 0, y: -84 }, other: { x: 22, y: -44 } };
+/** Under the top row, in pixels. */
+const TOP = 64;
 /** Kept clear of the window's edges. */
 const EDGE = 12;
 
@@ -152,9 +156,11 @@ export function AtHand() {
 		const size = { width: el.offsetWidth, height: el.offsetHeight };
 		const by = said?.by?.isConnected ? said.by : null;
 		const bar = by?.closest(".vp-col, .vp-view--ball, .vp-rail") ?? null;
-		const [left, top] = by
-			? besideThing(by.getBoundingClientRect(), bar && bar.getBoundingClientRect(), size, page)
-			: besideHand(at, size, page);
+		const [left, top] = said?.atTop
+			? [(page.width - size.width) / 2, TOP]
+			: by
+				? besideThing(by.getBoundingClientRect(), bar && bar.getBoundingClientRect(), size, page)
+				: besideHand(at, size, page);
 		el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
 	};
 	const latest = useRef(place);

@@ -7,6 +7,7 @@
 
 import type { Action } from "../../../../app/actions/action.js";
 import { capsOf, heard, keysOf } from "../../../../app/actions/keys.js";
+import { PLACE_MORE } from "../../../../app/actions/more.js";
 import { HOLD, VIEW } from "../../../../app/actions/place.js";
 import { SCULPT, type SculptAction } from "../../../../app/actions/sculpt.js";
 import { keyboardHere } from "../../../../app/keyboardHere.js";
@@ -94,6 +95,13 @@ export const EVERY_TOOL = (action: Action): Gesture<"ring", never>[] => [
 		rest: true,
 	},
 	{ keys: [], beside: "pen tap", does: "Every Tool", rest: true },
+	{
+		get keys() {
+			return capsOf(keysOf(PLACE_MORE.hand)[0]);
+		},
+		does: PLACE_MORE.hand.name,
+		rest: true,
+	},
 ];
 
 /**

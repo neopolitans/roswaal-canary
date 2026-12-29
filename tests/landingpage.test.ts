@@ -319,7 +319,7 @@ describe("the canary's strip", () => {
 	/** The divider becomes the notice: what this build is, and a door to the stable one. */
 	it("says what the canary is under the banner, with a way to the stable build", () => {
 		const strip = /<div class="landing-strip"[\s\S]*?<\/div>\n<\/div>/.exec(canary)?.[0] ?? "";
-		expect(strip).toContain("unreleased build");
+		expect(strip).toContain("a preview of the next Roswaal");
 		expect(strip).toContain('class="strip-stable" href="https://roswaal.app/"');
 		expect(strip).toMatch(/Roswaal <span class="flag">stable<\/span>/);
 		expect(canary.indexOf('<div class="landing-strip"')).toBeGreaterThan(

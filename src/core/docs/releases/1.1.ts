@@ -10,9 +10,9 @@ import type { Release } from "../releases.js";
 export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-rc.33",
-		date: "2026-12-24",
+		date: "2026-12-29",
 		headline:
-			"Release candidate 33: gradient and curve editors, faster undo, and a key for Duplicate.",
+			"Release candidate 33: draw in 3D with Sketch, make with Sculpt, and look from every device you own.",
 		added: [
 			"**Sketch**, beside Build at the top: write notes and draw in the 3D view itself, in the air, on surfaces and on papers, with layers. It is kept beside your place, and is never part of it unless you ask for that.",
 			"**Sculpt**: draw a line, and a brush lays parts along it. 175 brushes in 14 sets, from rope, cloth and hair to fences, walls and trees. What you make can be changed again later, by its line.",

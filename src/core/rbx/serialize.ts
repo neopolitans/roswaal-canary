@@ -19,6 +19,7 @@
 import { md5 } from "../md5.js";
 import { findProperty } from "../robloxEngine.js";
 import { cdata, putU32, sealChunk, zigzag } from "./chunks.js";
+import { defaultsOf } from "./classDefaults.js";
 import {
 	type AssetContentMapValue,
 	type CFrameValue,
@@ -504,8 +505,8 @@ export function uniqueIdInto(out: Uint8Array, id: unknown): boolean {
 /**
  * A value for an instance that lacks a property its classmates have. Binary
  * stores every property of a class for each of its instances, so one has to
- * be written, and zero is the only one known; a document read from a binary
- * place never lacks one.
+ * be written: this, where what Studio starts the class with is not known
+ * (`classDefaults.ts`). A document read from a binary place never lacks one.
  */
 export function blank(type: string): unknown {
 	switch (type) {
@@ -714,9 +715,14 @@ export function classChunks(
 		p.u32(id);
 		p.string(name);
 		p.u8(typeByte);
-		// A blank where a member has no value, or holds nothing.
-		if (held < members.length || values.includes(null) || values.includes(undefined))
-			for (let slot = 0; slot < values.length; slot++) values[slot] ??= blank(type);
+		// Where a member has no value, what Studio starts the class with, as a file
+		// without one means that: a part with an empty CollisionGroup is an error in
+		// Studio, and one that is not said to collide does. Else a blank.
+		if (held < members.length || values.includes(null) || values.includes(undefined)) {
+			const own = defaultsOf(className).get(name);
+			const start = own?.type === type ? own.value : undefined;
+			for (let slot = 0; slot < values.length; slot++) values[slot] ??= start ?? blank(type);
+		}
 		binaryValues(p, `${className}.${name}`, type, values, ref, shared);
 		props.push(sealChunk("PROP", p.done()));
 	}

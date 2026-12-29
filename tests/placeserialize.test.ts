@@ -294,3 +294,28 @@ describe("converting a place", () => {
 		}
 	});
 });
+
+describe("a part that lacks what others of its class have", () => {
+	it("starts as Studio starts one: in the group Default, and it collides", () => {
+		const said = inst("Part", "Said", {
+			CollisionGroup: { type: "String", value: utf8.encode("Boats") },
+			CanCollide: { type: "Bool", value: false },
+			CanTouch: { type: "Bool", value: false },
+		});
+		const root = inst("Workspace", "Workspace", {}, [said, inst("Part", "Silent")], true);
+		const back = readRbx(
+			writeBinaryPlace({ ...documentOfEveryType(), roots: [root], instances: [...walk([root])] }),
+		);
+		const held = (name: string) => {
+			const props = back.instances.find((one) => one.name === name)?.props;
+			const group = props?.get("CollisionGroup")?.value as Uint8Array;
+			return [
+				new TextDecoder().decode(group),
+				props?.get("CanCollide")?.value,
+				props?.get("CanTouch")?.value,
+			];
+		};
+		expect(held("Said")).toEqual(["Boats", false, false]);
+		expect(held("Silent")).toEqual(["Default", true, true]);
+	});
+});

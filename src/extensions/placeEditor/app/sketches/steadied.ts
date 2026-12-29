@@ -18,7 +18,7 @@ import { Steady, type SteadyPlace } from "../../../../core/sketches/steady.js";
 import type { HandEvent } from "../shapes/hands.js";
 import type { V3 } from "../shapes/strokes.js";
 import type { LineRows } from "../viewport/pencil.js";
-import { type CleanLine, DOT, SketchStroke } from "./stroke.js";
+import { type CleanLine, DOT, SketchStroke, Start } from "./stroke.js";
 
 /** What a session asks of a line in hand, whichever it is. */
 export type LineInHand = Pick<
@@ -48,6 +48,8 @@ export interface Trail {
 
 type Asked = ConstructorParameters<typeof SketchStroke>;
 
+/** Which of `told` is how hard it is pressed. */
+const PRESSED = 2;
 /** What an event says that goes along with the tip, after its place on the page. */
 const told = (e: HandEvent, pressure = e.pressure): number[] => [
 	e.clientX,
@@ -62,6 +64,7 @@ export class SteadiedStroke implements LineInHand {
 	private tip: SketchStroke;
 	private readonly hand: SketchStroke;
 	private readonly steady: Steady;
+	private readonly start: Start | null;
 	/** A line of the tip's, with nothing in it: of the two the hand alone is asked whether it keeps still. */
 	private readonly newTip: () => SketchStroke;
 	/** The last the hand said, which the tip's places are else like. */
@@ -75,7 +78,10 @@ export class SteadiedStroke implements LineInHand {
 
 	constructor(...[view, paper, pencil, pen, isPen, air]: Asked) {
 		this.steady = new Steady(pen.steady);
-		this.newTip = () => new SketchStroke(view, paper, pencil, { ...pen, hold: false }, isPen, air);
+		// Whether a line began at rest is the hand's to say: a tip on its string always does.
+		const own = { ...pen, hold: false, firmStart: false };
+		this.newTip = () => new SketchStroke(view, paper, pencil, own, isPen, air);
+		this.start = isPen && pen.press && pen.firmStart ? new Start() : null;
 		this.tip = this.newTip();
 		this.hand = new SketchStroke(view, paper, pencil, pen, isPen, air);
 	}
@@ -94,6 +100,11 @@ export class SteadiedStroke implements LineInHand {
 		}
 		// It sizes and turns a shape: the tip stays where it is.
 		if (hand.isClean) return;
+		const firm = this.start?.hear(e) ?? null;
+		if (firm !== null) {
+			steady.begun(PRESSED, firm);
+			this.tip.begun(firm);
+		}
 		const out: SteadyPlace[] = [];
 		steady.hear({ at: told(e), t: e.timeStamp }, out);
 		this.pass(out);

@@ -27,7 +27,14 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 			load: () => import("./settings/DrawingTools.jsx").then((m) => ({ default: m.HandRow })),
 		},
 		{
-			ids: ["pencilTry", "pencilPressure", "pencilLean", "pencilGrain", "pencilSteady"],
+			ids: [
+				"pencilTry",
+				"pencilPressure",
+				"pencilStart",
+				"pencilLean",
+				"pencilGrain",
+				"pencilSteady",
+			],
 			load: () =>
 				import("./settings/PencilSettings.jsx").then((m) => ({ default: m.PencilSettings })),
 		},

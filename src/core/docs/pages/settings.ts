@@ -568,6 +568,10 @@ export function settingsPage(): DocPage {
 						"Pressure",
 						"Press for darker in Sketch, and wider in Sculpt. **Soft** for a light hand, **Firm** for a heavy one. Off, every line is as strong as its pencil.",
 					],
+					[
+						"Line Start",
+						"How a sketch's line begins when you press before you move. **Tapered**, the default, is as light as your first touch. **As Pressed** is as strong as you press. If you are moving already, it always begins fine.",
+					],
 					["Lean", "How broad a pencil shades when you lay it down, 0 to 200%."],
 					["Grain", "How much of the paper shows through a pencil's line."],
 					[

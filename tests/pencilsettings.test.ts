@@ -39,7 +39,8 @@ import {
 	stepShown,
 	writtenBy,
 } from "../src/extensions/placeEditor/app/sketches/steadyShown.js";
-import { allTold, CASES, drawnBy, type HandCase, heard } from "./handstoday.js";
+import { startShown } from "../src/extensions/placeEditor/settings/lineStart.js";
+import { allTold, CASES, drawnBy, type HandCase, heard, told } from "./handstoday.js";
 import { clock, event, round } from "./shapeshand.js";
 import { linesOf, open, type Sketching, see } from "./sketching.js";
 
@@ -354,6 +355,94 @@ describe("a dot with the Stabiliser off", () => {
 		const line = await drawn("pen", "pencil", places as [number, number][]);
 		expect(line[0]).toBeCloseTo(0.04, 2);
 		expect(Math.max(...line)).toBeGreaterThan(0.4);
+	});
+});
+
+describe("how a line starts", () => {
+	/** Put down, `rests` places there, pressed 0.5 by the seventh, and then along by `step` pixels a place. */
+	const down = (rests: number, step: number, shakes = 0): Told[] =>
+		Array.from({ length: 100 }, (_, i) => [
+			300 + Math.max(0, i - rests) * step + (i < rests ? shakes * (i % 2) : 0),
+			400,
+			Math.min(0.5, 0.04 + i * 0.08),
+		]);
+	const line = async (
+		firmStart: boolean,
+		steady: number,
+		places: readonly Told[],
+		more: Parameters<typeof choosePen>[1] = {},
+		by: Partial<HandEvent> = {},
+		tool: "pencil" | "ink" = "pencil",
+	) => {
+		const on = paper(steady, tool);
+		for (const kind of ["apple", "pen", "hand"] as const) choosePen(kind, { firmStart, ...more });
+		await heard(on, penned(places, by));
+		await frames(on, 900);
+		return linesOf(on)[0];
+	};
+
+	it.each([0, 1, 3, 8, 15, 16, 18, 20])(
+		"is as light as the pen's first touch, or as it was pressed when it left, at level %i",
+		async (steady) => {
+			for (const tool of ["pencil", "ink"] as const)
+				for (const shakes of [0, 1.2]) {
+					const places = down(9, 3, shakes);
+					const [soft, firm] = [
+						await line(false, steady, places, {}, {}, tool),
+						await line(true, steady, places, {}, {}, tool),
+					];
+					expect(pressOf(soft)[0]).toBeCloseTo(0.04, 2);
+					// Nothing of it is thinner than it was, and its start is whole.
+					for (const share of [0, 0.01, 0.04, 0.1, 0.3])
+						expect(pressAt(firm, share), `${share}`).toBeGreaterThan(0.485);
+					expect(Math.max(...pressOf(firm))).toBeLessThan(0.51);
+					// It lies where it lay.
+					expect(sizeOf(firm)[0]).toBeCloseTo(sizeOf(soft)[0], 1);
+				}
+		},
+	);
+
+	it.each([0, 3, 15, 18])(
+		"is fine in both where the pen moves as it touches, at level %i",
+		async (steady) => {
+			for (const step of [0.9, 3, 9]) {
+				const places = down(0, step);
+				expect(told(await line(true, steady, places))).toEqual(
+					told(await line(false, steady, places)),
+				);
+			}
+		},
+	);
+
+	it("starts no harder than it was when it left, and is none of a mouse's or of a pen whose pressure is off", async () => {
+		const eased = down(9, 3).map(([x, y, press], i): Told => [x, y, i < 6 ? press * 1.6 : 0.3]);
+		expect(pressOf(await line(true, 0, eased))[0]).toBeCloseTo(0.3, 2);
+		const places = down(9, 3);
+		const mouse = { pointerType: "mouse", pressure: 0.5 };
+		for (const [more, by] of [
+			[{}, mouse],
+			[{ press: false }, {}],
+		] as const)
+			expect(told(await line(true, 0, places, more, by))).toEqual(
+				told(await line(false, 0, places, more, by)),
+			);
+	});
+
+	it("is so on what is read back later, too", async () => {
+		const start = async (firmStart: boolean) => {
+			choosePen("pen", { firmStart });
+			const on = open(null, "surface");
+			on.session.take("pencil");
+			await heard(on, penned(down(9, 3)));
+			return pressOf(linesOf(on)[0])[0];
+		};
+		expect(await start(false)).toBeCloseTo(0.04, 2);
+		expect(await start(true)).toBeCloseTo(0.5, 2);
+	});
+
+	it("is shown beside each choice by a line that starts so", () => {
+		expect(startShown(true)).not.toBe(startShown(false));
+		for (const firm of [false, true]) expect(startShown(firm)).not.toMatch(/NaN|Infinity/);
 	});
 });
 
@@ -672,7 +761,7 @@ describe("what a pen is set to", () => {
 		expect(readHandChoice(null)).toEqual(HAND);
 		expect(
 			readHandChoice({ press: "no", soft: 9, lean: -1, grain: Number.NaN, steady: 3.6 }),
-		).toEqual({ press: true, soft: 1, lean: 0, grain: 0.5, steady: 4 });
+		).toEqual({ press: true, soft: 1, firmStart: false, lean: 0, grain: 0.5, steady: 4 });
 		localStorage.setItem("roswaal.shapes.pen", "{");
 		expect(penOf("pen")).toEqual(PEN);
 	});

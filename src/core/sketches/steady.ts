@@ -88,6 +88,13 @@ export class Steady {
 		this.go(from.at, q.at, q.t, lag, out);
 	}
 
+	/** The hand is where it began, and one of the numbers that go along was `least` at the least there, all the while. */
+	begun(k: number, least: number): void {
+		this.at[k] = Math.max(this.at[k], least);
+		this.way[k] = 0;
+		for (const one of this.came) one.at = one.at.map((v, i) => (i === k ? Math.max(v, least) : v));
+	}
+
 	/** The hand has said nothing until `now`: the tip comes on. */
 	rest(now: number, out: SteadyPlace[]): void {
 		const { hand, level } = this;

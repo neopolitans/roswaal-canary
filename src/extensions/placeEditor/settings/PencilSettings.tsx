@@ -1,6 +1,6 @@
 /** Settings › Place Editor › Pencil Settings: what each hand draws with, and a sheet to try it on. */
 
-import { type PointerEvent, useContext, useEffect, useRef, useState } from "react";
+import { Fragment, type PointerEvent, useContext, useEffect, useRef, useState } from "react";
 import { luminance, rgbOfHexText } from "../../../app/colourMath.js";
 import { cx } from "../../../app/cx.js";
 import { NumberSlider } from "../../../app/NumberSlider.jsx";
@@ -24,6 +24,7 @@ import {
 } from "../app/shapes/pen.js";
 import { HAND, type HandChoice } from "../app/shapes/strokes.js";
 import { keptTools } from "../app/sketches/tools.js";
+import { START_HIGH, START_WIDE, startShown } from "./lineStart.js";
 import { PENCIL } from "./ownWords.js";
 import { firstLines, type PencilSaid, PencilStrip } from "./pencilStrip.js";
 
@@ -33,6 +34,15 @@ const IDS: Record<PencilField, keyof typeof PENCIL> = {
 	grain: "pencilGrain",
 	steady: "pencilSteady",
 };
+const IDS_OF = {
+	hand: ["pencilGrain", "pencilSteady"],
+	pen: ["pencilPressure", "pencilStart", "pencilLean", "pencilGrain", "pencilSteady"],
+} as const;
+/** How a line begins with the pen at rest: as lightly as it first touched, or as hard as it was pressed when it left. */
+const STARTS = [
+	["Tapered", false],
+	["As Pressed", true],
+] as const;
 /** A sheet that the pencil shows on: dark under a light one, and pale under a dark one. */
 const DARK = [0.35, 0.396, 0.424];
 const PALE = [0.914, 0.898, 0.855];
@@ -57,7 +67,7 @@ export function PencilSettings() {
 	const tries = found(PENCIL.pencilTry);
 	return (
 		<>
-			{(tries || fieldsOf(kind).some((field) => found(PENCIL[IDS[field]]))) && (
+			{(tries || IDS_OF[kind === "hand" ? "hand" : "pen"].some((id) => found(PENCIL[id]))) && (
 				<div className="pencil-try" data-setting="pencilTry">
 					<div className="pencil-try-head">
 						<div className="segmented drawing-ways" role="radiogroup" aria-label="Whose settings">
@@ -92,37 +102,68 @@ export function PencilSettings() {
 				const pressed = field === "soft";
 				const isOff = pressed && !own.press;
 				return (
-					<Row
-						key={field}
-						{...rowOf(id, PENCIL[id])}
-						changed={own[field] !== HAND[field] || isOff}
-						onReset={() => set({ [field]: HAND[field], ...(pressed ? { press: true } : {}) }, id)}
-						resetTitle={`Reset ${PENCIL[id].title}`}
-					>
-						{pressed && (
-							<Toggle
-								on={own.press}
-								label={own.press ? "On" : "Off"}
-								onChange={(press) => set({ press }, id)}
-							/>
-						)}
-						{!isOff && (
-							<div className="pencil-slide">
-								<NumberSlider
-									label={PENCIL[id].title}
-									range={{ min, max, soft: false }}
-									limits={[min, max]}
-									value={own[field]}
-									whole={field === "steady"}
-									percent={field === "lean" || field === "grain"}
-									unit=""
-									said={said}
-									onChange={(v) => choosePen(kind, { [field]: v })}
-									onEnd={() => noteChanged(id)}
+					<Fragment key={field}>
+						<Row
+							{...rowOf(id, PENCIL[id])}
+							changed={own[field] !== HAND[field] || isOff}
+							onReset={() => set({ [field]: HAND[field], ...(pressed ? { press: true } : {}) }, id)}
+							resetTitle={`Reset ${PENCIL[id].title}`}
+						>
+							{pressed && (
+								<Toggle
+									on={own.press}
+									label={own.press ? "On" : "Off"}
+									onChange={(press) => set({ press }, id)}
 								/>
-							</div>
+							)}
+							{!isOff && (
+								<div className="pencil-slide">
+									<NumberSlider
+										label={PENCIL[id].title}
+										range={{ min, max, soft: false }}
+										limits={[min, max]}
+										value={own[field]}
+										whole={field === "steady"}
+										percent={field === "lean" || field === "grain"}
+										unit=""
+										said={said}
+										onChange={(v) => choosePen(kind, { [field]: v })}
+										onEnd={() => noteChanged(id)}
+									/>
+								</div>
+							)}
+						</Row>
+						{pressed && own.press && (
+							<Row
+								{...rowOf("pencilStart", PENCIL.pencilStart)}
+								changed={own.firmStart !== HAND.firmStart}
+								onReset={() => set({ firmStart: HAND.firmStart }, "pencilStart")}
+								resetTitle={`Reset ${PENCIL.pencilStart.title}`}
+							>
+								<div
+									className="pencil-starts"
+									role="radiogroup"
+									aria-label={PENCIL.pencilStart.title}
+								>
+									{STARTS.map(([name, firmStart]) => (
+										<button
+											key={name}
+											type="button"
+											role="radio"
+											aria-checked={firmStart === own.firmStart}
+											className={cx(firmStart === own.firmStart && "on")}
+											onClick={() => set({ firmStart }, "pencilStart")}
+										>
+											<svg viewBox={`0 0 ${START_WIDE} ${START_HIGH}`} aria-hidden="true">
+												<path d={startShown(firmStart)} />
+											</svg>
+											{name}
+										</button>
+									))}
+								</div>
+							</Row>
 						)}
-					</Row>
+					</Fragment>
 				);
 			})}
 		</>

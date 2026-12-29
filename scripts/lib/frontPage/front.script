@@ -351,7 +351,7 @@ let fullAt={};function edits(s,t){gzList=[];MV[0]=-1;GROW[0]=-1;GROW[1]=1;if(doc
  if(drawn[5]<=0)delete fullAt.street;
  if(near5>0&&drawn[5]>0&&pics.street){const H=pics.street.houses,PICK=upright.matches?[5,7,5]:[1,0,1];if(!('street' in fullAt)&&(sink[H[PICK[0]].group]<12||drawn[5]>=1))fullAt.street=drawn[5]>=1?t-2.4:t;const ph=('street' in fullAt)?(((5.6+t-fullAt.street)%8)+8)%8:5.6,seg=ph>=5.3333?0:ph<2.6667?1:2,A=act((ph-[5.3333,0,2.6667][seg])/2.6667),h=H[PICK[seg]],f=h.frame,up=sink[h.group],F={c:[f.c[0],f.c[1]-up,f.c[2]],axes:[f.x,[0,1,0],f.z],half:f.half.slice()},tool=['move','rotate','scale'][seg],show=A.show*near5*(1-smooth((up-10)/14));
   if(tool==='move'){const d=mul(f.x,2.6*A.go*near5);MV[0]=h.group;MV[1]=d[0];MV[2]=d[2];F.c=add(F.c,d)}
-  else if(tool==='rotate'){TURN[0]=h.group;TURN[1]=f.c[0];TURN[2]=f.c[2];TURN[3]=drawn[5]<1?TURN[3]:.11*A.go*near5;const c=Math.cos(-TURN[3]),q=Math.sin(-TURN[3]),r=v=>[v[0]*c+v[2]*q,0,-v[0]*q+v[2]*c];F.axes=[r(f.x),[0,1,0],r(f.z)]}
+  else if(tool==='rotate'){TURN[0]=h.group;TURN[1]=f.c[0];TURN[2]=f.c[2];TURN[3]=(drawn[5]<.23?TURN[3]:0)+.11*A.go*near5;const c=Math.cos(-TURN[3]),q=Math.sin(-TURN[3]),r=v=>[v[0]*c+v[2]*q,0,-v[0]*q+v[2]*c];F.axes=[r(f.x),[0,1,0],r(f.z)]}
   // a Model grows evenly in every direction, from the side across from the ball that is held: here from the ground it stands on
   else{const g=1+.07*A.go*near5,from=[f.c[0],f.c[1]-f.half[1]-up,f.c[2]];GROW[0]=h.group;GROW[1]=g;GROWC.set(from);F.half=F.half.map(v=>v*g);F.c=add(from,mul(sub(F.c,from),g))}
   if(show>0)gzTool(tool,F,A.held?(tool==='move'?[0,1]:tool==='rotate'?[1,0]:[1,1]):null,show,upright.matches?gzRoom(true):null)}

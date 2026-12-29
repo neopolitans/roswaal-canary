@@ -31,7 +31,14 @@ import {
 	readHandChoice,
 } from "../src/extensions/placeEditor/app/shapes/pen.js";
 import { HAND, PEN } from "../src/extensions/placeEditor/app/shapes/strokes.js";
-import { steadyKey } from "../src/extensions/placeEditor/app/sketches/SteadyMenu.jsx";
+import { steadyKey, steadyTyped } from "../src/extensions/placeEditor/app/sketches/SteadyMenu.jsx";
+import {
+	SHOWN_HIGH,
+	SHOWN_WIDE,
+	STEPS,
+	stepShown,
+	writtenBy,
+} from "../src/extensions/placeEditor/app/sketches/steadyShown.js";
 import { allTold, CASES, drawnBy, type HandCase, heard } from "./handstoday.js";
 import { clock, event, round } from "./shapeshand.js";
 import { linesOf, open, type Sketching, see } from "./sketching.js";
@@ -660,31 +667,82 @@ describe("a device that draws from a second view", () => {
 	});
 });
 
-describe("the Stabiliser's menu, by its keys", () => {
-	const go = (from: string, ...keys: string[]) =>
-		steadySaid(
-			keys.reduce(
-				(at, key) => steadyKey(key, at) ?? Number.NaN,
-				Array.from({ length: STEADY_MOST + 1 }, (_, i) => steadySaid(i)).indexOf(from),
-			),
-		);
+describe("the Stabiliser's list", () => {
+	const named = (level: number | null | undefined) =>
+		typeof level === "number" ? steadySaid(level) : null;
+	const levelOf = (name: string) => STEPS.find((level) => steadySaid(level) === name) ?? Number.NaN;
+
 	it.each([
-		["Off", ["ArrowDown"], "1"],
-		["Off", ["ArrowRight", "ArrowRight"], "2"],
-		["3", ["ArrowUp"], "Off"],
-		["8", ["ArrowUp"], "3"],
-		["8", ["ArrowDown", "ArrowDown"], "S3"],
-		["15", ["ArrowRight"], "S1"],
-		["S5", ["ArrowRight"], "Off"],
-		["S2", ["ArrowDown"], "Off"],
-		["Off", ["ArrowUp"], "S1"],
-		["7", ["Home"], "Off"],
-		["7", ["End"], "S5"],
-	] as const)("goes from %s by %s to %s", (from, keys, to) => {
-		expect(go(from, ...keys)).toBe(to);
+		["Off", "ArrowDown", "1"],
+		["Off", "ArrowUp", "S5"],
+		["15", "ArrowDown", "S1"],
+		["S5", "ArrowDown", "Off"],
+		["8", "PageDown", "13"],
+		["3", "PageUp", "Off"],
+		["7", "Home", "Off"],
+		["7", "End", "S5"],
+		["7", "Enter", null],
+	] as const)("goes from %s by %s to %s", (from, key, to) => {
+		expect(named(steadyKey(key, levelOf(from)))).toBe(to);
 	});
 
-	it("leaves every other key to the menu", () => {
-		expect(steadyKey("Enter", 3)).toBeNull();
+	it.each([
+		["1", "1"],
+		["12", "12"],
+		["129", "9"],
+		["s", "S1"],
+		["s3", "S3"],
+		["S5", "S5"],
+		["o", "Off"],
+		["x", null],
+		["x4", "4"],
+	] as const)("goes by what is typed, %s, to %s", (typed, to) => {
+		expect(named(steadyTyped(typed)?.level)).toBe(to);
+	});
+
+	/** How much of the shake, and how much of the hand's own waves, is in a line. */
+	const turned = (level: number) => {
+		const { places } = stepShown(level).line;
+		// By even steps along it: how far it goes up and down, and how sharply it turns.
+		let turns = 0;
+		for (let k = 12; k < places.length - 12; k += 4) {
+			const [a, b, c] = [places[k - 4], places[k], places[k + 4]];
+			const one = Math.atan2(b.y - a.y, b.x - a.x);
+			const two = Math.atan2(c.y - b.y, c.x - b.x);
+			turns += Math.abs(Math.atan2(Math.sin(two - one), Math.cos(two - one)));
+		}
+		return turns;
+	};
+	it("shows the hand itself at Off, and an evener line the further down it is, from one end to the other", () => {
+		expect(stepShown(0).line).toBe(stepShown(0).hand);
+		for (const of of [STEPS.slice(0, 16), STEPS.slice(16)]) {
+			const all = of.map(turned);
+			for (let i = 1; i < all.length; i++)
+				expect(all[i], steadySaid(of[i])).toBeLessThan(all[i - 1]);
+		}
+		for (const level of STEPS) {
+			const { hand, line, dot, ends } = stepShown(level);
+			const [end, own] = [hand, line].map(({ places }) => places[places.length - 1]);
+			expect(Math.hypot(end.x - own.x, end.y - own.y)).toBeLessThan(0.5);
+			expect(line.places[0]).toMatchObject({ x: hand.places[0].x, y: hand.places[0].y });
+			expect(own.t).toBeLessThan(dot.t);
+			expect(ends).toBeLessThan(3500);
+			for (const { x, y } of line.places) {
+				expect(x > 0 && x < SHOWN_WIDE && y > 0 && y < SHOWN_HIGH).toBe(true);
+			}
+		}
+	});
+
+	it("is worked out once", () => {
+		expect(stepShown(7)).toBe(stepShown(7));
+	});
+
+	it("knows how much of a line is there at any time", () => {
+		const { line } = stepShown(9);
+		expect(writtenBy(line, -5).far).toBe(0);
+		expect(writtenBy(line, 1e6).far).toBeCloseTo(line.long, 6);
+		const middle = writtenBy(line, 1200);
+		expect(middle.far).toBeGreaterThan(line.long * 0.2);
+		expect(middle.far).toBeLessThan(line.long * 0.7);
 	});
 });

@@ -10,8 +10,8 @@ import { hexOfRgb } from "../../../../app/colourMath.js";
 import { useColourPrefs } from "../../../../app/colourPrefs.js";
 import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
+import type { MenuAnchor } from "../../../../app/menuPlace.js";
 import { steadySaid } from "../../../../core/sketches/steady.js";
-import { type Corner, over } from "../BarChips.jsx";
 import { everyTool, type ModeParts } from "../rooms/parts.js";
 import { bareTool, lookTool, modeSteps } from "../rooms/shared.js";
 import { toolButton } from "../rooms/Tool.jsx";
@@ -224,7 +224,7 @@ export function useSketchParts({ session }: Of) {
 	const from = Math.max(0, layers.findIndex(({ id }) => id === state.layer) - LAYERS + 1);
 	const isFlat = on === "paper" || (on === "air" && flat !== null);
 	const { steady } = state.pen;
-	const [steadyAt, setSteadyAt] = useState<Corner | null>(null);
+	const [steadyAt, setSteadyAt] = useState<MenuAnchor | null>(null);
 	const parts: ModeParts = {
 		tools: ORDER.flatMap((id) => TOOLS.filter(([one]) => one === id)).map(
 			([id, icon, label, title]) => ({
@@ -325,7 +325,11 @@ export function useSketchParts({ session }: Of) {
 					short: "Stabiliser",
 					title: "The line comes after your hand, and is evener for it",
 					more: true,
-					run: (from) => setSteadyAt(from ? over(from) : handAt()),
+					run: (from) => {
+						// From a shelf at the foot it goes up; from a column, beside that. Pressed again, it closes.
+						const side = from?.closest(".vp-shelf") ? "above" : "beside";
+						setSteadyAt(steadyAt ? null : from ? { element: from, side } : handAt());
+					},
 				}
 			: undefined,
 		colours: {

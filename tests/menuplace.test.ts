@@ -12,6 +12,19 @@ import { besideRow, fitOnScreen, hangFrom, seenHeight } from "../src/app/menuPla
 const view = { width: 1728, height: 1117 };
 const menu = { width: 174, height: 120 };
 
+describe("a menu beside its button", () => {
+	const button = { left: 10, right: 100, top: 400, bottom: 430 };
+	it("leaves the button in sight, on whichever side there is room", () => {
+		expect(hangFrom(button, menu, view, { side: "beside" })).toEqual({ x: 108, y: 395 });
+		const right = { ...button, left: 1600, right: 1700 };
+		expect(hangFrom(right, menu, view, { side: "beside" }).x).toBe(1592 - menu.width);
+	});
+	it("hangs under it where there is room at neither", () => {
+		const narrow = { width: 200, height: 800 };
+		expect(hangFrom(button, menu, narrow, { side: "beside" })).toEqual({ x: 10, y: 434 });
+	});
+});
+
 describe("a menu opened at the pointer", () => {
 	it("opens at the pointer when it fits", () => {
 		expect(fitOnScreen({ x: 140, y: 595 }, menu, view)).toEqual({ x: 140, y: 595 });

@@ -97,7 +97,7 @@ import { endsOf, isOfBrush, type LineEnd, PlaceLines, wayOut } from "./lineEnds.
 import { LiveRows, rowOfShape, shapeOfRow } from "./liveRows.js";
 import { type SheetSeen, studsSaid, type Tell } from "./overlay.js";
 import { Patches } from "./patches.js";
-import { deafWords, keepPen, keptPen, penSeen } from "./pen.js";
+import { choosePen, deafWords, keepPen, keptPen, onPen, penKind, penOf, penSeen } from "./pen.js";
 import {
 	areSharp,
 	LINE_STEPS,
@@ -472,8 +472,13 @@ export class ShapesSession {
 	private over = false;
 	private making = false;
 	private looping = false;
-	private pen: PenChoice;
-	private fingersDraw: boolean;
+	/** A finger tells of no pressure and no lean: what is used of a pen is the pen's that is here. */
+	private readonly penHere = penKind();
+	private pen: PenChoice = penOf(this.penHere);
+	private readonly unhearPen: () => void;
+	private get fingersDraw(): boolean {
+		return keptPen().fingers;
+	}
 	private said: string | null = null;
 	private saidTimer: ReturnType<typeof setTimeout> | undefined;
 	private toldAt = 0;
@@ -505,10 +510,11 @@ export class ShapesSession {
 		const { land } = host;
 		this.line.waterColour = () => host.waterColour?.() ?? null;
 		if (land) this.line.land = (eye, dir, most) => land(eye, dir, most);
-		const { pen, fingers, held } = keptPen();
-		this.pen = pen;
-		this.heldOnce = held;
-		this.fingersDraw = fingers;
+		// Changed in Settings, it is another here at once.
+		this.unhearPen = onPen(() => {
+			this.pen = penOf(this.penHere);
+			this.tell();
+		});
 		this.hands = new Hands({
 			capture: (id) => host.capture(id),
 			turn: (dx, dy) => host.turn(dx, dy),
@@ -1129,6 +1135,7 @@ export class ShapesSession {
 		this.hands.cancel();
 		this.sculpture.commit();
 		this.over = true;
+		this.unhearPen();
 		this.sculpture.settling = null;
 		this.editing.end();
 		this.grid.end();
@@ -1820,7 +1827,9 @@ export class ShapesSession {
 	private ring: { x: number; y: number; full: number; wide: boolean } | null = null;
 	private peeks: ReturnType<typeof setTimeout> | undefined;
 	/** It has been done once: how it is done is not said any more. */
-	private heldOnce: boolean;
+	private get heldOnce(): boolean {
+		return keptPen().held;
+	}
 	/** The clean shape is to be laid on what is there, not only cast on it. */
 	private cleanLaid = false;
 	private laying: ReturnType<typeof setTimeout> | undefined;
@@ -1840,10 +1849,7 @@ export class ShapesSession {
 			this.dirty = true;
 			this.layClean();
 			this.said = "Move to size and turn it.";
-			if (!this.heldOnce) {
-				this.heldOnce = true;
-				this.keepPen();
-			}
+			if (!this.heldOnce) keepPen({ held: true });
 			return;
 		}
 		if (!d.resting) return;
@@ -3017,14 +3023,7 @@ export class ShapesSession {
 	private follow: Follow = "auto";
 
 	setPen(patch: Partial<PenChoice>, fingers = this.fingersDraw): void {
-		this.pen = { ...this.pen, ...patch };
-		this.fingersDraw = fingers;
-		this.keepPen();
-		this.tell();
-	}
-	private keepPen(): void {
-		const { pen, fingersDraw: fingers, heldOnce: held } = this;
-		keepPen({ pen, fingers, held });
+		choosePen(this.penHere, patch, { fingers });
 	}
 
 	/** What is in hand so many times as wide, or as thick: a step once the key is let go (`settle`). */

@@ -516,6 +516,125 @@
 	min-width: 0;
 }
 
+/* The Stabiliser goes with the sizes, under them, and says what it is at: in
+   one low line at the Desk, for the column to keep its names. */
+.vp-col .vp-block--sizes > .vp-steady {
+	order: 1;
+}
+
+.vp-steady-now {
+	display: grid;
+	justify-items: center;
+	line-height: 1;
+}
+
+.vp-steady-now > b {
+	font-size: var(--text-md);
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.vp-room--desk .vp-col .vp-side-tile.vp-steady {
+	grid-column: 1 / -1;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 4px;
+	width: calc(var(--wide) * 2);
+	height: 30px;
+	padding: 0 8px;
+}
+
+.vp-room--desk.vp-room--finger .vp-col .vp-side-tile.vp-steady {
+	height: 44px;
+}
+
+.vp-room--desk .vp-steady > .vp-steady-now {
+	display: contents;
+}
+
+.vp-room--desk .vp-steady .vp-side-name {
+	flex: 1;
+	padding: 0;
+	margin: 0;
+	text-align: left;
+}
+
+.vp-room--desk .vp-steady-now > b {
+	order: 1;
+}
+
+.vp-shelf .vp-steady-now {
+	grid-auto-flow: column;
+	align-items: center;
+	gap: 3px;
+}
+
+/* All of its steps at once, five beside each other, each as large as a finger wants. */
+.menu.steady-menu {
+	width: auto;
+	max-height: none;
+	padding: 8px;
+	gap: 6px;
+}
+
+.steady-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 0 4px;
+	font-size: var(--text-sm);
+}
+
+.steady-head span {
+	color: var(--fg-muted);
+}
+
+.steady-all {
+	display: grid;
+	grid-template-columns: repeat(5, 44px);
+	gap: 4px;
+}
+
+.steady-one {
+	height: 38px;
+	padding: 0;
+	font: inherit;
+	font-variant-numeric: tabular-nums;
+	color: var(--fg);
+	background: var(--bg-input);
+	border: 1px solid transparent;
+	border-radius: var(--radius-sm);
+}
+
+@media (pointer: coarse) {
+	.steady-one {
+		height: 44px;
+	}
+}
+
+.steady-off {
+	grid-column: 1 / -1;
+}
+
+@media (hover: hover) {
+	.steady-one:hover {
+		background: var(--bg-active);
+	}
+}
+
+.steady-one.on {
+	font-weight: 600;
+	background: color-mix(in srgb, var(--accent) 26%, var(--bg-input));
+	border-color: var(--accent);
+}
+
+.steady-one:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+
 /* The way out is as wide as the column, and says so. */
 .vp-room--desk .vp-col .vp-side-done {
 	display: flex;

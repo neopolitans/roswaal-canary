@@ -472,3 +472,136 @@
 		columns: 1;
 	}
 }
+
+/* -- Pencil Settings (placeEditor/settings/PencilSettings.tsx) -- */
+.pencil-try {
+	display: grid;
+	gap: 10px;
+	padding: 12px 14px 10px;
+	border-bottom: 1px solid var(--border);
+}
+
+.pencil-try-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.pencil-try-head .segmented {
+	flex: 0 1 260px;
+}
+
+.pencil-try-head > .tb {
+	flex: none;
+	white-space: nowrap;
+}
+
+.pencil-try-head .segmented > button {
+	flex: 1;
+}
+
+/* What is drawn on it stays there: a finger scrolls the page beside it. */
+.pencil-sheet {
+	position: relative;
+	height: clamp(130px, 24vh, 200px);
+	overflow: hidden;
+	border-radius: var(--radius-md);
+}
+
+.pencil-sheet-on > canvas:first-child {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+.pencil-sheet-on {
+	position: relative;
+	height: 100%;
+	touch-action: none;
+	cursor: crosshair;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+}
+
+.pencil-sheet-say {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	pointer-events: none;
+}
+
+.tb.pencil-sheet-clear {
+	position: absolute;
+	right: 8px;
+	bottom: 8px;
+	color: var(--fg);
+	background: var(--bg-panel);
+}
+
+.pencil-says {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 20px;
+	color: var(--fg-muted);
+}
+
+/* Room between what is said of the one and of the other. */
+.pencil-says > output + span {
+	margin-left: 12px;
+}
+
+.pencil-says > i {
+	flex: 1;
+	height: 4px;
+	overflow: hidden;
+	background: var(--bg-active);
+	border-radius: 2px;
+}
+
+.pencil-says b {
+	display: block;
+	height: 100%;
+	background: var(--accent);
+}
+
+.pencil-says output {
+	min-width: 4.4ch;
+	color: var(--fg);
+	font-variant-numeric: tabular-nums;
+	text-align: right;
+}
+
+.pencil-slide {
+	width: 260px;
+	max-width: 100%;
+	min-width: 0;
+}
+
+.pencil-slide .num-field {
+	width: 100%;
+	height: 28px;
+	margin: 0;
+	touch-action: pan-y;
+}
+
+@media (pointer: coarse) {
+	.pencil-slide .num-field {
+		height: 44px;
+		font-size: 16px;
+	}
+
+	.pencil-try-head :is(.tb, .segmented button),
+	.tb.pencil-sheet-clear {
+		min-height: 44px;
+	}
+}
+
+@media (max-width: 640px) {
+	.pencil-slide {
+		width: 100%;
+	}
+}

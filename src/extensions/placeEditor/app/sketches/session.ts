@@ -49,6 +49,7 @@ import {
 	withoutPage,
 	withPage,
 } from "../../../../core/sketches/sketch.js";
+import { STEADY_SEEN } from "../../../../core/sketches/steady.js";
 import { aheadOf, offOf, shareOf } from "../../../../core/sketches/stood.js";
 import { begunFrom, framed, thingById } from "../../../../core/sketches/things.js";
 import type { Sheet } from "../shapes/drawing.js";
@@ -57,7 +58,18 @@ import { seenThrough } from "../shapes/feel.js";
 import { type Along, farOf, pushed, sheetAt } from "../shapes/grid.js";
 import { ringAtHand } from "../shapes/handAsks.js";
 import { type HandEvent, Hands, type HandsHost, type Hover } from "../shapes/hands.js";
-import { deafWords, keepPen, keptPen, penSeen } from "../shapes/pen.js";
+import {
+	choosePen,
+	deafWords,
+	type HandKind,
+	handOf,
+	keepPen,
+	keptPen,
+	onPen,
+	penKind,
+	penOf,
+	penSeen,
+} from "../shapes/pen.js";
 import {
 	keptRubber,
 	type Rubber,
@@ -96,6 +108,7 @@ import {
 	squareTo,
 } from "./papers.js";
 import { LineRub } from "./rubbing.js";
+import { type LineInHand, SteadiedStroke } from "./steadied.js";
 import { type CleanLine, namesOf, type Pencil, SketchStroke } from "./stroke.js";
 import {
 	draws,
@@ -211,6 +224,8 @@ export interface SketchState {
 	canUndo: boolean;
 	canRedo: boolean;
 	penSeen: boolean;
+	/** Whose hand it is, by what drew last; and what that draws with. */
+	hand: HandKind;
 	pen: PenChoice;
 	fingersDraw: boolean;
 	said: string | null;
@@ -248,6 +263,10 @@ const FLASH = 900;
 const STEP_SAID = 1600;
 /** The colour or the size of a line is a step once it has not changed for so long, in milliseconds. */
 const EDIT_SETTLES = 900;
+/** What a hand did a moment ago is still on its way here: a tip that comes after it goes so far behind the clock, in milliseconds. */
+const LATE = 12;
+/** A line let go is there after so long, in milliseconds, whether the view draws or not. */
+const LANDS = 400;
 /** How often a pen kept still is looked at while nothing shows of it. */
 const PEEK = 50;
 /** How much nearer a new paper is than what is seen, and how much before the paper one looks square at is seen, studs. */
@@ -306,7 +325,9 @@ export class SketchSession {
 	private readonly marks = new SketchMarks();
 	private readonly live = new LineRows();
 	private stroke: {
-		line: SketchStroke;
+		line: LineInHand;
+		/** The same, where its tip comes after the hand. */
+		steady: SteadiedStroke | null;
 		page: PencilPage;
 		id: number;
 		/** The layer it goes on, and how much of that shows. */
@@ -321,9 +342,15 @@ export class SketchSession {
 	private rubber = keptRubber();
 	private fade: number;
 	private on: DrawnOn;
-	private pen: PenChoice;
-	private fingersDraw: boolean;
-	private heldOnce: boolean;
+	/** Whose hand it is: by what drew last, or a pen's where one was seen. */
+	private hand: HandKind = penSeen.yes ? penKind() : "hand";
+	private pen: PenChoice = penOf(this.hand);
+	private get fingersDraw(): boolean {
+		return keptPen().fingers;
+	}
+	private get heldOnce(): boolean {
+		return keptPen().held;
+	}
 	private over = false;
 	private untold = false;
 
@@ -331,10 +358,6 @@ export class SketchSession {
 		readonly book: SketchBook,
 		private readonly host: SketchHost,
 	) {
-		const { pen, fingers, held } = keptPen();
-		this.pen = pen;
-		this.fingersDraw = fingers;
-		this.heldOnce = held;
 		const { pencils, on, fade, chosen } = keptTools();
 		this.chosen = chosen;
 		this.pencils = pencils;
@@ -380,6 +403,7 @@ export class SketchSession {
 			},
 			penSeen: () => {
 				penSeen.yes = true;
+				this.handIs(penKind());
 				this.tell();
 			},
 		});
@@ -388,9 +412,21 @@ export class SketchSession {
 		if (!page?.paper) book.page = this.papers.at(-1)?.id ?? 0;
 		this.state = this.stateNow();
 		this.unhear = book.subscribe(() => this.changed());
+		// Changed in Settings, it is another here at once: for the next line.
+		this.unhearPen = onPen(() => {
+			this.pen = penOf(this.hand);
+			this.tell();
+		});
 		this.show();
 	}
 	private readonly unhear: () => void;
+	private readonly unhearPen: () => void;
+	private handIs(hand: HandKind): void {
+		if (hand === this.hand) return;
+		this.hand = hand;
+		this.pen = penOf(hand);
+		this.untold = true;
+	}
 
 	subscribe = (heard: () => void): (() => void) => {
 		this.listeners.add(heard);
@@ -428,6 +464,7 @@ export class SketchSession {
 			canUndo: book.canUndo || !!this.host.place?.next("undo"),
 			canRedo: book.canRedo || !!this.host.place?.next("redo"),
 			penSeen: hands.pen,
+			hand: this.hand,
 			pen,
 			fingersDraw: this.fingersDraw,
 			said: this.said,
@@ -529,9 +566,15 @@ export class SketchSession {
 		this.book.busy = this.isBusy;
 		let ring: Parameters<SketchMarks["draw"]>[2]["still"] = null;
 		if (stroke) {
-			const { line } = stroke;
+			const { line, steady } = stroke;
+			const now = performance.now();
+			steady?.go(steady.isLetGo ? now : now - LATE);
 			ring = this.restSoon(line);
 			if (!line.feed(live)) this.nothingThere();
+			// Its tip is somewhere else in the next frame, though the hand rests and nothing else is drawn.
+			if (steady?.isGoing) host.redrawLine();
+			// Not within the frame: it is put down, and React draws its own.
+			else if (steady?.isLetGo) queueMicrotask(() => this.land(stroke));
 		}
 		this.lookAhead();
 		const shown = host.marked();
@@ -553,6 +596,7 @@ export class SketchSession {
 			lit: this.rub ? this.litNow(this.rub) : [],
 			edit: shown && this.tool === "edit" ? this.editing.look() : null,
 			still: ring,
+			trail: shown ? this.trailNow() : null,
 			flash: shown && flashed && left > 0 ? { ...flashed, left } : null,
 		});
 		if (!this.untold) return;
@@ -565,7 +609,9 @@ export class SketchSession {
 
 	private begin(e: HandEvent): boolean {
 		const { book, host } = this;
+		this.land();
 		if (host.shuts?.()) return true;
+		this.handIs(handOf(e.pointerType));
 		host.arrive?.();
 		if (this.open && (!this.roomy || this.open === "colour")) this.setOpen(null);
 		this.tidied = null;
@@ -599,7 +645,7 @@ export class SketchSession {
 			this.chosen = true;
 			this.keepPencil();
 		}
-		const line = new SketchStroke(
+		const asked: ConstructorParameters<typeof SketchStroke> = [
 			{
 				eye,
 				back,
@@ -623,14 +669,17 @@ export class SketchSession {
 						note: this.on === "note",
 					}
 				: null,
-		);
+		];
+		// With no stabiliser its places are the hand's own, as they come.
+		const steady = this.pen.steady > 0 ? new SteadiedStroke(...asked) : null;
+		const line = steady ?? new SketchStroke(...asked);
 		this.live.only([], this.pencil);
 		const own = {
 			paper: page.paper && { ...page.paper, picked: true },
 			air: inAir,
 			layers: [],
 		};
-		this.stroke = { line, page: own, id: page.id, layer: layer.id, strong: layer.strong };
+		this.stroke = { line, steady, page: own, id: page.id, layer: layer.id, strong: layer.strong };
 		this.wide = e.pointerType === "touch";
 		this.show();
 		this.untold = true;
@@ -699,6 +748,20 @@ export class SketchSession {
 		if (!stroke) return;
 		if (!stroke.line.isClean) stroke.line.hear(e, true);
 		if (this.stroke !== stroke) return;
+		if (!stroke.steady?.isLanding) return this.putDown(stroke);
+		// Its tip runs on to where the hand was, and then it is put down.
+		this.landing = setTimeout(() => this.land(stroke), LANDS);
+		this.host.redrawLine();
+	}
+	private landing: ReturnType<typeof setTimeout> | undefined;
+	/** A line that the hand has let go of is there now, wherever its tip is: before anything else is done. */
+	private land(which = this.stroke): void {
+		const { stroke } = this;
+		if (this.over || !stroke?.steady?.isLetGo || stroke !== which) return;
+		this.putDown(stroke);
+	}
+	private putDown(stroke: NonNullable<SketchSession["stroke"]>): void {
+		clearTimeout(this.landing);
 		// What is seen is still being read back: it is put down once it is.
 		if (!stroke.page.paper && !this.deep) {
 			void this.reading?.then(() => this.put(stroke));
@@ -708,6 +771,17 @@ export class SketchSession {
 		this.put(stroke);
 		this.stroke = null;
 		this.changed();
+	}
+
+	/** The hand and the tip that comes after it, while they are two that can be seen to be. */
+	private trailNow(): SketchMarked["trail"] {
+		const { stroke } = this;
+		if (!stroke?.steady || this.pen.steady < STEADY_SEEN) return null;
+		const trail = stroke.steady.trail();
+		if (!trail) return null;
+		const { hand, tip } = trail;
+		const [[hx, hy], [x, y]] = [this.onCanvas(hand.x, hand.y), this.onCanvas(tip.x, tip.y)];
+		return { hand: { ...hand, x: hx, y: hy }, tip: { ...tip, x, y } };
 	}
 
 	private put({ line, id, layer }: NonNullable<SketchSession["stroke"]>): void {
@@ -985,6 +1059,7 @@ export class SketchSession {
 
 	/** The next flat there is: for the line in hand, or for those to come. */
 	turnFlat(): void {
+		this.land();
 		if (this.on === "note" && !this.stroke) {
 			this.planes.newNote();
 			return this.say("A new note.", STEP_SAID);
@@ -1149,16 +1224,13 @@ export class SketchSession {
 	private tidyTimer: ReturnType<typeof setTimeout> | undefined;
 
 	/** The ring that shows the pen rests, where it may: looked at in every frame, and for one more while it may. */
-	private restSoon(line: SketchStroke) {
+	private restSoon(line: LineInHand) {
 		if (!line.resting) return null;
 		const full = line.rested(performance.now());
 		if (line.isClean) {
 			this.said = "Move to size and turn it.";
 			this.untold = true;
-			if (!this.heldOnce) {
-				this.heldOnce = true;
-				this.keepPen();
-			}
+			if (!this.heldOnce) keepPen({ held: true });
 			return null;
 		}
 		if (!line.resting) return null;
@@ -1371,6 +1443,7 @@ export class SketchSession {
 		const shot = host.shot();
 		if (!thing || !host.goTo || !shot) return;
 		this.hands.cancel();
+		this.land();
 		book.commit();
 		this.placing = false;
 		this.square = this.tidied = this.resumes = null;
@@ -1413,6 +1486,7 @@ export class SketchSession {
 		if (!last) return;
 		this.visits = this.visits.slice(0, -1);
 		this.hands.cancel();
+		this.land();
 		this.resumes = null;
 		const { book } = this;
 		this.planes.newNote();
@@ -1434,6 +1508,7 @@ export class SketchSession {
 		this.tell();
 	}
 	drawOn(on: DrawnOn): void {
+		this.land();
 		this.on = on;
 		this.placing = false;
 		this.keepPencil();
@@ -1441,6 +1516,7 @@ export class SketchSession {
 	}
 	/** Another tool in hand. */
 	take(tool: SketchTool): void {
+		this.land();
 		this.hands.cancel();
 		this.editSettled();
 		this.placing = false;
@@ -1785,13 +1861,7 @@ export class SketchSession {
 	}
 
 	setPen(patch: Partial<PenChoice>, fingers = this.fingersDraw): void {
-		this.pen = { ...this.pen, ...patch };
-		this.fingersDraw = fingers;
-		this.keepPen();
-		this.tell();
-	}
-	private keepPen(): void {
-		keepPen({ pen: this.pen, fingers: this.fingersDraw, held: this.heldOnce });
+		choosePen(this.hand, patch, { fingers });
 	}
 
 	private open: SketchOpen = null;
@@ -1856,6 +1926,7 @@ export class SketchSession {
 	private readonly asks = new StepAsk();
 	step(which: "undo" | "redo"): void {
 		if (this.hands.cancel()) return;
+		this.land();
 		this.editSettled();
 		this.tidied = null;
 		const { book, host } = this;
@@ -1928,6 +1999,7 @@ export class SketchSession {
 	/** Esc: a line let go of, then what is out. False for none of them. */
 	letGo(): boolean {
 		if (this.hands.cancel()) return true;
+		this.land();
 		if (this.placing) this.placePaper(false);
 		else if (this.hands.look) this.look(false);
 		else if (this.open) this.setOpen(null);
@@ -1951,14 +2023,17 @@ export class SketchSession {
 	end(): void {
 		if (this.over) return;
 		this.hands.cancel();
+		this.land();
 		this.editSettled();
 		this.book.commit();
 		this.book.busy = false;
 		void this.book.keep();
 		this.over = true;
 		this.unhear();
+		this.unhearPen();
 		this.marks.remove();
-		for (const timer of [this.saidTimer, this.peeks, this.tidyTimer]) clearTimeout(timer);
+		for (const timer of [this.saidTimer, this.peeks, this.tidyTimer, this.landing])
+			clearTimeout(timer);
 		this.listeners.clear();
 	}
 }

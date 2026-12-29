@@ -33,6 +33,40 @@ export const DRAWING = {
 	},
 } as const satisfies Readonly<Record<string, SettingWords>>;
 
+/** Settings › Place Editor › Pencil Settings. */
+export const PENCIL = {
+	pencilTry: {
+		title: "Try your pen",
+		help: "Draw here, and see the line as it will be.",
+		words: [
+			...["pencil settings", "pen", "stylus", "tablet", "apple pencil", "pen display", "strip"],
+			...["draw", "test", "handwriting", "artist"],
+		],
+	},
+	pencilPressure: {
+		title: "Pressure",
+		help: "Soft for a light hand, firm for a heavy one.",
+		words: ["press for darker", "sensitivity", "soft to firm", "curve", "pen", "stylus"],
+		beside: "pencilTry",
+	},
+	pencilLean: {
+		title: "Lean",
+		help: "How broad it shades when you lay it down.",
+		words: ["tilt to shade", "tilt", "angle", "pen", "stylus"],
+		beside: "pencilTry",
+	},
+	pencilGrain: {
+		title: "Grain",
+		help: "How much of the paper shows through a pencil's line.",
+		words: ["texture", "tooth", "rough", "smooth", "firmness", "paper"],
+	},
+	pencilSteady: {
+		title: "Stabiliser",
+		help: "The line comes after your hand, and is evener for it. From S1 on, your hand pulls it on a string.",
+		words: ["stabilizer", "smoothing", "steady", "delay", "lazy", "shaky", "calligraphy", "mouse"],
+	},
+} as const satisfies Readonly<Record<string, SettingWords>>;
+
 /** Settings › Place Editor › Graphics; and Roblox Account, for the first. */
 export const GRAPHICS = {
 	downloadedAssets: {

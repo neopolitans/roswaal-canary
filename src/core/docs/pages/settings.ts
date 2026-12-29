@@ -69,6 +69,11 @@ export function settingsPage(): DocPage {
 					],
 					["", "Gizmos", "The handles' size and every colour drawn over a place"],
 					["", "Drawing", "Where Sculpt's and Sketch's tools are, and which hand draws"],
+					[
+						"",
+						"Pencil Settings",
+						"How your pen, your finger and your mouse draw, and a sheet to try them on",
+					],
 					["", "Graphics", "How your place is drawn on this device"],
 					["", "Benchmark", "How fast this device draws, and two results compared"],
 					["**This Project**", "Compiling", "Folders, when to compile, and Live Sync"],
@@ -541,6 +546,31 @@ export function settingsPage(): DocPage {
 						"**Right**, the default, or **Left**. In Desk every tool stands at the other side, clear of it, and the view's ball at this one.",
 					],
 				],
+			},
+			{ t: "h", level: 3, text: "Pencil Settings" },
+			{
+				t: "p",
+				text: "Draw on the sheet at the top: every line on it changes as you change a setting. Your pen has its own settings, and your finger or mouse has others. **Pencil Settings…** in Sketch's and Sculpt's **Pen** opens this page.",
+			},
+			{
+				t: "table",
+				head: ["Setting", "What it does"],
+				rows: [
+					[
+						"Pressure",
+						"Press for darker in Sketch, and wider in Sculpt. **Soft** for a light hand, **Firm** for a heavy one. Off, every line is as strong as its pencil.",
+					],
+					["Lean", "How broad a pencil shades when you lay it down, 0 to 200%."],
+					["Grain", "How much of the paper shows through a pencil's line."],
+					[
+						"Stabiliser",
+						"Off, the default, 1 to 15, or S1 to S5. The line comes after your hand, and is evener for it. From S1 on, your hand pulls it on a string.",
+					],
+				],
+			},
+			{
+				t: "p",
+				text: "**Stabiliser** is in Sketch too, under Size and Strength. As you draw, a ring at your hand and one at the line's end show how large each is, with a thread between them. Let go, and the line runs on to where your hand was. Clean shapes, Rub Out and Edit go by your hand itself.",
 			},
 			{ t: "h", level: 3, text: "Graphics" },
 			{

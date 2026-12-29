@@ -545,7 +545,7 @@ export function Strip({
 			n: [0, 1, 0],
 			ms: e.timeStamp,
 			...(e.pointerType === "pen" && pen.press ? { press: pressureShaped(e.pressure, pen) } : {}),
-			...(e.pointerType === "pen" && pen.tilt ? { tilt: lean(e, pen) } : {}),
+			...(e.pointerType === "pen" && pen.lean ? { tilt: lean(e, pen) } : {}),
 		};
 	};
 	const up = (e: PointerEvent) => {

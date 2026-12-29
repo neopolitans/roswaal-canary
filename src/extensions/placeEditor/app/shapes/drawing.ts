@@ -906,7 +906,7 @@ export class Drawing extends Held {
 			...(this.on && hit ? { n: unit(hit.normal) } : {}),
 			// Where it lifts a pen says nothing more of itself.
 			...(this.isPen && pen.press ? { press: lifted ? last?.press : firm } : {}),
-			...(this.isPen && pen.tilt ? { tilt: lifted ? last?.tilt : leant } : {}),
+			...(this.isPen && pen.lean ? { tilt: lifted ? last?.tilt : leant } : {}),
 			...(leap ? { leap } : {}),
 			...(seen === undefined ? {} : { seen }),
 		});

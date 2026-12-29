@@ -242,6 +242,18 @@ export const ATTRIBUTIONS: Attribution[] = [
 			"and redo on a strip at the side, as Procreate does.",
 		url: "https://procreate.com/",
 	},
+	{
+		name: "PaintTool SAI",
+		usage: "inspired",
+		holder: "SYSTEMAX Software Development",
+		licence: null,
+		ships: false,
+		where: NOTHING_SHIPS,
+		note:
+			"Roswaal's Stabiliser goes from 1 to 15 and on to S1 and up, as PaintTool SAI's does. " +
+			"How strong each step is, is Roswaal's own.",
+		url: "https://www.systemax.jp/en/sai/",
+	},
 	// Roswaal's first community contribution (1.1.0-rc.22). They gave the
 	// author permission on Discord to recreate the look as a Roswaal shader
 	// under 0BSD, and to be credited together. Their three.js renderer and

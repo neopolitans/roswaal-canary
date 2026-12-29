@@ -260,6 +260,8 @@ export const ICONS = {
 	layerOpen: "M240-540H720V-140H240ZM340-540V-680A140 140 0 0 1 610-730",
 	// A line that goes from thin to thick; lines heavier and heavier; and a disc half full.
 	sizeWidth: "M120-462v-36L840-680v400Z",
+	// A line that shakes, and is made even as it goes on: the Stabiliser.
+	steady: "M80-470L140-590L210-390L285-570L350-450C430-330 520-640 640-560S790-430 890-480",
 	sizeThick: "M160-740h640v40H160Zm0 140h640v90H160Zm0 190h640v150H160Z",
 	sizeStrong: "M480-840a360 360 0 1 0 0 720 360 360 0 0 0 0-720Zm0 80v560a280 280 0 0 1 0-560Z",
 	// What a line lies on, seen from the side: a thing it leaves at its edge, all that is under it, nothing; and a flat.
@@ -407,6 +409,7 @@ export const STROKED: Partial<Record<string, number>> = {
 	shapesDraw: 60,
 	shapesRub: 60,
 	sketchInk: 60,
+	steady: 60,
 	sketchHighlight: 60,
 	sketchWash: 60,
 	layers: 60,

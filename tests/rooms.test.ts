@@ -65,6 +65,7 @@ const sketch: ModeParts = {
 	lies: [],
 	panels: of("pen"),
 	sizes: [size("Rubber")],
+	steady: tool("steady"),
 	colours: { tool: tool("colour"), last: [] },
 	layers: { tool: tool("layers"), rows: [] },
 	steps: of("undo redo"),
@@ -137,6 +138,17 @@ describe("the rooms", () => {
 		expect(on.find((one) => one.kind === "tools" && one.title === "Draw On")).toMatchObject({
 			tools: sketch.on,
 		});
+	});
+
+	it("have the Stabiliser by the sizes, in sight in each", () => {
+		for (const room of rooms) {
+			const { tools, shelf } = arrange(room, sketch, RING);
+			const by = [...tools.flat(), ...shelf].find(({ kind }) => kind === "sizes");
+			expect(by, room).toMatchObject({ tool: sketch.steady });
+		}
+		expect(arrangeRails(sketch, RING).shelf).toContainEqual(
+			expect.objectContaining({ kind: "sizes", tool: sketch.steady }),
+		);
 	});
 
 	it("have the same ring in each, what the hand wants most in the first and every tool in all of it", () => {

@@ -145,7 +145,7 @@ describe("a line", () => {
 		expect(lean(pen({ altitudeAngle: Math.PI / 2 }), PEN)).toBe(0);
 		expect(lean(pen({ altitudeAngle: 0.4 }), PEN)).toBeGreaterThan(0.6);
 		expect(lean(pen({ tiltX: 60 }), PEN)).toBeGreaterThan(0.5);
-		expect(lean(pen({ tiltX: 60 }), { ...PEN, tilt: false })).toBe(0);
+		expect(lean(pen({ tiltX: 60 }), { ...PEN, lean: 0 })).toBe(0);
 		expect(lean({ ...pen({ tiltX: 60 }), pointerType: "touch" }, PEN)).toBe(0);
 	});
 

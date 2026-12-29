@@ -74,6 +74,7 @@ ships.
 | Savage Interactive Pty Ltd | [Procreate](https://procreate.com/) | Inspired by | None needed | Floats its tools in small clusters at the window's edge, as Procreate does. | Nothing of theirs ships. |
 | Stephen Leitnick | [Signal](https://github.com/Sleitnick/RbxUtil) | Example | None needed | Its docs and tests use Signal as the example Wally package. | Nothing of theirs ships. |
 | Sven Greb | [Nord](https://github.com/nordtheme/nord) | Included | MIT | Includes Nord as a colour scheme. | `themes/nord.json` |
+| SYSTEMAX Software Development | [PaintTool SAI](https://www.systemax.jp/en/sai/) | Inspired by | None needed | Its Stabiliser goes from 1 to 15 and on to S1 and up, as PaintTool SAI's does. | Nothing of theirs ships. |
 | The Rojo Developers | [Rojo](https://rojo.space/) | Works with | None needed | Writes the files Rojo syncs into a place; its place-file code was compared with Rojo's builds. | Nothing of theirs ships. |
 | The Rojo Developers | [rbx-dom](https://github.com/rojo-rbx/rbx-dom) | Works with | None needed | Its place-file reader and writer were built by comparing what they read and write with what rbx-dom reads and writes, through Lune. | Nothing of theirs ships. |
 | Their authors | Open-source packages | Included | MIT, ISC and BSD-3-Clause | Includes the packages it is built with, React and Express among them. | Each build's `THIRD-PARTY-NOTICES.txt`, and every release zip |

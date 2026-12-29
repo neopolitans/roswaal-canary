@@ -35,11 +35,14 @@ const CURVE = Math.log(TOUCH.is) / Math.log(TOUCH.said);
 export const pencilPress = (said: number): number => (said > 0 ? Math.min(1, said) ** CURVE : 0);
 
 /** How far it is laid down, 0 to 1: nothing as a hand holds it to write. */
-export function pencilLaid({ altitudeAngle, tiltX, tiltY }: PenEvent, { tilt }: PenChoice): number {
-	if (!tilt) return 0;
+export function pencilLaid(
+	{ altitudeAngle, tiltX, tiltY }: PenEvent,
+	{ lean }: Pick<PenChoice, "lean">,
+): number {
+	if (!lean) return 0;
 	const tilted = (Math.hypot(tiltX || 0, tiltY || 0) * Math.PI) / 180;
 	// One that says nothing of itself says 0 for all three.
 	const told = altitudeAngle || (tilted > 0 ? Number.NaN : Math.PI / 2);
 	const off = Number.isFinite(told) ? Math.PI / 2 - told : tilted;
-	return between((off - LAID.from) / (LAID.all - LAID.from), 0, 1);
+	return between(((off - LAID.from) / (LAID.all - LAID.from)) * lean, 0, 1);
 }

@@ -1,7 +1,7 @@
 /** The Place Editor: a place drawn in 3D, in a tab of its own. */
 
 import type { ExtensionManifest } from "../manifest.js";
-import { BENCHMARK, DRAWING, GRAPHICS } from "./settings/ownWords.js";
+import { BENCHMARK, DRAWING, GRAPHICS, PENCIL } from "./settings/ownWords.js";
 import { PLACE_EDITING, SCENE_VIEW } from "./settings.js";
 
 export type PlaceEditorModule = typeof import("./app/placeEditorModule.js");
@@ -12,7 +12,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	name: "Place Editor",
 	legacyOn: "placeViewer",
 	groups: [...SCENE_VIEW, ...PLACE_EDITING],
-	own: { ...DRAWING, ...GRAPHICS, ...BENCHMARK },
+	own: { ...DRAWING, ...PENCIL, ...GRAPHICS, ...BENCHMARK },
 	rows: [
 		{
 			ids: ["room"],
@@ -25,6 +25,11 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		{
 			ids: ["drawingHand"],
 			load: () => import("./settings/DrawingTools.jsx").then((m) => ({ default: m.HandRow })),
+		},
+		{
+			ids: ["pencilTry", "pencilPressure", "pencilLean", "pencilGrain", "pencilSteady"],
+			load: () =>
+				import("./settings/PencilSettings.jsx").then((m) => ({ default: m.PencilSettings })),
 		},
 		{
 			ids: ["touchControls"],

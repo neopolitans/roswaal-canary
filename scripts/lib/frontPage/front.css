@@ -118,6 +118,10 @@ h1,h2{margin:0;font-weight:900;line-height:1.02;text-wrap:balance;letter-spacing
 .badges a:hover,.badges a:focus-visible{background:#06182e99}
 #s0 .badges+[data-w="p"]{margin-top:14px}
 @media (pointer:coarse){.badges a{min-height:40px;padding:0 13px}}
+/* The mark stands on the line the name stands on and is as tall as its capital R: a capital's height where the browser knows that
+   measure, else .7 of the type's size, which is the page's types' own. Its outline does not count. The gap has grown with it. */
+#h0,.name{align-items:baseline!important;gap:.34em!important}
+#h0 svg,.name svg{width:auto;height:.7em;height:1cap;aspect-ratio:480.09/247.97;flex:none}
 
 /* the site's own: a slim strip under the last stop for what a foot says; and in a build on one's own machine, what is shown and why */
 .foot{position:relative;z-index:2;scroll-snap-align:end;margin:0;padding:16px var(--pad) calc(58px + env(safe-area-inset-bottom));background:var(--deep);border-top:1px solid #ffffff1f;font-size:12px;line-height:1.55;color:#b9cfdc}

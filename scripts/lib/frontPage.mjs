@@ -99,6 +99,7 @@ export function frontPage(
   Rojo Developers, and Lune by Filip Tibell and its contributors. Unreal Engine and
   Blueprint are trademarks of Epic Games, Inc. Roswaal is an independent open-source
   project, not affiliated with, endorsed by or approved by any of them.</p>
+  <p>Aemoria is by MayLizbeth and Claude, under <a href="https://creativecommons.org/licenses/by/4.0/" rel="noreferrer noopener">CC BY 4.0</a>.</p>
 </footer>`;
 	const body = part("body.html").replace("<!--FOOT-->", () => foot);
 	return `<!doctype html>

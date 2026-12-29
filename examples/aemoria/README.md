@@ -11,3 +11,6 @@ Aemoria (Low Detail) is for them.
 It is built from plain parts, Terrain and built-in materials, so it draws in
 full without signing in to Roblox. Workspace > Views has the front page's nine
 views and its last one, each a Camera to look from.
+
+She was made with Roswaal, for Roswaal, by MayLizbeth and Claude together, and
+is under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/

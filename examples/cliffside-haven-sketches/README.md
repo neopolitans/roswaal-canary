@@ -24,3 +24,6 @@ full without signing in to Roblox.
 
 The city and its sketches are original work. The terrain was made with the
 terrain tools in Roblox Studio.
+
+The city and its sketches were made with Roswaal, for Roswaal, by MayLizbeth and
+Claude together, and are under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/

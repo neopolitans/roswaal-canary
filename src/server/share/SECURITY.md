@@ -24,7 +24,7 @@ The tests are in `tests/share.test.ts` unless another file is named.
 
 | Asked for | By whom |
 | --- | --- |
-| The page for devices, the editor's public files, the trust page, the certificate | anybody in the same network |
+| The page for devices, the editor's public files, the trust page and its Check, the certificate | anybody in the same network |
 | Coming in with a code | anybody in the same network with the code |
 | The stream, and leaving | a device whose code was taken |
 | Six readings, and saying where its camera is | a device let in by a press on the computer |
@@ -147,8 +147,22 @@ shows the fingerprint to compare before the trust is turned on, and the page on
 the device says to; it does not show the fingerprint itself, as that page could
 be the stranger's. If somebody trusts without comparing, nothing here helps.
 
-A device that goes past its browser's warning each time, and never trusts, has
-no protection from somebody in between.
+**A device that only went past its browser's warning has no protection from
+somebody in between.** What goes back and forth is still encrypted, so nobody
+reads it by listening. But the device does not know that it talks to the
+computer: somebody already in the network could pass everything along, the four
+digits too, see what the device sees, and draw where it may. They could not
+change the place or reach anything else.
+
+It is easy to end there: the first real iPad did (29 December 2026). Past the
+warning it showed the trust page, that was taken for the trust, the certificate
+was never installed, and everything seemed to work. One sees it by the browser's
+address bar, which says **Not Secure** all the time. Nothing is kept from such a
+device for it. The trust page therefore says first that nothing is done yet, and
+ends with Check, which names what may be missing, shows for now what the browser
+gives away of it, and calls nothing trusted. What the door counts for Check comes from an address and not
+from a device, and it lets nobody in and keeps nobody out: *counts for the
+address that asks, and puts nothing down to a device*.
 
 ## The certificate and its key
 

@@ -348,7 +348,7 @@ describe("the door", () => {
 		expect((await ask("GET", "/view")).status).toBe(200);
 		expect((await ask("GET", "/assets/app.js")).status).toBe(200);
 		const trust = await ask("GET", "/trust");
-		expect(trust.body.toString()).toMatch(/Trust This Computer/);
+		expect(trust.body.toString()).toMatch(/Trust the Computer/);
 		// The one to compare is on the computer: see trustPage.ts.
 		expect(trust.body.toString()).not.toContain(certificate.fingerprint);
 		expect((await ask("GET", "/roswaal-at-home.crt")).body.equals(made.trust)).toBe(true);
@@ -441,6 +441,104 @@ class Raw {
 		this.socket.write(`GET ${at} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`.repeat(times));
 	}
 }
+
+describe("trusting the computer", () => {
+	const page = async (at: string) => (await ask("GET", at)).body.toString();
+
+	it("is in steps to tick off, five on an iPad, with the last switch by itself", async () => {
+		const text = await page("/trust");
+		const ways = text.split("<details").slice(1);
+		expect(ways.map((way) => /<summary>(.*?)</.exec(way)?.[1])).toEqual([
+			...["iPad and iPhone", "Android", "Windows", "Mac"],
+		]);
+		const titles = (way: string) =>
+			[...way.matchAll(/checkbox"> <b>(.*?)</g)].map(([, one]) => one);
+		expect(titles(ways[0])).toEqual([
+			"1. Get the certificate",
+			"2. Find it in Settings",
+			"3. Compare the number, then install",
+			"4. Switch it on",
+			"5. Check",
+		]);
+		for (const way of ways) {
+			expect(titles(way).at(-1)).toMatch(/Check$/);
+			// Whoever sees no number to compare is told what to do, and that is not to go on.
+			expect(way.match(/You see no number\?/g)).toHaveLength(1);
+			expect(way).toMatch(/You see no number\?.*leave it at that/);
+		}
+		// It begins with what is not done yet, and its first step is a button.
+		expect(text.indexOf("Nothing is done yet")).toBeLessThan(text.indexOf("<details"));
+		for (const way of ways)
+			expect(way.indexOf('class="get" href="/roswaal-at-home.crt"')).toBeLessThan(
+				way.indexOf("2. "),
+			);
+		expect(text.match(/class="get" href/g)).toHaveLength(ways.length);
+		// Whoever does not trust yet runs nothing here.
+		expect(text).not.toMatch(/<script/);
+	});
+
+	it("says this device and the computer, whichever is meant", async () => {
+		for (const at of ["/trust", "/trust/check", "/trust/check.js"])
+			expect(await page(at), at).not.toMatch(/this computer|the other computer/i);
+	});
+
+	it("ends in Check, which shows what there is and never says that all is well", async () => {
+		const [text, script] = [await page("/trust/check"), await page("/trust/check.js")];
+		expect(text).toContain("Not Secure");
+		expect(text).toContain("no answer yet");
+		expect(text + script).not.toMatch(/trusts the computer|is trusted|all is well/i);
+		// Both gaps, but where the certificate was not even fetched from here.
+		const fetched = async () => {
+			await ask("POST", "/trust/look");
+			return ((await ask("GET", "/trust/signs")).value as { fetched: boolean }).fetched;
+		};
+		expect(await fetched()).toBe(false);
+		await ask("GET", "/roswaal-at-home.crt");
+		expect(await fetched()).toBe(true);
+		expect(text).toMatch(/not installed, or the last switch/);
+		expect(script).toMatch(/not on this device yet, unless you installed it another day/);
+		expect(script).toMatch(/not installed, or the last switch/);
+		// What it looks with does nothing itself.
+		expect((await page("/trust/worker.js")).replace(/^\/\/.*$/gm, "").trim()).toBe("");
+	});
+
+	it("counts for the address that asks, and puts nothing down to a device", async () => {
+		const device = await letIn();
+		const before = JSON.stringify(sheet.state.devices);
+		const signs = async () => (await ask("GET", "/trust/signs")).value as Record<string, unknown>;
+		const begins = (from?: string) => {
+			const socket = net.connect({
+				host: "127.0.0.1",
+				port,
+				...(from ? { localAddress: from } : {}),
+			});
+			socket.on("error", () => undefined);
+			socket.write("no greeting of TLS's\r\n\r\n");
+			return new Promise((resolve) => socket.on("close", resolve));
+		};
+		// Nobody has asked: nothing is counted.
+		await begins();
+		expect(await signs()).toBeNull();
+		expect((await ask("POST", "/trust/look")).value).toEqual({ looks: true });
+		expect((await ask("GET", "/trust/again")).value).toEqual({ fresh: true });
+		await begins();
+		if (ITS !== "127.0.0.1") for (let i = 0; i < 5; i++) await begins(ITS);
+		const told = (await signs()) as {
+			came: number;
+			silent: number;
+			alerts: Record<string, number>;
+		};
+		// Its own question, the one that went wrong, and this one: none of the scanner's.
+		expect(told.came).toBe(3);
+		expect(told.silent).toBe(1);
+		expect(Object.values(told.alerts)).toEqual([1]);
+		// It is told once, and is over.
+		expect(await signs()).toBeNull();
+		// The device behind that same address is what it was, and is let look as before.
+		expect(JSON.stringify(sheet.state.devices)).toBe(before);
+		expect((await device.ask("GET", "/api/place")).status).toBe(200);
+	});
+});
 
 describe("strangers who ask for much", () => {
 	it("get nowhere with a thousand questions on one connection: it is cut off, and nothing is read anew", async () => {

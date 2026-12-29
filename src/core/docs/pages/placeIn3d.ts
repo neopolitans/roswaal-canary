@@ -154,7 +154,7 @@ export function placeIn3dPage(): DocPage {
 				t: "ol",
 				items: [
 					"Choose **Share View** in Roswaal's menu, then **Open Share View**. Windows may ask whether it may be reached from the network: without a yes no device gets in. Installed with npm it asks about **Node.js**, and a yes then holds for every Node program on your computer, also after Share View is closed. To take it back: Windows Security, Firewall & network protection, Allow an app through firewall.",
-					"A new device first has to trust your computer, once: **New Device? Trust First**. Compare the fingerprint before you turn the trust on.",
+					"A new device first has to trust your computer, once: **New Device? Trust First**. Going past the browser's warning only opens a page with the steps, five on an iPad. Begin with its large button, compare the fingerprint before you install, and do not miss the switch in step 4.",
 					"Scan the code with the device. It shows four digits.",
 					"Press **Let In** beside the same digits, so that you let in the right device.",
 					"**Let It Draw** lets it draw in Sketch. What a device rubs out, Undo on that device brings back, and not Undo in the editor.",
@@ -166,6 +166,7 @@ export function placeIn3dPage(): DocPage {
 					"**What it opens.** While Share View's window is open, your computer answers in your home network, over https. Devices see the place, its sketch and what is picked. They cannot change the place, open other files or see scripts' source. Nothing goes to the internet.",
 					"**How to close it.** Close its window, or press **Close Share View**. Opening another project closes it too, and so does switching it off in Settings. **Remove** lets one device go.",
 					"**What goes on.** Share View's own window may be loaded again within five seconds, and a device may sleep for up to half an hour: both come back without a press.",
+					"**Not Secure in the address bar** means that the device does not trust the computer yet. Share View works all the same, but somebody else in your network could then pretend to be your computer. Go through the steps again.",
 					"**Where it works.** Up to six devices, in the same network as the computer. A guest network usually keeps devices apart.",
 					"**Taking the trust back.** **Forget Trust…** throws away your computer's part. Each device still trusts it until you take it off there: Share View says how.",
 				],

@@ -31,12 +31,14 @@ import { CSP_DOOR } from "../../core/csp.js";
 import { openAll } from "../../core/shareWire.js";
 import { HttpError } from "../errors.js";
 import { type EditorFiles, type PublicFiles, publicFiles, send, sendValue } from "./answering.js";
+import { CHECK_SCRIPT, checkPage, WORKER } from "./checkPage.js";
 import { GUESTS, type Guest, Guests } from "./guests.js";
 import type { KeptCertificate } from "./keeping.js";
 import { type HomeNetwork, isInNetwork } from "./networks.js";
 import type { ShareReads } from "./reads.js";
 import { fieldsOf } from "./said.js";
 import { type Device, Line, type Share } from "./share.js";
+import { Looks } from "./signs.js";
 import { trustPage } from "./trustPage.js";
 
 /** The header a device's key is in. */
@@ -91,6 +93,7 @@ interface Ask {
 	req: http.IncomingMessage;
 	res: http.ServerResponse;
 	query: Record<string, string | undefined>;
+	guest: Guest;
 }
 type Answer =
 	/** `anyone`: in the network, with or without a key. */
@@ -113,6 +116,7 @@ function inOwnWords(err: unknown): never {
 function answersOf(
 	{ share, certificate, reads }: DoorNeeds,
 	files: PublicFiles,
+	looks: Looks,
 ): Readonly<Record<string, Answer>> {
 	/** A reading, of the place the editor shows, as a device may have it. */
 	const reading = (
@@ -151,9 +155,41 @@ function answersOf(
 			for: "anyone",
 			run: ({ res }) => send(res, "text/html; charset=utf-8", trustPage(certificate)),
 		},
+		"GET /trust/check": {
+			for: "anyone",
+			run: ({ res }) => send(res, "text/html; charset=utf-8", checkPage()),
+		},
+		"GET /trust/check.js": {
+			for: "anyone",
+			run: ({ res }) => send(res, "text/javascript; charset=utf-8", CHECK_SCRIPT),
+		},
+		"GET /trust/worker.js": {
+			for: "anyone",
+			run: ({ res }) => send(res, "text/javascript; charset=utf-8", WORKER),
+		},
+		"POST /trust/look": {
+			for: "anyone",
+			run({ res, guest }) {
+				res.setHeader("Connection", "close");
+				return sendValue(res, { looks: looks.begin(guest.from) });
+			},
+		},
+		// Closed each time, so that the next one is a new connection, with whatever comes before that.
+		"GET /trust/again": {
+			for: "anyone",
+			run({ res, guest }) {
+				res.setHeader("Connection", "close");
+				return sendValue(res, { fresh: guest.asked === 1 });
+			},
+		},
+		"GET /trust/signs": {
+			for: "anyone",
+			run: ({ res, guest }) => sendValue(res, looks.end(guest.from)),
+		},
 		"GET /roswaal-at-home.crt": {
 			for: "anyone",
-			run({ res }) {
+			run({ res, guest }) {
+				looks.fetched(guest.from);
 				res.setHeader("Content-Disposition", "attachment; filename=roswaal-at-home.crt");
 				send(res, "application/x-x509-ca-cert", certificate.trust);
 			},
@@ -231,8 +267,11 @@ export async function openDoor(needs: DoorNeeds): Promise<Door> {
 	const { at, certificate, share } = needs;
 	const near = needs.near ?? ((who: string) => isInNetwork(who, at));
 	const files = await publicFiles(needs.files);
-	const answers = answersOf(needs, files);
-	const guests = new Guests(needs.stays);
+	const looks = new Looks();
+	const answers = answersOf(needs, files, looks);
+	const guests = new Guests(needs.stays, (guest) => {
+		if (guest.asked === 0) looks.silent(guest.from);
+	});
 	let own = "";
 	let isShut = false;
 
@@ -252,7 +291,7 @@ export async function openDoor(needs: DoorNeeds): Promise<Door> {
 			const { socket } = req;
 			const guest = guests.at(socket);
 			// Of one that was cut off meanwhile, or asks on and on without taking an answer: not begun.
-			if (guest) guest.asked = true;
+			if (guest) guest.asked++;
 			if (!guest || isShut || socket.destroyed || ++guest.unanswered > GUESTS.unanswered)
 				return void socket.destroy();
 			res.on("close", () => {
@@ -263,11 +302,16 @@ export async function openDoor(needs: DoorNeeds): Promise<Door> {
 	);
 	server.on("connection", (socket: Socket) => {
 		if (isShut || !near(socket.remoteAddress ?? "")) socket.destroy();
-		else guests.came(socket);
+		else {
+			looks.came(socket.remoteAddress ?? "");
+			guests.came(socket);
+		}
 	});
 	// What is no https, or an old one of it: a scanner's, most often.
-	server.on("tlsClientError", (_, socket) => {
+	server.on("tlsClientError", (err: NodeJS.ErrnoException, socket) => {
 		share.knocked();
+		// Of an address, and of no device: see `signs.ts`.
+		looks.alert(guests.at(socket)?.from ?? socket.remoteAddress ?? "", err.code ?? err.name);
 		socket.destroy();
 	});
 
@@ -300,7 +344,7 @@ export async function openDoor(needs: DoorNeeds): Promise<Door> {
 				throw refuse(404, "Nothing is here.");
 			}
 			const ask: Ask = {
-				...{ req, res },
+				...{ req, res, guest },
 				query: Object.fromEntries(url.searchParams),
 			};
 			if (found.for === "anyone") return void (await found.run(ask));

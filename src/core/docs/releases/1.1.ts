@@ -107,6 +107,7 @@ export const RELEASES_1_1: Release[] = [
 			"A pivot can no longer be moved with Select out: Select turns Pivot off. Settings › Editing places › Keep Pivot on after Select has it carry on with Move or Rotate.",
 			"A Camera can be grouped or tiled. Only Workspace's own Camera cannot.",
 			"Below the map, inside a hill or in an empty cave under a lake, the 3D view is no longer drawn as if under water.",
+			"In a place where nothing moves, the light from the sky is right after an edit without moving the camera, and shaded sides no longer open dark for a moment. WebGPU.",
 		],
 	},
 	{

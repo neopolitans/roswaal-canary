@@ -44,6 +44,7 @@ import {
 } from "../../core/terrainGrass.js";
 import { type TerrainBlock, terrainRow } from "../../core/terrainScene.js";
 import { WATER_VERTEX, type WaterBlock, type WaterLook } from "../../core/terrainWater.js";
+import type { WaterMap } from "../../core/waterMap.js";
 import { gizmoEdgeOf, STANDARD_GIZMOS } from "../../gizmoColours.js";
 import { ADORN_GLSL_FRAGMENT, ADORN_GLSL_VERTEX, adornDraws, adornMesh } from "./adornments.js";
 import { GRID_VS_GLSL, type GridLook, gridFsGlsl, MARK_VS_GLSL, markFsGlsl } from "./alignGrid.js";
@@ -8599,6 +8600,11 @@ void main() {
 			};
 			return w.part;
 		});
+	}
+
+	setWaterMap(map: WaterMap | null): void {
+		this.water.setMap(map);
+		this.onRedraw?.();
 	}
 
 	setWaterLook(look: WaterLook | null): void {

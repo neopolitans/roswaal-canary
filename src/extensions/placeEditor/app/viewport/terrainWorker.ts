@@ -13,6 +13,7 @@
 
 import { listLevels, type TerrainBlock, TerrainMesher } from "../../core/terrainBlocks.js";
 import { type WaterBlock, WaterMesher } from "../../core/terrainWater.js";
+import { type WaterMap, waterMap } from "../../core/waterMap.js";
 
 export type TerrainJob =
 	| { id: number; type: "grid"; grid: Uint8Array; packed: Uint32Array }
@@ -33,6 +34,8 @@ export type TerrainAnswer =
 			levels: LevelLists;
 			/** The water's nodes by level, meshed apart (terrainWater.ts): as `levels`. */
 			water: LevelLists;
+			/** Where the water is, for the page to know when the eye is in it (waterMap.ts); null with none. */
+			waterMap: WaterMap | null;
 	  }
 	| { id: number; type: "block"; block: TerrainBlock | null }
 	| { id: number; type: "fill"; chunks: number[]; fills: (Uint8Array | number)[] }
@@ -51,6 +54,7 @@ scope.onmessage = (e: MessageEvent<TerrainJob>) => {
 		if (job.type === "grid") {
 			mesher = new TerrainMesher(job.grid, job.packed);
 			water = new WaterMesher(mesher.source, mesher.cache, mesher.pyramid);
+			const map = waterMap(mesher.source, water.states);
 			const answer: TerrainAnswer = {
 				id: job.id,
 				type: "grid",
@@ -58,10 +62,12 @@ scope.onmessage = (e: MessageEvent<TerrainJob>) => {
 				materials: mesher.materials(),
 				levels: listLevels(mesher),
 				water: water.list(),
+				waterMap: map,
 			};
 			scope.postMessage(answer, [
 				...answer.levels.map((l) => l.buffer),
 				...answer.water.map((l) => l.buffer),
+				...(map ? [map.chunks, map.first, map.starts, map.kinds].map((a) => a.buffer) : []),
 			]);
 			return;
 		}

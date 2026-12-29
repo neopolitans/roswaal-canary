@@ -24,7 +24,7 @@ The tests are in `tests/share.test.ts` unless another file is named.
 
 | Asked for | By whom |
 | --- | --- |
-| The page for devices, the editor's public files, the trust page and its Check, the certificate | anybody in the same network |
+| The page for devices, the editor's public files, the trust page, the certificate | anybody in the same network |
 | Coming in with a code | anybody in the same network with the code |
 | The stream, and leaving | a device whose code was taken |
 | Six readings, and saying where its camera is | a device let in by a press on the computer |
@@ -154,15 +154,20 @@ computer: somebody already in the network could pass everything along, the four
 digits too, see what the device sees, and draw where it may. They could not
 change the place or reach anything else.
 
-It is easy to end there: the first real iPad did (29 December 2026). Past the
-warning it showed the trust page, that was taken for the trust, the certificate
-was never installed, and everything seemed to work. One sees it by the browser's
-address bar, which says **Not Secure** all the time. Nothing is kept from such a
+It is easy to stop there: past the warning the trust page opens, everything
+seems to work, and nothing has been trusted yet. One sees it by the browser's
+address bar, which goes on saying **Not Secure**. Nothing is kept from such a
 device for it. The trust page therefore says first that nothing is done yet, and
-ends with Check, which names what may be missing, shows for now what the browser
-gives away of it, and calls nothing trusted. What the door counts for Check comes from an address and not
-from a device, and it lets nobody in and keeps nobody out: *counts for the
-address that asks, and puts nothing down to a device*.
+its last step is to look at that address. The whole way was gone through on an
+iPad: the fingerprint is shown there before anything is installed, and after the
+switch the address no longer says Not Secure.
+
+iPadOS warns on that way that such a certificate lets third parties view private
+data. That is true of one in the wrong hands, and it is why the fingerprint is
+compared. This one is limited to addresses of the home network by what it says
+of itself, may not sign for another that signs, and has no key any more that
+could sign anything at all: *is signed by the one a device trusts, for every
+address its router may give*, *hands on no key that signs*.
 
 ## The certificate and its key
 

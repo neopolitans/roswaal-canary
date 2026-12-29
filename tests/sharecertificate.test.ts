@@ -28,7 +28,7 @@ const keyOf = (text: string) => createPrivateKey(text);
 
 describe("Share View's certificate", () => {
 	const now = new Date("2026-12-28T23:00:00Z");
-	const made = makeCertificate("192.168.0.69", now);
+	const made = makeCertificate("192.168.0.20", now);
 	const trust = new X509Certificate(made.trust);
 	const door = new X509Certificate(made.certificate);
 
@@ -38,7 +38,7 @@ describe("Share View's certificate", () => {
 		expect(trust.verify(trust.publicKey)).toBe(true);
 		expect(door.verify(trust.publicKey)).toBe(true);
 		expect(door.checkIssued(trust)).toBe(true);
-		for (const one of ["192.168.0.69", "192.168.0.2", "192.168.0.253"])
+		for (const one of ["192.168.0.20", "192.168.0.2", "192.168.0.253"])
 			expect(door.checkIP(one), one).toBe(one);
 		// Not the router's, not another network's, no name.
 		for (const other of ["192.168.0.1", "192.168.0.254", "192.168.1.69", "8.8.8.8"])
@@ -56,7 +56,7 @@ describe("Share View's certificate", () => {
 	it("ends after a year, and has a new key and name each time", () => {
 		const days = (Date.parse(door.validTo) - now.getTime()) / 86_400_000;
 		expect(days).toBe(LASTS_DAYS);
-		const other = makeCertificate("192.168.0.69", now);
+		const other = makeCertificate("192.168.0.20", now);
 		expect(new X509Certificate(other.trust).fingerprint256).not.toBe(trust.fingerprint256);
 		expect(new X509Certificate(other.certificate).verify(trust.publicKey)).toBe(false);
 		expect(other.key).not.toBe(made.key);
@@ -85,7 +85,7 @@ describe("Share View's certificate", () => {
 			const run = (...args: string[]) =>
 				execFileSync(openssl as string, args, { encoding: "utf8", stdio: "pipe" });
 			const check = ["verify", "-x509_strict", "-attime", at, "-purpose", "sslserver"];
-			expect(run(...check, "-verify_ip", "192.168.0.69", "-CAfile", ca, leaf)).toMatch(/OK/);
+			expect(run(...check, "-verify_ip", "192.168.0.20", "-CAfile", ca, leaf)).toMatch(/OK/);
 			const read = run("x509", "-in", ca, "-noout", "-text");
 			expect(read).toMatch(/Name Constraints: critical/);
 			expect(read).toMatch(/IP:192\.168\.0\.0\/255\.255\.255\.0/);
@@ -110,9 +110,9 @@ describe("the networks Share View may open in", () => {
 			Office: [card("10.1.2.3")],
 			Internet: [card("81.2.69.142")],
 			Lost: [card("169.254.3.4")],
-			"Wi-Fi": [card("192.168.0.69")],
+			"Wi-Fi": [card("192.168.0.20")],
 		});
-		expect(found.map(({ address }) => address)).toEqual(["192.168.0.69", "10.1.2.3", "172.20.0.1"]);
+		expect(found.map(({ address }) => address)).toEqual(["192.168.0.20", "10.1.2.3", "172.20.0.1"]);
 	});
 
 	it("take a private address for what it is, and nothing else", () => {
@@ -126,7 +126,7 @@ describe("the networks Share View may open in", () => {
 	});
 
 	it("tell a neighbour from one behind the router", () => {
-		const home = { address: "192.168.0.69", name: "", mask: "255.255.255.0" };
+		const home = { address: "192.168.0.20", name: "", mask: "255.255.255.0" };
 		expect(isInNetwork("192.168.0.42", home)).toBe(true);
 		expect(isInNetwork("::ffff:192.168.0.42", home)).toBe(true);
 		for (const no of ["192.168.1.42", "10.0.0.2", "8.8.8.8", undefined])

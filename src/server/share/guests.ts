@@ -30,8 +30,8 @@ export interface Guest {
 	/** Whose key it showed last; null for a stranger's. */
 	device: Device | null;
 	unanswered: number;
-	/** How often it has asked for something. */
-	asked: number;
+	/** It has asked for something. */
+	asked: boolean;
 	leaves: ReturnType<typeof setTimeout> | null;
 }
 
@@ -40,11 +40,7 @@ const nameOf = ({ remoteAddress, remotePort }: Socket): string => `${remoteAddre
 
 export class Guests {
 	private readonly all = new Map<string, Guest>();
-	constructor(
-		private readonly stays: number = GUESTS.stays,
-		/** Hears of each that has gone. */
-		private readonly left: (guest: Guest) => void = () => undefined,
-	) {}
+	constructor(private readonly stays: number = GUESTS.stays) {}
 
 	at(socket: Socket): Guest | undefined {
 		return this.all.get(nameOf(socket));
@@ -52,14 +48,13 @@ export class Guests {
 
 	came(socket: Socket): void {
 		const [name, from] = [nameOf(socket), socket.remoteAddress ?? ""];
-		const guest: Guest = { socket, from, device: null, unanswered: 0, asked: 0, leaves: null };
+		const guest: Guest = { socket, from, device: null, unanswered: 0, asked: false, leaves: null };
 		this.all.set(name, guest);
 		this.isStranger(guest);
 		socket.on("error", () => undefined);
 		socket.on("close", () => {
 			if (guest.leaves) clearTimeout(guest.leaves);
 			if (this.all.get(name) === guest) this.all.delete(name);
-			this.left(guest);
 		});
 		this.makeRoom(from);
 	}
@@ -98,7 +93,7 @@ export class Guests {
 		);
 		// Before one that is being answered, one that only holds on: but for the last, which has only come.
 		const leaves = (some: Guest[]): void => {
-			(some.slice(0, -1).find(({ asked }) => asked === 0) ?? some[0])?.socket.destroy();
+			(some.slice(0, -1).find(({ asked }) => !asked) ?? some[0])?.socket.destroy();
 		};
 		const own = strangers.filter((one) => one.from === from);
 		if (own.length > GUESTS.each) return leaves(own);

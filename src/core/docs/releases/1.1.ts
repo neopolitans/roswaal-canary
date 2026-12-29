@@ -10,9 +10,9 @@ import type { Release } from "../releases.js";
 export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-rc.33",
-		date: "2026-12-24",
+		date: "2026-12-29",
 		headline:
-			"Release candidate 33: gradient and curve editors, faster undo, and a key for Duplicate.",
+			"Release candidate 33: draw in 3D with Sketch, make with Sculpt, and look from every device you own.",
 		added: [
 			"**Gradients and curves** can be edited in Properties: the Color, Size, Transparency and more of ParticleEmitters, Beams, Trails and UIGradients. Drag stops and points, and the 3D view follows for particles and beams.",
 			"`Ctrl` + `D` duplicates what is picked in the place: `Cmd` + `D` on a Mac.",

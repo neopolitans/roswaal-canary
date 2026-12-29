@@ -164,6 +164,8 @@ export interface ExtensionManifest<Module = unknown> {
 	/** What those are called that it draws itself. */
 	own: Readonly<Record<string, SettingWords>>;
 	rows: readonly ExtensionRows[];
+	/** Another project is at `root` now, where the one before is gone: what is kept by that root was the other's. */
+	forgets?: (root: string) => Promise<void>;
 	/** What it does with the daemon's events, by event name. */
 	events?: Readonly<Record<string, (data: unknown) => void>>;
 	/** The extension itself. */

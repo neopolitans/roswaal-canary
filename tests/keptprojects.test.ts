@@ -386,6 +386,49 @@ describe("a folder on the disk, opened over a kept project", () => {
 	});
 });
 
+describe("a write that names the project it is of", () => {
+	const write = (tab: Tab, project: string | undefined, text: string) =>
+		tab.send({
+			kind: "request",
+			method: "PUT",
+			path: "/source",
+			query: {},
+			body: { wire: WIRE_VERSION, json: JSON.stringify({ path: "src/a.luau", text }) },
+			...(project === undefined ? {} : { project }),
+		});
+
+	it("is refused once another is open, and neither of them changes", async () => {
+		const tab = await visit();
+		await tab.zip("one", "return 1\n");
+		await tab.zip("two", "return 2\n");
+		const late = await write(tab, "/one", "return 'late'\n");
+		expect(late.status).toBe(409);
+		expect(late.payload).toMatchObject({ code: "project-changed", root: "/two" });
+		expect(await tab.read()).toBe("return 2\n");
+		expect((await write(tab, "/two", "return 3\n")).status).toBe(200);
+		expect(await tab.read()).toBe("return 3\n");
+		// Written, so that nothing of it waits into the next test's disk.
+		await tab.shelf();
+		expect(stored("one")?.files["/one/src/a.luau"]).toBe("return 1\n");
+	});
+
+	it("never lands in a folder on the disk, though that has the same name", async () => {
+		const tab = await visit();
+		await tab.zip("haven", "return 1\n");
+		const dir = new FakeDir("haven");
+		const text = (value: string) => new TextEncoder().encode(value) as never;
+		(await dir.getFileHandle("roswaal.json", { create: true })).data = text(CONFIG);
+		const src = await dir.getDirectoryHandle("src", { create: true });
+		(await src.getFileHandle("a.luau", { create: true })).data = text("return 'disk'\n");
+		const opened = await tab.send({ kind: "mount", handle: dir });
+		expect(opened.payload.root).toBe("/disk/haven");
+		expect((await write(tab, "/haven", "return 'late'\n")).status).toBe(409);
+		expect(dir.all()["src/a.luau"]).toBe("return 'disk'\n");
+		expect((await write(tab, "/disk/haven", "return 'own'\n")).status).toBe(200);
+		expect(dir.all()["src/a.luau"]).toBe("return 'own'\n");
+	});
+});
+
 describe("the one project kept before there were several", () => {
 	it("is moved whole, opened, and gone from where it was", async () => {
 		await oldSite();

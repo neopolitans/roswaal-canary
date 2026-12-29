@@ -280,6 +280,7 @@ export function requestOf(
 	if (typeof init.body === "string") body = { wire: WIRE_VERSION, json: init.body };
 	else if (init.body) ({ message: body, transfer } = messageOf(init.body));
 
+	const project = new Headers(init.headers).get("X-Roswaal-Project");
 	const message: ApiRequestMessage = {
 		kind: "request",
 		id,
@@ -289,6 +290,7 @@ export function requestOf(
 		path: parsed.pathname.replace(/^\/api/, ""),
 		query,
 		...(body ? { body } : {}),
+		...(project ? { project } : {}),
 	};
 	return { message, transfer };
 }

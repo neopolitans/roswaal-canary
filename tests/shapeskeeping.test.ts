@@ -10,6 +10,7 @@ import type { ShapeRead } from "../src/app/api.js";
 import type { InstanceStep } from "../src/app/placeHistory.js";
 import { PATH_STYLE, type PathShape, type Vec } from "../src/core/flow/recipe.js";
 import { fitted } from "../src/core/flow/recipeFit.js";
+import { POINT } from "../src/core/sketches/line.js";
 import { tidy } from "./flowshapes.js";
 
 const PLACE = "/temple|place.rbxl";
@@ -360,5 +361,57 @@ describe("shapes that Done put in the place", () => {
 		expect(await three.recover([])).toBe(1);
 		expect(three.own.opened).toEqual([]);
 		expect(three.own.from).toEqual([null]);
+	});
+});
+
+/** One deleted and a new one of its name: what was drawn in the old lay in the new, and kept it from being saved. */
+describe("a project where another was that is gone", () => {
+	it("starts with none of its shapes and none of its sketch, and leaves another project's", async () => {
+		const gone = await opened();
+		gone.draws(line(1));
+		gone.closed();
+		const now = await opened();
+		now.draws(line(2));
+		stored.set("roswaal.sketches.of:/temple|place.rbxl", '{"at":1}');
+		stored.set("roswaal.sketches.of:/temple-2|place.rbxl", '{"at":1}');
+		const { forgetDrawn } = await import("../src/extensions/placeEditor/app/forgetDrawn.js");
+		await forgetDrawn("/temple");
+		expect([...stored.keys()]).toEqual(["roswaal.sketches.of:/temple-2|place.rbxl"]);
+		const { sculptureOf } = await import("../src/extensions/placeEditor/app/shapes/keeping.js");
+		expect(sculptureOf(PLACE).shapes).toEqual([]);
+		expect(await now.recover()).toBe(0);
+	});
+
+	it("is not written over by a sketch that still waited", async () => {
+		await opened();
+		const { bookOf } = await import("../src/extensions/placeEditor/app/sketches/book.js");
+		const { forgetDrawn } = await import("../src/extensions/placeEditor/app/forgetDrawn.js");
+		const { EMPTY_SKETCH } = await import("../src/core/sketches/sketch.js");
+		const wrote = vi.fn(async () => "mark");
+		const keeping = () => ({ read: async () => null, write: wrote });
+		const book = bookOf("/temple", "place.rbxl", keeping);
+		await vi.waitFor(() => expect(book.ready).toBe(true));
+		book.takeUp({
+			pages: [
+				{
+					...{ id: 1, name: "Lines", hidden: false, paper: null },
+					layers: [
+						{
+							...{ id: 2, name: "Lines", strong: 1, hidden: false, locked: false },
+							lines: [
+								{
+									...{ kind: "ink" as const, colour: "#202020", wide: 1, strong: 1 },
+									points: new Float64Array([...Array(POINT * 2).keys()]),
+								},
+							],
+						},
+					],
+				},
+			],
+		});
+		await forgetDrawn("/temple");
+		await book.keep();
+		expect(wrote).not.toHaveBeenCalled();
+		expect(bookOf("/temple", "place.rbxl", keeping).sketch).toBe(EMPTY_SKETCH);
 	});
 });

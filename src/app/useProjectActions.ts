@@ -648,7 +648,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 			if (!picked) return;
 
 			if ("root" in picked) {
-				await loadProject(picked.root);
+				await loadProject(picked.root, false, false, "kept");
 				await importRojo("folder");
 				return;
 			}
@@ -672,7 +672,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 			if (ok !== true) return;
 
 			const made = await picked.initialise();
-			await loadProject(made.root);
+			await loadProject(made.root, false, false, "kept");
 			await importRojo("folder");
 		} catch (err) {
 			notify("That folder could not be opened", errorMessage(err));
@@ -896,7 +896,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 			const made = await makeProject({ name, target, place, where });
 			if (!made) return;
 			// Kept in this browser, it may take the name of one deleted from it.
-			await loadProject(made.root, false, false, where === "browser");
+			await loadProject(made.root, false, false, true);
 			setIntroOpen(false);
 		} catch (err) {
 			notify("The project could not be made", errorMessage(err));
@@ -930,7 +930,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 			if (!opened) return false;
 			// It was a project when it was remembered, and is not now.
 			if (!("root" in opened)) throw new Error(`${folder.name} is not a Roswaal project.`);
-			return loadProject(opened.root, false, true);
+			return loadProject(opened.root, false, true, "kept");
 		},
 		[loadProject, notify],
 	);

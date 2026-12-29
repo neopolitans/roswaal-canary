@@ -61,7 +61,7 @@ import {
 	writeSketch,
 } from "../../../../core/sketches/sketchFile.js";
 import { thingById } from "../../../../core/sketches/things.js";
-import { getKept, putKept } from "../shapes/keepStore.js";
+import { dropKept, getKept, keysKept, putKept } from "../shapes/keepStore.js";
 import { LayerRows, type PencilPage } from "../viewport/pencil.js";
 import { keptByHost } from "./sketchApi.js";
 import { onAfterUse, shownUsed } from "./used.js";
@@ -574,6 +574,12 @@ export class SketchBook {
 		await this.writing;
 	}
 
+	/** Its project is gone: it is written nowhere from here on. */
+	close(): void {
+		clearTimeout(this.timer);
+		this.problem = "The project is not there any more.";
+	}
+
 	/** Its place is out again: what could not be written meanwhile is. */
 	resume(): void {
 		this.soon(false);
@@ -701,6 +707,8 @@ function parted(sketch: Sketch, own: Sketch, lines: ReadonlySet<Float64Array>): 
 	};
 }
 
+/** What of a sketch the browser has is kept by its place, under this. */
+const NEAR = "roswaal.sketches.of:";
 const books = new Map<string, SketchBook>();
 // What becomes of used lines is one choice for every sketch.
 onAfterUse(() => {
@@ -737,7 +745,7 @@ export function bookOf(
 	const key = `${root}|${file}`;
 	let book = books.get(key);
 	if (!book) {
-		const name = `roswaal.sketches.of:${key}`;
+		const name = NEAR + key;
 		const near: BookNear = {
 			get: () => getKept(name),
 			put: (text) => putKept(name, text),
@@ -748,6 +756,15 @@ export function bookOf(
 		books.set(key, book);
 	}
 	return book;
+}
+/** Those of the project at `root` are gone, with it: another is there now, and none of them is written any more. */
+export async function forgetBooks(root: string): Promise<void> {
+	for (const [key, book] of books) {
+		if (!key.startsWith(`${root}|`)) continue;
+		book.close();
+		books.delete(key);
+	}
+	for (const key of await keysKept()) if (key.startsWith(`${NEAR}${root}|`)) await dropKept(key);
 }
 /** All of them written now: the page may be going, or what is written is about to be read. */
 export async function keepBooks(): Promise<void> {

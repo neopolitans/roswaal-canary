@@ -23,10 +23,10 @@ import { describe, expect, it } from "vitest";
 import {
 	createDaemon,
 	refusesConnection,
-	refusesRequest,
 	SECURITY_HEADERS,
 	trustedOrigins,
 } from "../src/server/app.js";
+import { refusesRequest } from "../src/server/projectGuard.js";
 import { TOKEN_HEADER } from "../src/server/token.js";
 
 /** The key the daemons here are made with, which `through` sends. */

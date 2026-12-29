@@ -113,6 +113,7 @@ import { GraphSettings } from "./GraphSettings.jsx";
 import { GraphTabs } from "./GraphTabs.jsx";
 import {
 	installLeaveQuestion,
+	installSettling,
 	installTakeOverQuestion,
 	keptTrouble,
 	NOT_HERE,
@@ -266,6 +267,7 @@ import type { SettingsAt } from "./settingsList.js";
 import { sharesElsewhere } from "./share/elsewhere.js";
 import { useShareOn } from "./share/on.js";
 import { openHomeShare } from "./share/open.js";
+import { keepSketches } from "./sketchKeeping.js";
 import { isStaleBuild, STALE_BUILD_MESSAGE } from "./staleBuild.js";
 import { sideKey, store, tabKey, useDocuments, useEditor, useOutline } from "./store.js";
 import { showToast, Toasts } from "./Toast.jsx";
@@ -1246,6 +1248,8 @@ export function App() {
 
 	/** `settleFile`, of the place and every model file open by itself: before the project is left. */
 	const settlePlace = useCallback(async (): Promise<boolean> => {
+		// What is drawn is asked about by nobody: it is kept, while its project is open.
+		await keepSketches();
 		if (!(await settleFile(null))) return false;
 		for (const side of store.getSides())
 			if (side.kind === "model" && !(await settleFile(side.doc.path))) return false;
@@ -1889,6 +1893,11 @@ export function App() {
 		}
 	}, [notify, saves, settlePlace]);
 
+	useEffect(() => {
+		installSettling(settleProject);
+		return () => installSettling(null);
+	}, [settleProject]);
+
 	/** The project open now, for `loadProject` to tell a switch from a reload. */
 	const openRoot = useRef<string | null>(null);
 	useEffect(() => {
@@ -1963,7 +1972,8 @@ export function App() {
 			const leaving = openRoot.current;
 			const left = abandoned.current;
 			abandoned.current = false;
-			if (!left && leaving !== root && !(await settleProject())) return false;
+			// Where the host has it open already, that was done before it had.
+			if (!left && !replaced && leaving !== root && !(await settleProject())) return false;
 			setBusy(typeof init === "object" ? "Making the project…" : "Opening project…");
 			let opened = false;
 			opening.current.asked++;
@@ -1989,10 +1999,9 @@ export function App() {
 				// What is open belongs to the project left, or to none (Home), or
 				// to the one this replaced, whose waiting writes are forgotten.
 				opened = true;
-				if (replaced) saves.drop("");
 				if (replaced || info.root !== leaving) {
 					const late = leaveDocuments();
-					if (late.length > 0 && !replaced)
+					if (late.length > 0)
 						showToast({
 							title: "Not everything was saved",
 							detail: `The last change to ${lateNames(late)} came while the other project was opening.`,
@@ -2007,6 +2016,8 @@ export function App() {
 				if (replaced === true || typeof init === "object") {
 					forgetPicture(info.root);
 					forgetPlaceCameras(info.root);
+					// And what was drawn in its places, which lay in the new one, and kept that from being saved.
+					for (const { forgets } of EXTENSIONS) await forgets?.(info.root).catch(() => undefined);
 				}
 				api.setProjectRoot(info.root);
 				openRoot.current = info.root;

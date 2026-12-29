@@ -462,6 +462,19 @@ export function askToLeave(name: string, why: string): Promise<boolean> {
 	return leaving ? leaving(name, why) : Promise.resolve(false);
 }
 
+/**
+ * Writes what the open project still holds, before a folder on the disk takes
+ * its place: once it has, that would be written into the folder. False to stay.
+ */
+let settling: (() => Promise<boolean>) | null = null;
+
+export function installSettling(settle: typeof settling): void {
+	settling = settle;
+}
+
+/** True at the start, with no editor and nothing to write yet. */
+export const settleOpen = async (): Promise<boolean> => (settling ? settling() : true);
+
 /** Asked before a project is taken from another tab that has it open. */
 let taking: ((root: string | undefined) => Promise<boolean>) | null = null;
 

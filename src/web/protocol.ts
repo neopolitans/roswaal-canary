@@ -26,6 +26,8 @@ export interface ApiRequestMessage {
 	query: Record<string, string>;
 	/** The body, packed; absent for a request with none. */
 	body?: WireMessage;
+	/** The project it is of, by its root, as the daemon is told in a header. */
+	project?: string;
 }
 
 export interface ApiResponseMessage {

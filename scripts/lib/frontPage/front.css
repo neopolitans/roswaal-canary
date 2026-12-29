@@ -122,6 +122,11 @@ h1,h2{margin:0;font-weight:900;line-height:1.02;text-wrap:balance;letter-spacing
    measure, else .7 of the type's size, which is the page's types' own. Its outline does not count. The gap has grown with it. */
 #h0,.name{align-items:baseline!important;gap:.34em!important}
 #h0 svg,.name svg{width:auto;height:.7em;height:1cap;aspect-ratio:480.09/247.97;flex:none}
+/* the four tags' signs, the app's own (its icons.tsx: sketch, shapes, instance, graph), in the words' colour */
+.badges a svg{width:1.1em;height:1.1em;margin-right:.4em;flex:none}
+/* on a phone the four keep their one row: a little less air beside the words, the height as it was */
+@media (max-width:430px){#s0 .badges{gap:5px}#s0 .badges a{padding:0 7px;letter-spacing:.04em}#s0 .badges a svg{margin-right:.28em}}
+@media (max-width:375px){#s0 .badges{gap:4px}#s0 .badges a{padding:0 5px;letter-spacing:.02em}#s0 .badges a svg{margin-right:.2em}}
 
 /* the site's own: a slim strip under the last stop for what a foot says; and in a build on one's own machine, what is shown and why */
 .foot{position:relative;z-index:2;scroll-snap-align:end;margin:0;padding:16px var(--pad) calc(58px + env(safe-area-inset-bottom));background:var(--deep);border-top:1px solid #ffffff1f;font-size:12px;line-height:1.55;color:#b9cfdc}

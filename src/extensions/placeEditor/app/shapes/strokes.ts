@@ -31,6 +31,8 @@ export interface HandChoice {
 	press: boolean;
 	/** -1 for a light hand to 1 for a heavy one. */
 	soft: number;
+	/** A sketch's line begun with the pen at rest starts as hard as that was pressed when it left, and not as it first touched. */
+	firmStart: boolean;
 	/** How much it counts that it is laid down, 0 for nothing to 2: its pieces lift, and a pencil shades. */
 	lean: number;
 	/** How much of the paper a pencil's line leaves to be seen, 0 to 1. */
@@ -38,7 +40,14 @@ export interface HandChoice {
 	/** How far what it draws comes after it: a level of `core/sketches/steady.ts`. */
 	steady: number;
 }
-export const HAND: HandChoice = { press: true, soft: 0, lean: 1, grain: 0.5, steady: 0 };
+export const HAND: HandChoice = {
+	press: true,
+	soft: 0,
+	firmStart: false,
+	lean: 1,
+	grain: 0.5,
+	steady: 0,
+};
 
 /** What of a pen is used, kept in this browser. */
 export interface PenChoice extends HandChoice {

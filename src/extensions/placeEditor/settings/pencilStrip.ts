@@ -8,13 +8,12 @@
  * It has a small WebGL2 of its own, there only while the page is open.
  */
 
-import type { Paper, SketchLine } from "../../../core/sketches/sketch.js";
+import type { SketchLine } from "../../../core/sketches/sketch.js";
 import type { HandEvent } from "../app/shapes/hands.js";
 import { type HandKind, handOf, penOf } from "../app/shapes/pen.js";
-import type { V3 } from "../app/shapes/strokes.js";
 import { SketchMarks } from "../app/sketches/marks.js";
 import { SteadiedStroke } from "../app/sketches/steadied.js";
-import { type Pencil, SketchStroke, type StrokeView } from "../app/sketches/stroke.js";
+import { type Pencil, SketchStroke } from "../app/sketches/stroke.js";
 import { lookAt, multiply, perspective } from "../app/viewport/math.js";
 import {
 	DEEP_FS_GLSL,
@@ -29,9 +28,8 @@ import {
 	VEIL_FS_GLSL,
 } from "../app/viewport/pencil.js";
 import { PencilGl, type PencilPrograms } from "../app/viewport/pencilGl.js";
+import { AWAY, flatSheet } from "./lineStart.js";
 
-/** How far before the sheet the eye is, in studs, of which one is a pixel there. */
-const AWAY = 1000;
 /** The most hands kept: the oldest goes first. */
 const MOST = 16;
 /** A stabiliser's tip goes so far behind the clock, in milliseconds, as in Sketch. */
@@ -129,28 +127,10 @@ export class PencilStrip {
 
 	// -- what it is drawn on -----------------------------------------------------------------------
 
-	/** Places are from its own corner, wherever that is on the page. */
-	private get view(): StrokeView {
-		const [wide, high] = this.size;
-		return {
-			eye: [0, 0, AWAY],
-			back: [0, 0, 1],
-			ray: (x, y): V3 => [(x - wide / 2) / AWAY, (high / 2 - y) / AWAY, -1],
-			pixel: 1 / AWAY,
-			deep: () => null,
-			page: ([x, y]) => [wide / 2 + x, high / 2 - y],
-			corner: (x, y) => [x, y],
-		};
-	}
 	private lineOf(kind: HandKind): SketchStroke | SteadiedStroke {
 		const pen = { ...penOf(kind), hold: false };
-		const [wide, high] = this.size;
-		const paper: Paper = {
-			...{ at: [0, 0, 0], right: [1, 0, 0], up: [0, 1, 0] },
-			size: [wide, high],
-			solid: 0,
-		};
-		const asked = [this.view, paper, this.pencil, pen, kind !== "hand", null] as const;
+		const { view, paper } = flatSheet(...this.size);
+		const asked = [view, paper, this.pencil, pen, kind !== "hand", null] as const;
 		return pen.steady > 0 ? new SteadiedStroke(...asked) : new SketchStroke(...asked);
 	}
 
@@ -335,10 +315,13 @@ export function firstLines(kind: HandKind, wide: number, high: number): Drawn[] 
 	const line = (
 		n: number,
 		to: (t: number) => readonly [x: number, y: number, press: number, altitude?: number],
+		/** How many places the pen rests for as it is put down, pressed harder and harder. */
+		rests = 0,
 	): Drawn => ({
 		kind,
-		hand: Array.from({ length: n + 1 }, (_, i) => {
-			const [x, y, press, altitude = 1.2] = to(i / n);
+		hand: Array.from({ length: n + rests + 1 }, (_, i) => {
+			const [x, y, own, altitude = 1.2] = to(Math.max(0, i - rests) / n);
+			const press = i < rests ? (own * i) / rests : own;
 			return {
 				...{ type: "pointermove", pointerId: 1, button: 0, buttons: 1 },
 				...{ ctrlKey: false, metaKey: false, shiftKey: false, altKey: false },
@@ -352,12 +335,16 @@ export function firstLines(kind: HandKind, wide: number, high: number): Drawn[] 
 	});
 	const [from, long] = [Math.max(wide * 0.045, 12 + 30 * s), wide * 0.36];
 	return [
-		line(220, (t) => {
-			const a = t * Math.PI * 11;
-			const tall = 40 * s * (0.72 + 0.28 * Math.sin(a / 2 + 0.6));
-			const x = from + long * t + 15 * s * (Math.cos(a) - 1);
-			return [x, middle - 6 * s - tall * Math.sin(a), 0.56 + 0.26 * Math.cos(a)];
-		}),
+		line(
+			220,
+			(t) => {
+				const a = t * Math.PI * 11;
+				const tall = 40 * s * (0.72 + 0.28 * Math.sin(a / 2 + 0.6));
+				const x = from + long * t + 15 * s * (Math.cos(a) - 1);
+				return [x, middle - 6 * s - tall * Math.sin(a), 0.56 + 0.26 * Math.cos(a)];
+			},
+			5,
+		),
 		line(110, (t) => [
 			from + long * t,
 			middle + 56 * s + 5 * s * Math.sin(t * 5),

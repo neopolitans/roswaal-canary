@@ -197,7 +197,14 @@ export const CATEGORIES: readonly Category[] = [
 				groups: [
 					{
 						title: "Your Pen",
-						ids: ["pencilTry", "pencilPressure", "pencilLean", "pencilGrain", "pencilSteady"],
+						ids: [
+							"pencilTry",
+							"pencilPressure",
+							"pencilStart",
+							"pencilLean",
+							"pencilGrain",
+							"pencilSteady",
+						],
 					},
 				],
 			},

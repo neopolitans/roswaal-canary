@@ -25,7 +25,7 @@ export const handName = (kind: HandKind): string =>
 				: "Mouse";
 
 const percent = (v: number) => `${Math.round(v * 100)}%`;
-export type PencilField = Exclude<keyof HandChoice, "press">;
+export type PencilField = Exclude<keyof HandChoice, "press" | "firmStart">;
 export const PENCIL_FIELDS: Readonly<
 	Record<PencilField, { min: number; max: number; step: number; said: (v: number) => string }>
 > = {
@@ -63,6 +63,13 @@ export function PencilFields({ hand }: { hand: HandKind }) {
 				/>
 			)}
 			{hand !== "hand" && own.press && penDeaf.yes && <p>{deafNote()}</p>}
+			{hand !== "hand" && own.press && (
+				<TickRow
+					label="Start lines as pressed"
+					on={own.firmStart}
+					set={(firmStart) => choosePen(hand, { firmStart })}
+				/>
+			)}
 			{fieldsOf(hand)
 				.filter((field) => field !== "soft" || own.press)
 				.map((field) => {

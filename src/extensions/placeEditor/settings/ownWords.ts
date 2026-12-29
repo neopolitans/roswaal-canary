@@ -49,6 +49,12 @@ export const PENCIL = {
 		words: ["press for darker", "sensitivity", "soft to firm", "curve", "pen", "stylus"],
 		beside: "pencilTry",
 	},
+	pencilStart: {
+		title: "Line Start",
+		help: "How a line begins when you press before you move. If you are moving already, it always begins fine.",
+		words: ["tapered", "as pressed", "taper", "thin", "firm", "begin", "pressure", "pen", "stylus"],
+		beside: "pencilTry",
+	},
 	pencilLean: {
 		title: "Lean",
 		help: "How broad it shades when you lay it down.",

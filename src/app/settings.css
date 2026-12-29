@@ -575,6 +575,44 @@
 	text-align: right;
 }
 
+/* Line Start: each choice under the line it makes. */
+.pencil-starts {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 6px;
+	width: 260px;
+	max-width: 100%;
+}
+
+.pencil-starts > button {
+	display: grid;
+	justify-items: center;
+	gap: 2px;
+	padding: 5px 8px 6px;
+	font: inherit;
+	color: var(--fg);
+	background: var(--bg-input);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	cursor: pointer;
+}
+
+.pencil-starts > button.on {
+	background: color-mix(in srgb, var(--accent) 22%, var(--bg-input));
+	border-color: var(--accent);
+}
+
+.pencil-starts > button:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+
+.pencil-starts svg {
+	width: 100%;
+	max-width: 116px;
+	fill: currentColor;
+}
+
 .pencil-slide {
 	width: 260px;
 	max-width: 100%;
@@ -601,6 +639,7 @@
 }
 
 @media (max-width: 640px) {
+	.pencil-starts,
 	.pencil-slide {
 		width: 100%;
 	}

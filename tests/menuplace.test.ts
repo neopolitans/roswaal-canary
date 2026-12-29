@@ -5,9 +5,12 @@
  * window from the last rows of Output, taking Delete with it.
  */
 
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
-import { besideRow, fitOnScreen, hangFrom, seenHeight } from "../src/app/menuPlace.js";
+import { LAYER } from "../src/app/layers.js";
+import { besideRow, fitOnScreen, hangFrom, menuLayer, seenHeight } from "../src/app/menuPlace.js";
 
 const view = { width: 1728, height: 1117 };
 const menu = { width: 174, height: 120 };
@@ -146,5 +149,38 @@ describe("a submenu beside its row", () => {
 		expect(
 			besideRow({ top: 400 }, { left: 90, right: 290 }, size, { width: 390, height: 844 }),
 		).toBeNull();
+	});
+});
+
+/** A menu is drawn beside its button's window on the page, and not in it: only its layer puts it over that. */
+describe("the layer of a menu", () => {
+	/** A button in these, from the outermost in: each its position and z-index. */
+	const within = (...of: [string, string][]) => {
+		let at: { style: object; parentElement: unknown } | null = null;
+		for (const [position, zIndex] of [...of, ["static", "auto"]])
+			at = { style: { position, zIndex }, parentElement: at };
+		return menuLayer(at as unknown as Element, ((el: { style: object }) => el.style) as never);
+	};
+
+	it("is the menus' own over the editor, the projects panel and at a point", () => {
+		expect(menuLayer(null)).toBe(LAYER.menu);
+		expect(within()).toBe(LAYER.menu);
+		expect(within(["fixed", "68"], ["absolute", "1"])).toBe(LAYER.menu);
+		// High only within its own part of the editor.
+		expect(within(["relative", "0"], ["absolute", "1000"])).toBe(LAYER.menu);
+	});
+
+	it("is over Settings and every dialog, for a button in one", () => {
+		const sources = ["SettingsPanel", "Dialog", "AddPackageDialog", "ValuePicker", "LegalNotice"];
+		for (const name of sources) {
+			const source = readFileSync(new URL(`../src/app/${name}.tsx`, import.meta.url), "utf8");
+			const above = Number(/style=\{\{ zIndex: LAYER\.menu \+ (\d) \}\}/.exec(source)?.[1]);
+			const layer = LAYER.menu + above;
+			expect(within(["fixed", String(layer)], ["relative", "2"]), name).toBeGreaterThan(layer);
+		}
+	});
+
+	it("is over the menu, for a submenu of one in Settings", () => {
+		expect(within(["fixed", String(LAYER.menu + 2)])).toBe(LAYER.menu + 3);
 	});
 });

@@ -142,7 +142,15 @@ export function HandTools({
 	}
 	const close = () => setOpen(null);
 	if (open.what === "menu")
-		return <HandMenu mode={mode} parts={menu()} from={open.at ?? handAt()} onClose={close} />;
+		return (
+			<HandMenu
+				mode={mode}
+				parts={menu()}
+				from={open.at ?? handAt()}
+				keyed={open.keyed}
+				onClose={close}
+			/>
+		);
 	if (open.what === "ring") {
 		const { nth = 0, held } = open;
 		const from = open.at ?? held ?? handAt();

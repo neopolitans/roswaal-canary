@@ -50,6 +50,8 @@ export interface HeldHost {
 	 * that does something of its own with it, the view's.
 	 */
 	button: "held" | "own";
+	/** Space tapped, or held still, is for something there: a pen in the air waits a little before it turns the view. */
+	taps?: boolean;
 }
 
 /** How far a press with a pen's button goes before it is no press for a menu, in pixels. */
@@ -66,6 +68,12 @@ export const AIR_SLOP = 6;
  * sooner they open the search, however far the pen went.
  */
 export const AIR_WAIT = 250;
+/**
+ * Space by itself is tapped or held still for the menu at the hand, which a pen
+ * over the view must not take for a turn of it. Gone this far, in pixels, it is
+ * one, however soon.
+ */
+export const AIR_FAR = 24;
 /** The button of a pen, in `buttons`. */
 const BARREL = 2;
 
@@ -85,6 +93,8 @@ export class HeldPointer {
 		/** It has not gone far enough yet to be meant, nor been held long enough. */
 		still: boolean;
 		since: number;
+		/** It has been over the view for as long as a tap takes. */
+		settled: boolean;
 		/** Down, it is a press until it has gone as far as a drag. */
 		waits: boolean;
 	} | null = null;
@@ -139,7 +149,7 @@ export class HeldPointer {
 		air: boolean,
 		barrel: boolean,
 	) {
-		const still = air && !barrel && shiftKey;
+		const still = air && !barrel && (shiftKey || !!this.host.taps);
 		this.now = {
 			id,
 			x,
@@ -151,6 +161,7 @@ export class HeldPointer {
 			way: 0,
 			still,
 			since,
+			settled: false,
 			waits: barrel && !air,
 		};
 	}
@@ -170,8 +181,21 @@ export class HeldPointer {
 		const dy = e.clientY - now.y;
 		now.way = Math.max(now.way, Math.hypot(e.clientX - now.at.x, e.clientY - now.at.y));
 		if (now.still) {
-			if (now.way < AIR_SLOP) return true;
-			if (heldMove(e) === "move" && e.timeStamp - now.since < AIR_WAIT) {
+			const young = e.timeStamp - now.since < AIR_WAIT;
+			const does = heldMove(e);
+			if (does === "turn" && (young ? now.way < AIR_FAR : !now.settled)) {
+				// What it wandered so far was the other hand's: from here on it is meant.
+				if (!young) {
+					now.settled = true;
+					now.at = { x: e.clientX, y: e.clientY };
+					now.way = 0;
+				}
+				now.x = e.clientX;
+				now.y = e.clientY;
+				return true;
+			}
+			if (now.way < AIR_SLOP && does !== "zoom") return true;
+			if (does === "move" && young) {
 				// From where it is by then: the view does not jump to make up for it.
 				now.x = e.clientX;
 				now.y = e.clientY;

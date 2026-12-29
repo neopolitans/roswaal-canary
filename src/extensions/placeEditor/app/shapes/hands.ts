@@ -25,7 +25,9 @@
  */
 
 import {
+	AIR_FAR,
 	AIR_SLOP,
+	AIR_WAIT,
 	type HeldMove,
 	heldMove,
 	heldZoom,
@@ -146,6 +148,8 @@ interface Press {
 	/** Past its slop: a drag, and no tap. */
 	far: boolean;
 	slop: number;
+	/** Space alone, by a pen in the air: it may be only tapped, or held still for the menu (`handKey.ts`). */
+	settles?: boolean;
 	/** What it does as it moves. */
 	does: "line" | "grip" | "turn" | "view";
 	/** Turning the view, with other keys it moves it or zooms: which was last, and where it was as that began. */
@@ -366,8 +370,9 @@ export class Hands {
 					way: 0,
 					// With Shift as well, a hand that is not quite still is not moving it: see AIR_SLOP.
 					// And its button alone may be only tapped.
-					far: !e.shiftKey && !button,
-					slop: e.shiftKey ? AIR_SLOP : button ? TAPPED.far : 0,
+					far: false,
+					slop: button && !e.shiftKey ? TAPPED.far : AIR_SLOP,
+					settles: !e.shiftKey && !button,
 					does: "turn",
 					by: null,
 					at: { x: e.clientX, y: e.clientY },
@@ -401,6 +406,20 @@ export class Hands {
 		const { press } = this;
 		if (!press || press.id !== e.pointerId) return !me.view;
 		press.way = Math.max(press.way, Math.hypot(me.x - press.x, me.y - press.y));
+		if (press.settles) {
+			const does = heldMove(e);
+			const young = this.now() - press.since < AIR_WAIT;
+			if (does === "turn" && young && press.way < AIR_FAR) return true;
+			press.settles = false;
+			if (does === "zoom") press.way = press.slop;
+			// What it wandered so far was the other hand's: from here on it is meant.
+			else if (does === "turn" && !young) {
+				press.x = press.at.x = me.x;
+				press.y = press.at.y = me.y;
+				press.way = 0;
+				return true;
+			}
+		}
 		const first = !press.far && press.way >= press.slop;
 		if (first) press.far = true;
 		switch (press.does) {

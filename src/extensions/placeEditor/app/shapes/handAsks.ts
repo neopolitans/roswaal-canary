@@ -7,8 +7,8 @@ export type HandAsk =
 	/** `held`: by a pointer that is still down, from where it is. `at`: there, and not where the hand was last. */
 	| { what: "ring"; held?: { id: number; x: number; y: number }; at?: { x: number; y: number } }
 	| { what: "size" | "second" }
-	/** Everything the mode has, round the hand. `at`: there, as for the ring. */
-	| { what: "menu"; at?: { x: number; y: number } };
+	/** Everything the mode has, round the hand. `at`: there, as for the ring. `keyed`: its key is still down. */
+	| { what: "menu"; at?: { x: number; y: number }; keyed?: boolean };
 
 /** A tap of the pen's button, or a click of the mouse's right one, in a mode that draws. */
 export const ringAtHand = (x: number, y: number): void => askHand({ what: "ring", at: { x, y } });

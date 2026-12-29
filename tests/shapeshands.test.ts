@@ -1,6 +1,7 @@
 /** Whose each pointer is while shapes are drawn: `shapes/hands.ts`. */
 
 import { beforeEach, describe, expect, it } from "vitest";
+import { viewMoves } from "../src/app/heldView.js";
 import {
 	type HandEvent,
 	Hands,
@@ -137,6 +138,19 @@ describe("a mouse", () => {
 		move(1, "mouse", 14, 1, { shiftKey: true });
 		up(1, "mouse", 14, 1);
 		expect(did()).toEqual(["turn 10,0", "pan 4,1"]);
+	});
+
+	it("waits for a pen in the air that shakes with Space held, as that may be for the menu, and turns once it is meant", () => {
+		const air = { button: -1, buttons: 0 };
+		hands.holdSpace(true);
+		did();
+		const [begun, before] = [now, viewMoves()];
+		for (; now < begun + 800; now += 20) move(1, "pen", now % 40 ? 3 : 0, 0, air);
+		expect([did(), viewMoves()]).toEqual([["hover off"], before]);
+		// From where it had wandered to, which was 3.
+		move(1, "pen", 12, 0, air);
+		move(1, "pen", 15, 0, air);
+		expect(did()).toEqual(["turn 9,0", "turn 3,0"]);
 	});
 
 	it("goes from turning to moving to zooming as the keys change, and zooms where that began", () => {

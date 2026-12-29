@@ -1,6 +1,7 @@
 /**
  * The menu round the pointer: all a mode has, where the hand is, so that nobody
- * goes to the bars. Its key opens it and puts it away; a letter chooses.
+ * goes to the bars. Its key opens it and puts it away; a letter chooses. Opened
+ * by its key held, it takes what the hand is on as that is let go of.
  */
 
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -18,20 +19,26 @@ const NAMES: Readonly<Record<RingMode, string>> = {
 	sculpt: "Sculpt",
 	sketch: "Sketch",
 };
+/** How far a hand goes that is meant to stay, in pixels. */
+const STILL = 20;
 /** What was used last in each mode, under the pointer as it opens again. */
 const last: Partial<Record<RingMode, string>> = {};
 
 export function HandMenu({
 	mode,
 	parts,
-	from,
+	from: opened,
+	keyed = false,
 	onClose,
 }: {
 	mode: RingMode;
 	parts: HandMenuParts;
 	from: { x: number; y: number };
+	/** Its key is still down. */
+	keyed?: boolean;
 	onClose: () => void;
 }) {
+	const [from] = useState(opened);
 	const { modes, over, under, view, own } = parts;
 	const all = [...over, ...own, ...view, ...under];
 	const { keys, at: letters } = handKeys(parts);
@@ -84,15 +91,35 @@ export function HandMenu({
 			// A letter that is nobody's leaves it open; Esc and its own key put it away.
 			else if (e.key === "Escape" || e.key === " ") onClose();
 		};
+		let hand: { x: number; y: number } | null = null;
+		const moved = (e: PointerEvent) => {
+			if (hand || Math.hypot(e.clientX - from.x, e.clientY - from.y) > STILL)
+				hand = { x: e.clientX, y: e.clientY };
+		};
+		// Let go of with the hand where it was, it stays open to be read.
+		const up = (e: KeyboardEvent) => {
+			if (e.key !== " ") return;
+			removeEventListener("keyup", up, true);
+			if (!hand) return;
+			const on = document.elementFromPoint(hand.x, hand.y)?.closest("button");
+			if (on && box.current?.contains(on)) on.click();
+			else latest.current.onClose();
+		};
+		if (keyed) {
+			addEventListener("pointermove", moved, true);
+			addEventListener("keyup", up, true);
+		}
 		const lost = () => latest.current.onClose();
 		addEventListener("keydown", key, true);
 		addEventListener("blur", lost);
 		return () => {
 			removeEventListener("keydown", key, true);
+			removeEventListener("pointermove", moved, true);
+			removeEventListener("keyup", up, true);
 			removeEventListener("blur", lost);
 			if (opener?.isConnected) opener.focus({ preventScroll: true });
 		};
-	}, []);
+	}, [from, keyed]);
 
 	const letterOf = (tool: Tool) => letters.get(tool.id) ?? -1;
 	const button = (tool: Tool, className: string, inside: ReactNode) => (

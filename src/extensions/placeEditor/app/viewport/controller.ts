@@ -6993,6 +6993,7 @@ export class ViewportController {
 					{
 						on: () => !this.away && this.view !== null,
 						button: "own",
+						taps: true,
 						turn: (dx, dy, button) => {
 							// As it does with the pen down.
 							if (button) this.look(dx, dy);

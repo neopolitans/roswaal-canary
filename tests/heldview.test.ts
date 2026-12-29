@@ -359,6 +359,39 @@ describe("Shift and Space let go of", () => {
 		held.move(at(11, 10, HOVER));
 		expect(did()).toEqual(["turn 1,0"]);
 	});
+
+	describe("where a tap of Space is for the menu at the hand", () => {
+		const pen = (x: number, ms: number, more: Partial<HeldEvent> = {}) =>
+			held.move(at(x, 0, { ...HOVER, timeStamp: ms, ...more }));
+		beforeEach(() => {
+			held = new HeldPointer({ ...host("own"), taps: true });
+			held.space = true;
+		});
+		it("wait for a pen in the air that shakes, and it stays the menu's", () => {
+			const before = viewMoves();
+			for (let ms = 0; ms < 900; ms += 20) pen(ms < 200 ? ms / 20 : 10 + (ms % 3), ms);
+			expect(did()).toEqual([]);
+			expect(viewMoves()).toBe(before);
+		});
+		it("turn it once it is meant, soon or late, with no jump", () => {
+			pen(0, 0);
+			pen(20, 40);
+			pen(30, 60);
+			pen(35, 80);
+			expect(did()).toEqual(["turn 10,0", "turn 5,0"]);
+			held.leave();
+			pen(0, 1000);
+			pen(15, 1300);
+			pen(23, 1320);
+			pen(25, 1340);
+			expect(did()).toEqual(["turn 8,0", "turn 2,0"]);
+		});
+		it("zoom at once with Ctrl, which is no tap of Space", () => {
+			pen(0, 0, { ctrlKey: true });
+			pen(1, 20, { ctrlKey: true });
+			expect(did()).toHaveLength(1);
+		});
+	});
 });
 
 describe("Alt, which by itself opens the browser's menu", () => {

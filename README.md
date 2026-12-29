@@ -112,7 +112,7 @@ required. Four of its examples ask for credit, under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): Aemoria, Aemoria (Low Detail),
 Cliffside Haven Sketches and Quiet Shrine, by MayLizbeth and Claude. So does
 Aemoria herself wherever she stands in Roswaal: on the front page, in its film
-and in its pictures.
+and in its pictures. The same goes for every earlier commit.
 What is someone else's keeps its own terms: the icons (Material
 Symbols, Apache-2.0), three of the seven colour schemes (MIT), and the
 open-source packages each build bundles, with Node.js in the release binaries.

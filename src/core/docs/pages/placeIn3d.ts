@@ -513,7 +513,7 @@ export function placeEditorEditingPage(): DocPage {
 					],
 					[
 						"Move a part or a model onto a surface",
-						"Drag it, with any tool: it rests on what is under the pointer, Terrain too, and turns flush with a sloped part. A finger drags only what is picked",
+						"Drag it, with any tool: it rests on what is under the pointer, Terrain too, and turns flush with a sloped part. A Model stays on its ground past others of its size: to set it on one, hold still over it for a moment. A finger drags only what is picked",
 					],
 					[
 						"Drag it at its own height",

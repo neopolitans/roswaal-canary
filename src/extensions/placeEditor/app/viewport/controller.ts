@@ -206,11 +206,13 @@ import {
 	lampMode,
 } from "./depthChoice.js";
 import {
+	apply,
 	type DragStart,
 	dragMove,
 	IDENTITY,
 	type Mat3,
 	type MovingScene,
+	moved,
 	movedScene,
 	moveRow,
 	movingScene,
@@ -361,6 +363,7 @@ import { sketchbookNotes } from "./sketchbook.js";
 import { SOAK_FRAMES, type SoakResult, type SoakWindow } from "./soak.js";
 import { clampSpeed, SPEED_NOTCH } from "./speed.js";
 import { ssrNotes } from "./ssr.js";
+import { type Face, hasToBeMeant, Meaning } from "./standing.js";
 import { beginStart, endStart, logStep, startOpen, takeShaderTrace } from "./startLog.js";
 import {
 	frameFigures,
@@ -558,6 +561,8 @@ export function lighterDefaults(): boolean {
 /** Automatic's largest sun shadow map where the GPU shares 4 GB or less: see shadowMapFor. */
 const LOW_MEMORY_SHADOW_MAP = 1024;
 const DRAG = 6;
+/** So many parts a dragged Model looks through for what it goes on, at most. */
+const THROUGH = 48;
 /** How far a drag looks for Terrain under the pointer, in studs. */
 const GROUND_REACH = 4000;
 
@@ -891,6 +896,8 @@ interface Dragging {
 		asked: string;
 		last: { point: number[]; normal: number[] } | null;
 	};
+	/** What the pointer has to be held still on before a Model goes on it: see standing.ts. */
+	meaning?: Meaning;
 }
 
 /** Studs a second at 1×: a walk across M103's tank in about half a second. */
@@ -3896,21 +3903,12 @@ export class ViewportController {
 		const d = this.rayAt(x - box.left, y - box.top, box);
 		const { plane } = this.state.snap;
 		// The bar's Plane: across the level it was taken hold of, whatever is under the pointer.
-		const hit = plane ? null : rayHit(drag.base.place, eye, d, (id) => drag.ids.has(id));
-		const ground = plane || hit ? null : this.groundUnder(drag, eye, d);
+		const land = plane ? null : this.landUnder(eye, d);
+		const face = plane ? null : this.faceUnder(drag, eye, d, land?.t ?? Number.POSITIVE_INFINITY);
+		const ground = land ?? (plane || face ? null : this.groundUnder(drag, eye, d));
 		let surface: Surface;
-		if (hit) {
-			const row = this.words.get(hit.id);
-			surface = {
-				point: eye.map((v, a) => v + d[a] * hit.t),
-				normal: hit.normal,
-				axes: row
-					? [0, 1, 2].map((j) => unit([row[j * 3], row[j * 3 + 1], row[j * 3 + 2]], j))
-					: WORLD,
-				origin: row ? [row[9], row[10], row[11]] : [0, 0, 0],
-				rest: true,
-				align: true,
-			};
+		if (face) {
+			surface = { ...face, rest: true, align: true };
 		} else if (ground) {
 			// Terrain under the pointer: set down on it, square to the world's grid.
 			surface = {
@@ -3939,7 +3937,80 @@ export class ViewportController {
 	}
 
 	/**
-	 * Terrain under the pointer, for a drag over no part: the host's answer
+	 * Terrain under the pointer as it is drawn, at once and in a second view
+	 * too, which may not ask the host for it; null for none, or none drawn yet.
+	 */
+	private landUnder(
+		eye: number[],
+		d: number[],
+	): { t: number; point: number[]; normal: number[] } | null {
+		if (this.alone || !this.terrain.land.some) return null;
+		const most = (GROUND_REACH + stoodBack()) / (Math.hypot(d[0], d[1], d[2]) || 1);
+		const hit = this.terrain.land.hit(eye, d, most, true);
+		return hit && { t: hit.t, point: eye.map((v, a) => v + d[a] * hit.t), normal: hit.normal };
+	}
+
+	/**
+	 * The part's face under the pointer that what is dragged goes on, no
+	 * further off than `most`, where Terrain hides what is behind it. For a
+	 * Model not each it meets: see standing.ts. Behind where the Model stood as
+	 * it was taken hold of nothing is seen, and so nothing is meant.
+	 */
+	private faceUnder(
+		drag: Dragging,
+		eye: number[],
+		d: number[],
+		most: number,
+	): (Face & { origin: number[] }) | null {
+		const { place } = drag.base;
+		const own = drag.ids.size > 1 && !drag.start.byPivot;
+		const { box } = drag.start;
+		const now = {
+			cols: box.cols.map((col) => apply(drag.move.r, col)),
+			centre: moved(drag.move, box.centre),
+		};
+		const passed = new Set<number>();
+		let on: number | null = null;
+		let found: (Face & { origin: number[] }) | null = null;
+		let hidden = Number.POSITIVE_INFINITY;
+		while (passed.size < THROUGH) {
+			const hit = rayHit(place, eye, d, (id) => drag.ids.has(id) || passed.has(id));
+			if (!hit || hit.t > most) break;
+			const row = this.words.get(hit.id);
+			const cols = row ? [0, 1, 2].map((j) => [row[j * 3], row[j * 3 + 1], row[j * 3 + 2]]) : WORLD;
+			const face = {
+				point: eye.map((v, a) => v + d[a] * hit.t),
+				normal: hit.normal,
+				cols,
+				axes: row ? cols.map((col, j) => unit(col, j)) : WORLD,
+				origin: row ? [row[9], row[10], row[11]] : [0, 0, 0],
+			};
+			if (own && row && hasToBeMeant(now, face)) {
+				if (passed.size === 0)
+					hidden = rayHit(place, eye, d, (id) => !drag.ids.has(id))?.t ?? hidden;
+				const whose = this.clickTarget(hit.id, "top");
+				if (hit.t < hidden) on ??= whose;
+				if (on === whose && hit.t < hidden && drag.meaning?.isMeant(whose)) {
+					found = face;
+					break;
+				}
+				passed.add(hit.id);
+				continue;
+			}
+			found = face;
+			break;
+		}
+		if (own) {
+			drag.meaning ??= new Meaning();
+			drag.meaning.at(on, drag.at.x, drag.at.y, () => {
+				if (this.drag === drag) this.dragTo(drag.at.x, drag.at.y);
+			});
+		}
+		return found;
+	}
+
+	/**
+	 * Terrain under the pointer where it is not drawn yet, for a drag over no part: the host's answer
 	 * (`GET /place/terrain/hit`) to the last ray asked, which a frame or so
 	 * behind the pointer is. The next ray is asked as each answer comes, and
 	 * the drag set down again on it. Null with no Terrain, or no answer yet.
@@ -4046,6 +4117,7 @@ export class ViewportController {
 		if (this.state.tiling) return this.state.tiling.drop();
 		const drag = this.drag;
 		if (!drag) return false;
+		drag.meaning?.stop();
 		this.drag = null;
 		this.drawSweep();
 		this.drawReadout();
@@ -4060,6 +4132,7 @@ export class ViewportController {
 		this.state.tiling?.release();
 		const drag = this.drag;
 		if (!drag) return;
+		drag.meaning?.stop();
 		this.drag = null;
 		this.drawSweep();
 		this.drawReadout();

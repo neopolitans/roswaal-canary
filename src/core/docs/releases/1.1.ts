@@ -73,6 +73,8 @@ export const RELEASES_1_1: Release[] = [
 			"New in the Rendering panel's Tests, off: Leave out parts under a pixel. It aims to make large places seen from afar faster. WebGPU and WebGL2.",
 		],
 		fixed: [
+			"A Model dragged past others stays on its ground, and is no longer put on the roof the pointer happens to be on. Hold still over the roof for a moment to set it there. Nor is it put on what Terrain hides, and in a second window it rests on Terrain too.",
+			"A second window no longer says that a part was changed meanwhile, where the change was undone.",
 			"The docs and Node Design open where Roswaal is installed under a folder whose name starts with a dot, as `nvm` has it.",
 			"`Ctrl` + `S`, easily pressed while flying, no longer opens the browser's Save As.",
 			"`Esc` closes a menu in the projects panel, and no longer the panel with it.",

@@ -149,7 +149,7 @@ export const BUILTIN_THEMES: Theme[] = [
 			"panel": "#00315c",
 			"canvas": "#012648",
 			"input": "#0b3a67",
-			"text": "#d3effe",
+			"text": "#ffffff",
 			"subText": "#c0e7fe",
 			"dimText": "#acdffd",
 			"border": "#184672",

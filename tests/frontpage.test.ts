@@ -63,13 +63,18 @@ describe("the front page", () => {
 	it("has the opening line in type until the handwriting is there, with the badges over it", () => {
 		expect(html).toContain("The flow of creation, in your palms.");
 		expect(html).not.toContain("data-hand");
+		// each tag: its sign, one drawing, then its word
 		for (const [name, to] of [
 			["Sketch", "#s1"],
 			["Sculpt", "#s2"],
 			["Build", "#s5"],
 			["Script", "#s7"],
 		])
-			expect(html).toContain(`<a href="${to}">${name}</a>`);
+			expect(html).toMatch(
+				new RegExp(
+					`<a href="${to}"><svg viewBox="0 -960 960 960" aria-hidden="true"><path [^>]*/></svg>${name}</a>`,
+				),
+			);
 		expect(FRONT_SCRIPT).toContain("__HAND");
 	});
 
@@ -95,6 +100,17 @@ describe("the front page", () => {
 		expect(FRONT_SCRIPT).toContain("dataset.yours");
 		// a dot for the logo screen, each step and the hands
 		expect(html.match(/<li><a href="#s/g)?.length).toBe(11);
+	});
+
+	it("shows none of its neighbours' handles at Reshade Your World, and has its paintings ready ahead", () => {
+		// Both steps beside it play handles (the street's house, the lantern): each is held back by how much the page stands at it.
+		expect(
+			FRONT_SCRIPT.match(/near[56]=\([^;,]*\)\*\(1-smooth\(atExtra\(\)\*1\.6\)\)/g)?.length,
+		).toBe(2);
+		// There the street stands quickly, not house by house as at Build Places.
+		expect(FRONT_SCRIPT).toContain("g===5?(atExtra()>.5?1.2:10)");
+		// The paintings are fetched once the page rests, wherever it stands.
+		expect(FRONT_SCRIPT).toContain("if(fits()&&(early||Math.abs(pageAt()-HERE)<1.6))load();");
 	});
 
 	it("asks for the film and for her pieces only where each is shown", () => {

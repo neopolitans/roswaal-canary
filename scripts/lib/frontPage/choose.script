@@ -172,12 +172,15 @@ function film(F,fromLive){document.body.classList.add('filmed');if(!fromLive)sti
  const PAINT=[-2.46,3.14],cut=()=>{const w=view.clientWidth,h=view.clientHeight,a=w/h,x=WAY[AT]?WAY[AT].x:0;return{h,left:(-1-x)*a,right:(1-x)*a}};
  const fits=()=>{if(ARG.has('nopaint')||!WAY.length)return false;const c=cut();return c.left>=PAINT[0]&&c.right<=PAINT[1]};
  const place=()=>{if(!imgs||!fits())return;const c=cut(),wide=(PAINT[1]-PAINT[0])/2*c.h;for(const im of imgs){im.style.height=c.h+'px';im.style.width=wide+'px';im.style.left=-(c.left-PAINT[0])/2*c.h+'px'}};addEventListener('resize',()=>setTimeout(place,60));
- const load=()=>{if(imgs)return;imgs=LOOKS.map(([n])=>{const im=new Image();im.decoding='async';im.alt='';im.src=`front/paint-${n}.jpg${VER}`;box.append(im);return im});place()};
+ const load=()=>{if(imgs)return;imgs=LOOKS.map(([n])=>{const im=new Image();im.decoding='async';im.alt='';im.src=`front/paint-${n}.jpg${VER}`;box.append(im);if(im.decode)im.decode().catch(()=>{});return im});place()};
+ // The paintings are fetched and made ready ahead: a few seconds after the page has opened and rests, wherever it stands, and kept
+ // from then on, so that the step does not wait for them (not where less data was asked for: there they come on the way to it).
+ let early=false;const rested=()=>setTimeout(()=>{early=!(navigator.connection&&navigator.connection.saveData)},3000);if(document.readyState==='complete')rested();else addEventListener('load',rested,{once:true});
  // the new picture comes in over the one that shows, which goes only when the new one is whole: the street never shows through between two
  const set=(k,now)=>{if(k===state)return;const was=state;state=k;since=now;if(imgs){if(k>=0){box.append(imgs[k]);imgs[k].getBoundingClientRect();imgs[k].classList.add('shown');if(was>=0)setTimeout(()=>{if(state!==was)imgs[was].classList.remove('shown')},520)}else imgs.forEach(im=>im.classList.remove('shown'))}cap.textContent=k<0?'':LOOKS[k][1];cap.classList.toggle('shown',k>=0);ROOT.dataset.painted=k<0?'':LOOKS[k][0]};
  // here: the page stands at this section, and the street's own picture is whole behind it
  const ready=()=>fits()&&Math.abs(pageAt()-HERE)<.02&&!turn&&!reel&&(filmAt!==null?filmAt===AT:!live||lagging||Math.abs(sNow-AT)<.004&&drawn[AT]>=1)&&imgs&&imgs.every(im=>im.complete&&im.naturalWidth);
- setInterval(()=>{const now=performance.now();if(fits()&&Math.abs(pageAt()-HERE)<1.6)load();
+ setInterval(()=>{const now=performance.now();if(fits()&&(early||Math.abs(pageAt()-HERE)<1.6))load();
   if(!ready()){there=0;if(state>=0)set(-1,now);return}
   if(!there){there=now;place()}
   if(calm.matches){if(state<0&&now>=held)set(0,now);return}if(now<held)return;

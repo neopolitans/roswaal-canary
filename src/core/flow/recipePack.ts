@@ -106,7 +106,7 @@ export const unpackRecipe = (text: string): Held | null =>
 	isPacked(text) ? (readText(text, () => false).held ?? null) : null;
 
 /** Known, and not in the newest table, so that what was packed before them reads as it did. */
-const SINCE = ["hung"];
+const SINCE = ["hung", "seen"];
 
 /** The fields a recipe of the kind `type` is known to have, or its style. */
 export const knownFields = (type: unknown, of?: "s"): ReadonlySet<string> =>

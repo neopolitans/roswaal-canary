@@ -46,7 +46,7 @@ export interface Eye {
 	aspect: number;
 }
 
-export type Topic = "place" | "eye" | "picks" | "sketch" | "shapes" | "assets" | "build";
+export type Topic = "place" | "eye" | "picks" | "sketch" | "shapes" | "assets" | "build" | "made";
 
 /** From a second view. */
 export type FromView =

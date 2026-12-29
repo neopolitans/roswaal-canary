@@ -78,7 +78,7 @@ function gathered(lines: readonly SketchLine[]): SketchLine[][] {
 }
 
 /** The least and the most of the places of `lines`, and how wide the widest is. */
-function boxOf(lines: readonly SketchLine[]) {
+export function boxOf(lines: readonly SketchLine[]) {
 	const low: Vec = [Infinity, Infinity, Infinity];
 	const high: Vec = [-Infinity, -Infinity, -Infinity];
 	let wide = 0;
@@ -163,7 +163,7 @@ export const thingById = (sketch: Sketch, id: string): SketchThing | undefined =
 
 const DEG = 180 / Math.PI;
 /** A camera at `eye` with `back` the way from what it looks at to it. */
-const seenFrom = (eye: Vec, back: V3, dist: number): Omit<DrawnFrom, "fov"> => ({
+export const seenFrom = (eye: Vec, back: V3, dist: number): Omit<DrawnFrom, "fov"> => ({
 	eye,
 	yaw: Math.atan2(back[0], back[2]) * DEG,
 	pitch: Math.asin(between(back[1], -1, 1)) * DEG,

@@ -47,6 +47,8 @@ export interface ViewWhere extends PlaceWhere {
 	tiling: boolean;
 	isolated: boolean;
 	altSteps: boolean;
+	/** It was sketched or sculpted: Focus goes to where that was. */
+	made?: boolean;
 	/** A click does something else: the pixel probe, or a reference being picked. */
 	clickTaken: boolean;
 	/** The last scroll here, by which the next is told; null before one. */
@@ -71,6 +73,7 @@ export function viewWhere(controller: ViewportController): ViewWhere {
 		isolated: state.isolated !== null,
 		clickTaken: state.probe.armed || refPicking() !== null,
 		picked: items.length,
+		made: controller.madePicked(),
 		renames: (controller.pickedLast()?.path.length ?? 0) > 1,
 		ungroups: items.length > 0 && controller.ungroups(items),
 		touch: touchScreen(),
@@ -132,7 +135,11 @@ function viewKeys(where: ViewWhere, ask: Ask): { near: Gesture[]; quiet: Gesture
 		return [{ mods, caps: [cap], say }];
 	};
 	const near = [
-		...(picked > 0 && !tiling ? key("focus", "Bring it near") : []),
+		...(where.made && !tiling
+			? key("focus", "Go to where it was made")
+			: picked > 0 && !tiling
+				? key("focus", "Bring it near")
+				: []),
 		...(isolated ? key("isolate", "Show the whole place") : []),
 	];
 	const tools = tiling

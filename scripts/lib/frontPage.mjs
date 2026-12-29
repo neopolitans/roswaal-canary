@@ -34,7 +34,7 @@ const part = (name) => readFileSync(join(here, name), "utf8");
 
 const CANARY_DESCRIPTION = `${CANARY_LEAD} ${SITE_DESCRIPTION}`;
 const CANARY_STRIP =
-	"This is the canary — an unreleased build of Roswaal, and not the one to start from.";
+	"This is the canary, a preview of the next Roswaal. Some of it is still being finished.";
 
 /** The page's script: the draft's, then what chooses between live, film and stills. */
 export const FRONT_SCRIPT = `${part("front.script")}\n${part("choose.script")}\n${part("hand.script")}`;
@@ -121,7 +121,7 @@ ${metaTags(
 ${softwareJsonLd({ canary, backup })}
 <link rel="icon" href="${faviconHref()}" />
 <style>
-${part("front.css")}${strip ? ":root{--bar:24px}\n" : ""}</style>
+${part("front.css")}${strip ? ":root{--bar:24px}\n@media (max-width:640px){:root{--bar:42px}}\n" : ""}</style>
 <script src="front/front.js?v=${v}" defer></script>
 </head>
 <body>

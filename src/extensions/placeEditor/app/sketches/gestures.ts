@@ -8,6 +8,7 @@ import { capsOf, heard, keysOf } from "../../../../app/actions/keys.js";
 import { HOLD, VIEW } from "../../../../app/actions/place.js";
 import { SKETCH, type SketchAction } from "../../../../app/actions/sculpt.js";
 import type { KeyPress } from "../../../../app/keys.js";
+import { padPlace } from "../../../../app/whichKey.js";
 import type { Ask, Gesture as Shown } from "../../../../app/showkeys/gestures.js";
 import { EVERY_TOOL, type Gesture, keyOf, own, shownOf } from "../shapes/gestures.js";
 
@@ -70,7 +71,18 @@ export const SKETCH_GESTURES: readonly Gesture<SketchKey, SketchHand>[] = [
 	own(SKETCH.square, "square"),
 	own(SKETCH.hidden, "hidden"),
 	own(SKETCH.look, "look"),
-	own(SKETCH.size, "size"),
+	own(SKETCH.size, "size", { tool: "draw" }),
+	{
+		get keys() {
+			return capsOf(
+				keysOf(VIEW.focus)
+					.filter((key) => !padPlace(key))
+					.at(-1),
+			);
+		},
+		does: "Go to where it was drawn",
+		tool: "edit",
+	},
 	own(SKETCH.strength, "strength"),
 	own(SKETCH.colour, "colour"),
 	own(SKETCH.bare, "bare"),

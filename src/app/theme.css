@@ -9702,7 +9702,7 @@ button.tb.primary.danger:hover:not(:disabled) {
 	text-overflow: ellipsis;
 }
 
-.beside-row.beside-unseen > :is(.label, .beside-kind, .beside-picture) {
+.beside-row.beside-unseen > :is(.label, .beside-kind, .beside-picture, .beside-made) {
 	opacity: 0.45;
 }
 
@@ -9726,6 +9726,25 @@ button.tb.primary.danger:hover:not(:disabled) {
 	stroke-width: 1.2px;
 	stroke-linecap: round;
 	stroke-linejoin: round;
+}
+
+/* What a sculpture was made with, in its own colours. */
+.beside-made {
+	/* As a note's: off the end, where the name leaves it less room. */
+	flex: 0 1 auto;
+	min-width: 0;
+	object-fit: cover;
+	object-position: left;
+	height: max(13px, calc(var(--tree-row) * 0.62));
+	max-height: 24px;
+	width: auto;
+	margin-left: 4px;
+	pointer-events: none;
+}
+
+/* Its eye is at the end, as every row's. */
+.beside-row > .beside-made + .tb.icon-only.place-more-button {
+	margin-left: auto;
 }
 
 /* As large as it can be read, and off the end: the rest is in Properties. */

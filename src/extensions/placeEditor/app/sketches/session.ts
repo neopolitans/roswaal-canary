@@ -165,6 +165,8 @@ export interface SketchHost
 	visit?(id: string): void;
 	/** It is there now, where it is still on its way. */
 	arrive?(): void;
+	/** A line or a rub begins. */
+	begins?(): void;
 	/** The press was the one that shut a menu, and draws nothing. */
 	shuts?(): boolean;
 	/** The menu of what is sketched at a place of the page; false where nothing is. */
@@ -613,6 +615,7 @@ export class SketchSession {
 		if (host.shuts?.()) return true;
 		this.handIs(handOf(e.pointerType));
 		host.arrive?.();
+		host.begins?.();
 		if (this.open && (!this.roomy || this.open === "colour")) this.setOpen(null);
 		this.tidied = null;
 		if (book.hidden) book.hide(false);
@@ -1474,6 +1477,10 @@ export class SketchSession {
 		}
 		this.guided = null;
 		this.changed();
+	}
+	/** The line picked in Edit. */
+	get pickedLine(): SketchLine | null {
+		return this.tool === "edit" ? this.editing.line : null;
 	}
 	/** Go to Sketch View, asked for in Sketch itself. */
 	goToSketch(id: string): void {

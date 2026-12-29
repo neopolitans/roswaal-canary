@@ -35,7 +35,7 @@ function previewNote(): Block[] {
 			text:
 				`**This is a preview**, ${version}, and what is new in it is not in the latest release yet: [Share View](place-in-3d#share-view), for one. ` +
 				(PREVIEW_DOWNLOADS
-					? `To have the preview on your computer, download it for Windows or macOS from [its release](${PREVIEW_DOWNLOADS}).`
+					? `To have the preview on your computer, download it for Windows or macOS from [its release](${PREVIEW_DOWNLOADS}), or build it as **From source** says, but with \`git clone ${PREVIEW_REPOSITORY}\` and \`cd roswaal-canary\`.`
 					: `There is no download of it. To have the preview on your computer, build it as **From source** says, but with \`git clone ${PREVIEW_REPOSITORY}\` and \`cd roswaal-canary\`.`),
 		},
 	];
@@ -122,7 +122,7 @@ export function gettingStartedPage(): DocPage {
 													"notarised yet, so macOS says it cannot check it for malicious software and " +
 													"refuses. `xattr -d com.apple.quarantine` takes the mark off this one file, " +
 													"which says you trust it; it changes nothing else. Signing with an Apple " +
-													"Developer ID is planned for late October 2026, and this step goes away then.",
+													"Developer ID is planned, and this step goes away then.",
 											},
 											{
 												t: "note",
@@ -163,6 +163,14 @@ export function gettingStartedPage(): DocPage {
 													"`Unblock-File` takes off the mark Windows puts on downloads, so it does not " +
 													"ask about this file again. The path change is yours alone, and is undone " +
 													"in **Settings → System → About → Advanced system settings → Environment Variables**.",
+											},
+											{
+												t: "note",
+												kind: "warn",
+												text:
+													"**Windows says it was blocked?** Smart App Control, on many newer computers, starts no program " +
+													"that is not signed, and Roswaal's file is not signed yet. Leave it on, as it protects your computer: " +
+													"use **From source** below instead, or Roswaal in your browser.",
 											},
 										],
 									},

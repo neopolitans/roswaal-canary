@@ -17,6 +17,7 @@ vi.mock("../src/app/pageHost.jsx", async (original) => ({
 import { MarkMenu, markSections } from "../src/app/MarkMenu.jsx";
 import { shownSections } from "../src/app/menuModel.js";
 import { NextLayout } from "../src/app/nextLayout.js";
+import { setStartCard, startCardOpen } from "../src/app/startCard/whenShown.js";
 import { ProjectBar, type ProjectBarProps } from "../src/app/Toolbar.jsx";
 import type { RoswaalConfig } from "../src/core/schema.js";
 
@@ -39,7 +40,8 @@ describe("what the mark's menu holds", () => {
 		expect(sections.map((s) => [s.label, s.entries.map((e) => e.label)])).toEqual([
 			[undefined, ["Projects…", "New Project…"]],
 			["Windows", ["Editor", "Node Design", "Docs"]],
-			[undefined, ["Settings"]],
+			// The card is the editor's, where there is a project to begin.
+			[undefined, page === "editor" ? ["Getting Started", "Settings"] : ["Settings"]],
 		]);
 		const windows = sections[1].entries;
 		expect(windows.map((e) => e.current)).toEqual(
@@ -50,10 +52,14 @@ describe("what the mark's menu holds", () => {
 
 	it("runs what the window gives it", () => {
 		const does = actions();
-		const [projects, , settings] = shownSections(markSections("editor", does));
+		const [projects, , rest] = shownSections(markSections("editor", does));
 		projects.entries[0].run?.(click());
 		projects.entries[1].run?.(click());
-		settings.entries[0].run?.(click());
+		expect(startCardOpen()).toBe(false);
+		rest.entries[0].run?.(click());
+		expect(startCardOpen()).toBe(true);
+		setStartCard(false);
+		rest.entries[1].run?.(click());
 		expect(does.onProjects).toHaveBeenCalledOnce();
 		expect(does.onNewProject).toHaveBeenCalledOnce();
 		expect(does.onSettings).toHaveBeenCalledOnce();

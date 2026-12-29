@@ -27,8 +27,8 @@ const here = join(dirname(fileURLToPath(import.meta.url)), "frontPage");
 const part = (name) => readFileSync(join(here, name), "utf8");
 
 const CANARY_DESCRIPTION =
-	"Roswaal's next build, ahead of its release: node graphs that compile to clean, " +
-	"readable Luau for Roblox and Lune. Try it in your browser.";
+	"Roswaal's next build, ahead of its release. Sketch, sculpt, build and script your " +
+	"Roblox places, and tell us what you find.";
 const CANARY_STRIP =
 	"This is the canary — an unreleased build of Roswaal, and not the one to start from.";
 
@@ -102,10 +102,10 @@ export function frontPage(
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-${canary || backup ? '<meta name="robots" content="noindex" />\n' : ""}<title>Roswaal${canary ? " canary" : ""} — Visual scripting for Luau</title>
+${canary || backup ? '<meta name="robots" content="noindex" />\n' : ""}<title>Roswaal${canary ? " canary" : ""} — The flow of creation, in your palms</title>
 ${metaTags(
 	{
-		title: `Roswaal${canary ? " canary" : ""} — Visual scripting for Luau, reimagined`,
+		title: `Roswaal${canary ? " canary" : ""} — The flow of creation, in your palms`,
 		description: canary ? CANARY_DESCRIPTION : SITE_DESCRIPTION,
 		path: "",
 		large: true,

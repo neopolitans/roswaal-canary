@@ -42,8 +42,8 @@ import { releaseHref, SLIDES, sinceBadge, TOUR_STYLE, tourSection } from "./tour
 
 /** The front page's line on the canary, which is not the build to start from. */
 const CANARY_DESCRIPTION =
-	"Roswaal's next build, ahead of its release: node graphs that compile to clean, " +
-	"readable Luau for Roblox and Lune. Try it in your browser.";
+	"Roswaal's next build, ahead of its release. Sketch, sculpt, build and script your " +
+	"Roblox places, and tell us what you find.";
 
 /**
  * The canary's word on its front page. The windows say it with their yellow
@@ -571,10 +571,10 @@ ${
 		? `<meta name="robots" content="noindex" />
 `
 		: ""
-}<title>Roswaal${IS_CANARY ? " canary" : ""} — Visual scripting for Luau</title>
+}<title>Roswaal${IS_CANARY ? " canary" : ""} — The flow of creation, in your palms</title>
 ${metaTags(
 	{
-		title: `Roswaal${IS_CANARY ? " canary" : ""} — Visual scripting for Luau, reimagined`,
+		title: `Roswaal${IS_CANARY ? " canary" : ""} — The flow of creation, in your palms`,
 		description: IS_CANARY ? CANARY_DESCRIPTION : SITE_DESCRIPTION,
 		path: "",
 		large: true,

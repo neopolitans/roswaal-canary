@@ -53,32 +53,32 @@ export interface PageMeta {
 
 /** The front page's line, and the one the app's pages build on. */
 export const SITE_DESCRIPTION =
-	"Build Roblox and Lune scripts as node graphs that compile to clean, readable Luau. " +
-	"Free and 0BSD. Try it in your browser, with nothing to install.";
+	"Sketch, sculpt, build and script your Roblox places in one calm workspace, on a tablet, " +
+	"a phone or a desktop. Free, with nothing to install.";
 
 /** What each of the app's pages says, by its file. */
 export const APP_PAGES: Record<string, PageMeta> = {
 	"try.html": {
-		title: "Try Roswaal in your browser",
+		title: "Open Roswaal in your browser",
 		description:
-			"The Roswaal editor in a browser tab: wire nodes into Roblox or Lune scripts and " +
-			"read the Luau they compile to. Your project stays in this browser.",
+			"Open a place and start: draw on it, shape it, build it, script it. Your project " +
+			"stays in this browser. Free, with nothing to install.",
 		path: "try.html",
 		large: true,
 	},
 	"designer.html": {
 		title: "Node Design · Roswaal",
 		description:
-			"Make nodes of your own for Roswaal: write one in Luau or wire it from other " +
-			"nodes, and keep it in your project's node packs.",
+			"Make nodes of your own: write one in Luau or wire it from others, and keep it " +
+			"with your project.",
 		path: "designer.html",
 		large: true,
 	},
 	"docs.html": {
 		title: "Roswaal docs",
 		description:
-			"Guides to Roswaal, and a page for every node: what it does, its pins, and the " +
-			"Luau it writes.",
+			"Guides for every part of Roswaal, and a page for every node: what it does and " +
+			"what it writes.",
 		path: "docs.html",
 		// The same pages, readable without JavaScript: the ones to index.
 		canonical: "docs/",
@@ -136,7 +136,7 @@ export function metaTags(meta: PageMeta, build: SiteBuild): string {
 		[
 			"property",
 			"og:image:alt",
-			"The Roswaal mark and name beside a node graph: Visual scripting for Luau, reimagined.",
+			"Aemoria, the Goddess of Water, on the open sea, water falling from her cupped hands. Beside her the Roswaal mark and name, and the line: The flow of creation, in your palms.",
 		],
 		["name", "twitter:card", meta.large ? "summary_large_image" : "summary"],
 		["name", "twitter:label1", "Price"],

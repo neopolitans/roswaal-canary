@@ -233,7 +233,7 @@ describe("what the page claims it runs on", () => {
 	/** The tab is where the name is read first, so it says what Roswaal is. */
 	it("titles the tab with what Roswaal is", () => {
 		const title = html.match(/<title>([^<]+)<\/title>/)?.[1];
-		expect(title).toBe("Roswaal — Visual scripting for Luau");
+		expect(title).toBe("Roswaal — The flow of creation, in your palms");
 	});
 });
 

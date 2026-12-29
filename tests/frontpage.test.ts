@@ -42,7 +42,8 @@ describe("the front page", () => {
 		expect(html).not.toContain('name="robots"');
 		const canary: string = frontPage("9.9.9", { canary: true, backup: false });
 		expect(canary).toContain('<meta name="robots" content="noindex" />');
-		expect(canary).toContain("This is the canary");
+		expect(canary).toContain("<title>Roswaal canary");
+		expect(canary).toContain("seeing the future of Roswaal!");
 		expect(frontPage("9.9.9", { canary: false, backup: true })).toContain('content="noindex"');
 	});
 

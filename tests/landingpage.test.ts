@@ -111,7 +111,9 @@ describe("the landing page", () => {
 	 */
 	it("sets the mark on the name and keeps the banner to the name and the doors", () => {
 		const banner = /<header class="landing-banner[^"]*">([\s\S]*?)<\/header>/.exec(html)?.[1] ?? "";
-		expect(banner).toMatch(/<span class="name-mark" aria-hidden="true"><svg[^>]*class="logo-mark"[\s\S]*?<\/svg><\/span><h1>Roswaal<\/h1>/);
+		expect(banner).toMatch(
+			/<span class="name-mark" aria-hidden="true"><svg[^>]*class="logo-mark"[\s\S]*?<\/svg><\/span><h1>Roswaal<\/h1>/,
+		);
 		expect(banner).not.toContain(".nodescript →");
 		expect(banner).not.toContain("Free and 0BSD");
 		expect(text).toContain("And it's completely free, forever.");
@@ -319,7 +321,7 @@ describe("the canary's strip", () => {
 	/** The divider becomes the notice: what this build is, and a door to the stable one. */
 	it("says what the canary is under the banner, with a way to the stable build", () => {
 		const strip = /<div class="landing-strip"[\s\S]*?<\/div>\n<\/div>/.exec(canary)?.[0] ?? "";
-		expect(strip).toContain("a preview of the next Roswaal");
+		expect(strip).toContain("seeing the future of Roswaal!");
 		expect(strip).toContain('class="strip-stable" href="https://roswaal.app/"');
 		expect(strip).toMatch(/Roswaal <span class="flag">stable<\/span>/);
 		expect(canary.indexOf('<div class="landing-strip"')).toBeGreaterThan(
@@ -375,7 +377,9 @@ describe("what it shows since 0.125.0", () => {
 		const cards = editor.split('<div class="landing-card"').slice(1);
 		expect(cards).toHaveLength(8);
 		for (const card of cards) {
-			expect(card).toMatch(/<div class="landing-card-foot"><a class="since" href="[^"]+"[^>]*>Since \d+\.\d+\.\d+<\/a><a class="landing-card-go" href="[^"]+"/);
+			expect(card).toMatch(
+				/<div class="landing-card-foot"><a class="since" href="[^"]+"[^>]*>Since \d+\.\d+\.\d+<\/a><a class="landing-card-go" href="[^"]+"/,
+			);
 		}
 		// The footer says the version once; the body does not repeat it.
 		for (const [, body] of editor.matchAll(/<p>([\s\S]*?)<\/p>/g)) {

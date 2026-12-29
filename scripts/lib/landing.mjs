@@ -54,7 +54,7 @@ const CANARY_DESCRIPTION = `${CANARY_LEAD} ${SITE_DESCRIPTION}`;
  * mark alone; this page is where someone arrives without having chosen it.
  */
 const CANARY_STRIP =
-	"This is the canary, a preview of the next Roswaal. Some of it is still being finished.";
+	"You're seeing the future of Roswaal! Some of it is still in progress, so things might not flow correctly.";
 
 /**
  * A node's colour, from the function the canvas itself uses.

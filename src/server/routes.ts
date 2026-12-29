@@ -363,9 +363,10 @@ export interface SessionHooks {
 	/**
 	 * The open project changed. `switched` separates "a different project is now
 	 * open", which every tab needs to hear about, from "the same project was
-	 * reloaded because its packs moved", which is nobody else's business.
+	 * reloaded because its packs moved", which is nobody else's business. `by`
+	 * is the tab that asked for the switch, where one did.
 	 */
-	projectChanged?(project: OpenProject, info: { switched: boolean }): void;
+	projectChanged?(project: OpenProject, info: { switched: boolean; by?: string }): void;
 	/** What the host itself holds in memory beside the session: see `GET /system/held`. */
 	held?(): HeldMemory;
 	/** One file's turn in a whole-project compile, while it is still running. */
@@ -645,7 +646,7 @@ export class ApiSession {
 	}
 
 	/** Opens a project and tells the host, which is the only way `current` moves. */
-	private async open(root: string, switched: boolean): Promise<OpenProject> {
+	private async open(root: string, switched: boolean, by?: unknown): Promise<OpenProject> {
 		const was = this.current?.root;
 		this.current = await openProject(root);
 		this.held = null;
@@ -658,7 +659,10 @@ export class ApiSession {
 		if (switched) await makeGraphFolders(this.current).catch(() => []);
 		// Wally's folders where roswaal.json's packageSync keeps them.
 		await syncPackages(this.current).catch(() => []);
-		this.hooks.projectChanged?.(this.current, { switched });
+		this.hooks.projectChanged?.(this.current, {
+			switched,
+			...(typeof by === "string" ? { by: by.slice(0, 64) } : {}),
+		});
 		return this.current;
 	}
 
@@ -1729,10 +1733,10 @@ export class ApiSession {
 			 * and what to ask, until asked for again with `acceptVersion`.
 			 */
 			"POST /project/open": async (req) => {
-				const body = fields<{ root: string; acceptVersion: boolean }>(req);
+				const body = fields<{ root: string; acceptVersion: boolean; by: string }>(req);
 				const root = need(body.root, "root", "Provide a project root.");
 				await this.checkVersion(root, body.acceptVersion);
-				return this.described(await this.open(root, true));
+				return this.described(await this.open(root, true, body.by));
 			},
 
 			/**
@@ -1750,11 +1754,11 @@ export class ApiSession {
 			},
 
 			"POST /project/init": async (req) => {
-				const body = fields<{ root: string; acceptVersion: boolean }>(req);
+				const body = fields<{ root: string; acceptVersion: boolean; by: string }>(req);
 				const root = need(body.root, "root", "Provide a project root.");
 				await this.checkVersion(root, body.acceptVersion);
 				await initProject(root);
-				return this.described(await this.open(root, true));
+				return this.described(await this.open(root, true, body.by));
 			},
 
 			/**
@@ -1763,7 +1767,7 @@ export class ApiSession {
 			 * what Initialise is for.
 			 */
 			"POST /project/new": async (req) => {
-				const body = fields<{ root: string; target: string; place: boolean }>(req);
+				const body = fields<{ root: string; target: string; place: boolean; by: string }>(req);
 				const root = need(body.root, "root", "Provide a folder for the new project.");
 				if (body.target !== "roblox" && body.target !== "lune") {
 					throw new UserError('A new project is for "roblox" or "lune".');
@@ -1774,7 +1778,7 @@ export class ApiSession {
 					target: body.target,
 					place: body.target === "roblox" && body.place === true,
 				});
-				return this.described(await this.open(resolved, true));
+				return this.described(await this.open(resolved, true, body.by));
 			},
 
 			"PUT /project/config": async (req) => {

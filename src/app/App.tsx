@@ -78,6 +78,7 @@ import {
 	type ProjectInfo,
 	type RequireCycle,
 	type TreeEntry,
+	thisTab,
 } from "./api.js";
 import { Canvas } from "./Canvas.jsx";
 import { CanvasStrip, frameNode } from "./CanvasStrip.jsx";
@@ -235,6 +236,7 @@ import { isMac, readPreferences, wheelAction } from "./preferences.js";
 import { MarkedLogo, SiteBanner } from "./previewBuild.jsx";
 import { setPreviewGlobalWindOn } from "./previewWindOn.js";
 import { setProjectAliases } from "./projectAliases.js";
+import { lateNames, movedWords } from "./projectMoved.js";
 import { forgetPicture, graphPicture, keepPicture, startedFromExample } from "./projectPictures.js";
 import { setProjectFunctions, setProjectTypes } from "./projectTypes.js";
 import { askingVersion, setVersionAsker, takeRefusedProject } from "./projectVersion.js";
@@ -1920,10 +1922,30 @@ export function App() {
 		store.openSide({ kind: "place", doc: { path: info.place } });
 	}, []);
 
+	/**
+	 * The openings this tab has asked for and has no answer to. A write refused
+	 * meanwhile was refused because of them, and is no news; kept, for when none
+	 * of them opens anything.
+	 */
+	const opening = useRef({ asked: 0, refused: null as ProjectChangedError | null });
+	/**
+	 * Closes every document, for the project they belong to is not open any
+	 * more, and forgets what was waiting to be written: written now, it would
+	 * go into the other project. Answers with the graphs and maps that still
+	 * held a change.
+	 */
+	const leaveDocuments = useCallback((): string[] => {
+		const lost = [...store.unsaved(), ...store.unsavedMaps()].map(({ path }) => path);
+		saves.drop("");
+		store.closeAll();
+		return lost;
+	}, [saves]);
+
 	const loadProject = useCallback(
 		async (
 			root: string,
-			init: boolean | NewProjectChoice = false,
+			/** `"follow"`: another tab opened it, and this one only goes along. */
+			init: boolean | NewProjectChoice | "follow" = false,
 			quiet = false,
 			/**
 			 * The project at `root` was just replaced by another -- a place, a zip
@@ -1943,26 +1965,40 @@ export function App() {
 			abandoned.current = false;
 			if (!left && leaving !== root && !(await settleProject())) return false;
 			setBusy(typeof init === "object" ? "Making the project…" : "Opening project…");
+			let opened = false;
+			opening.current.asked++;
 			try {
 				const info =
-					typeof init === "object"
-						? await api.newProject(root, init)
-						: await askingVersion(
-								(accepted) =>
-									init ? api.initProject(root, accepted) : api.openProject(root, accepted),
-								async (request) => {
-									setBusy(null);
-									const answer = await ask(request);
-									setBusy("Opening project…");
-									return answer;
-								},
-							);
+					init === "follow"
+						? // Read, and not opened again: that would call back a tab that has gone on since.
+							await api.currentProject().then((now) => (now.open ? now : null))
+						: typeof init === "object"
+							? await api.newProject(root, init)
+							: await askingVersion(
+									(accepted) =>
+										init ? api.initProject(root, accepted) : api.openProject(root, accepted),
+									async (request) => {
+										setBusy(null);
+										const answer = await ask(request);
+										setBusy("Opening project…");
+										return answer;
+									},
+								);
 				// Last saved by another Roswaal, and the answer was no.
 				if (!info) return false;
 				// What is open belongs to the project left, or to none (Home), or
 				// to the one this replaced, whose waiting writes are forgotten.
+				opened = true;
 				if (replaced) saves.drop("");
-				if (replaced || info.root !== leaving) store.closeAll();
+				if (replaced || info.root !== leaving) {
+					const late = leaveDocuments();
+					if (late.length > 0 && !replaced)
+						showToast({
+							title: "Not everything was saved",
+							detail: `The last change to ${lateNames(late)} came while the other project was opening.`,
+							tone: "warn",
+						});
+				}
 				if (replaced || info.root !== leaving || typeof init === "object") {
 					firstViewFor.current = null;
 				}
@@ -2002,9 +2038,14 @@ export function App() {
 				return false;
 			} finally {
 				setBusy(null);
+				opening.current.asked--;
+				const { asked, refused } = opening.current;
+				if (opened || asked === 0) opening.current.refused = null;
+				// It was no opening of this tab's, then, that the write was refused for.
+				if (!opened && asked === 0 && refused) writeFailed.current(refused);
 			}
 		},
-		[ask, settleProject, saves, showFirstView],
+		[ask, settleProject, saves, showFirstView, leaveDocuments],
 	);
 
 	/**
@@ -2072,7 +2113,6 @@ export function App() {
 				confirmLabel: "Initialise",
 			});
 			if (yes !== true) return;
-			store.closeAll();
 			opened = await loadProject(chosen, true);
 		} else {
 			opened = await switchProject(chosen);
@@ -2466,17 +2506,13 @@ export function App() {
 		}
 
 		stream.addEventListener("project", (event) => {
-			const { root } = JSON.parse((event as MessageEvent).data) as { root: string | null };
-			// The tab that asked for the switch has already followed it.
-			if (!root || root === open) return;
-			store.closeAll();
-			abandoned.current = true;
-			notify(
-				"Following the daemon to another project",
-				`The daemon is now serving ${root}. Anything open here belonged to ${open}, ` +
-					"so it has been closed rather than saved into the new one.",
-			);
-			void loadProject(root);
+			const { root, by } = JSON.parse((event as MessageEvent).data) as {
+				root: string | null;
+				by?: string;
+			};
+			// This tab's own opening: `loadProject` has its answer, before or after this news.
+			if (!root || root === open || by === thisTab()) return;
+			void followRef.current(open, root);
 		});
 
 		return () => stream.close();
@@ -2846,27 +2882,47 @@ export function App() {
 	);
 
 	/**
-	 * A write the daemon refused because it is now serving a different project.
+	 * Another tab opened another project, which the daemon then has open for
+	 * all of them: this tab says so and goes along. Heard from the daemon's
+	 * news, or from a write it refused where that came sooner; once for both.
 	 *
-	 * Nothing was written, which is the point — before the guard existed this
-	 * was a silent success into the wrong repository. The document is closed
-	 * rather than kept open over a project it no longer belongs to, because the
-	 * next keystroke would try to save it again.
+	 * The documents are closed rather than kept open over a project they do not
+	 * belong to, for the next keystroke would try to save them again.
 	 */
-	const onProjectChanged = useCallback(
-		async (err: ProjectChangedError) => {
-			// Every write still waiting is for the project that has gone.
-			saves.drop("");
-			store.closeAll();
+	const following = useRef<string | null>(null);
+	const follow = useCallback(
+		async (from: string, to: string) => {
+			if (following.current === to) return;
+			following.current = to;
+			const place = placeSaveState().unsaved;
+			const { title, message } = movedWords({ from, to, lost: leaveDocuments(), place });
 			abandoned.current = true;
-			notify(
-				"The daemon moved to another project",
-				`${err.message} Nothing was written to either project.`,
-			);
-			if (err.root) await loadProject(err.root);
+			notify(title, message);
+			try {
+				await loadProject(to, "follow");
+			} finally {
+				if (following.current === to) following.current = null;
+			}
 		},
-		[notify, loadProject, saves],
+		[notify, loadProject, leaveDocuments],
 	);
+	const followRef = useRef(follow);
+	followRef.current = follow;
+
+	/**
+	 * A write the daemon refused because it is now serving a different project.
+	 * Nothing was written, which is the point -- before the guard existed this
+	 * was a silent success into the wrong repository.
+	 */
+	const onProjectChanged = useCallback(async (err: ProjectChangedError) => {
+		if (opening.current.asked > 0) {
+			opening.current.refused = err;
+			return;
+		}
+		// Followed already: the write was on its way since before.
+		if (!err.root || err.root === openRoot.current) return;
+		await followRef.current(openRoot.current ?? err.root, err.root);
+	}, []);
 
 	/** Reports a failed write, telling a moved project apart from a real error. */
 	const onWriteFailed = useCallback(

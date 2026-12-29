@@ -4,7 +4,7 @@ const TOOL='Roswaal';
 for(const el of document.querySelectorAll('.tool'))el.textContent=TOOL;
 // All the words, in one list, by stop. The author's own (written with "Write" in the draft bar) go here.
 const WORDS=[
- {"h": "{tool}", "p": "The flow of creation, in your palms.", "of": "Aemoria, The Goddess of Divine Water.\n\nShe bestows her divine springs unto the people. Beautifully sculpted at about 200,000 Roblox parts, every one a block or a wedge.", "on": "Explore"},
+ {"h": "{tool}", "p": "The flow of creation, in your palms.", "of": "Aemoria, The Goddess of Divine Water.\n\nShe bestows her divine springs unto the people. Beautifully sculpted at about 200,000 parts, every one a block or a wedge.", "on": "Explore"},
  {"num": "1 of 9", "h": "Sketch in Space", "p": "Draw what you see, how you see it and where you see it should be. In full 3D.", "tag": "In Progress"},
  {"num": "2 of 9", "h": "Sculpt Freely", "p": "Sculpt the elements of nature, reshape them and refine them. With a stylus, mouse or touch.", "tag": "In Progress"},
  {"num": "3 of 9", "h": "Define Brushes", "p": "Ivy, lanterns, ropes, hair and more, in a single stroke. Or make your own from parts.", "tag": "In Progress"},

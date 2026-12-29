@@ -37,13 +37,17 @@ import { graphSvg } from "../../src/core/docs/preview.ts";
 import { RELEASES, taglineFor } from "../../src/core/docs/releases.ts";
 import { BUILTIN_NODES as ALL_NODES, createRegistry } from "../../src/core/nodes/index.ts";
 import { emptyScript } from "../../src/core/schema.ts";
-import { metaTags, SITE_DESCRIPTION, softwareJsonLd } from "../../src/core/siteMeta.ts";
+import {
+	CANARY_LEAD,
+	metaTags,
+	SITE_DESCRIPTION,
+	SITE_LINE,
+	softwareJsonLd,
+} from "../../src/core/siteMeta.ts";
 import { releaseHref, SLIDES, sinceBadge, TOUR_STYLE, tourSection } from "./tour.mjs";
 
 /** The front page's line on the canary, which is not the build to start from. */
-const CANARY_DESCRIPTION =
-	"Roswaal's next build, ahead of its release. Sketch, sculpt, build and script your " +
-	"Roblox places, and tell us what you find.";
+const CANARY_DESCRIPTION = `${CANARY_LEAD} ${SITE_DESCRIPTION}`;
 
 /**
  * The canary's word on its front page. The windows say it with their yellow
@@ -576,6 +580,7 @@ ${metaTags(
 	{
 		title: `Roswaal${IS_CANARY ? " canary" : ""} — The flow of creation, in your palms`,
 		description: IS_CANARY ? CANARY_DESCRIPTION : SITE_DESCRIPTION,
+		preview: IS_CANARY ? `${CANARY_LEAD} ${SITE_LINE}` : SITE_LINE,
 		path: "",
 		large: true,
 	},

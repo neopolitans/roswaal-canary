@@ -41,6 +41,8 @@ export interface PageMeta {
 	title: string;
 	/** A sentence or two. Search results cut at about 155 characters. */
 	description: string;
+	/** What a chat shows under the link (`og:description`), where it is not `description`. */
+	preview?: string;
 	/** From the site's root, without a leading slash: `try.html`, `docs/casting.html`. */
 	path: string;
 	/** Where search engines should send people for this content, if not `path`. */
@@ -51,18 +53,21 @@ export interface PageMeta {
 	type?: "website" | "article";
 }
 
-/** The front page's line, and the one the app's pages build on. */
-export const SITE_DESCRIPTION =
-	"Sketch, sculpt, build and script your Roblox places in one calm workspace, on a tablet, " +
-	"a phone or a desktop. Free, with nothing to install.";
+/** The author's line for what Roswaal is: what a chat shows under a link to the front page. */
+export const SITE_LINE = "Sketch, sculpt, build, script. Flowing as one workspace.";
+
+/** The same for a search engine, which is also told what people look for. */
+export const SITE_DESCRIPTION = `${SITE_LINE} Free, for Roblox places, with nothing to install.`;
+
+/** The canary's few words in front of either. */
+export const CANARY_LEAD = "Roswaal's next build, ahead of its release.";
 
 /** What each of the app's pages says, by its file. */
 export const APP_PAGES: Record<string, PageMeta> = {
 	"try.html": {
 		title: "Open Roswaal in your browser",
-		description:
-			"Open a place and start: draw on it, shape it, build it, script it. Your project " +
-			"stays in this browser. Free, with nothing to install.",
+		description: SITE_DESCRIPTION,
+		preview: SITE_LINE,
 		path: "try.html",
 		large: true,
 	},
@@ -86,7 +91,8 @@ export const APP_PAGES: Record<string, PageMeta> = {
 	},
 };
 
-const COLOUR = { stable: "#3b6ea5", canary: "#b8860b" };
+// The stripe beside a link: the sea's blue of the picture, and the canary's amber.
+const COLOUR = { stable: "#1f5f8a", canary: "#b8860b" };
 
 function origin(build: SiteBuild): string {
 	return build.canary && !build.backup ? SITE_ORIGIN.canary : SITE_ORIGIN.stable;
@@ -109,7 +115,7 @@ export function siteUrl(build: SiteBuild, path: string): string {
 export function cardUrl(build: SiteBuild): string {
 	return siteUrl(
 		build,
-		build.canary && !build.backup ? "social-card-canary.png" : "social-card.png",
+		build.canary && !build.backup ? "social-aemoria-canary.png" : "social-aemoria.png",
 	);
 }
 
@@ -128,7 +134,7 @@ export function metaTags(meta: PageMeta, build: SiteBuild): string {
 		["property", "og:locale", "en_GB"],
 		["property", "og:url", url],
 		["property", "og:title", title],
-		["property", "og:description", meta.description],
+		["property", "og:description", meta.preview ?? meta.description],
 		["property", "og:image", cardUrl(build)],
 		["property", "og:image:type", "image/png"],
 		["property", "og:image:width", "1200"],
@@ -136,7 +142,7 @@ export function metaTags(meta: PageMeta, build: SiteBuild): string {
 		[
 			"property",
 			"og:image:alt",
-			"Aemoria, the Goddess of Water, on the open sea, water falling from her cupped hands. Beside her the Roswaal mark and name, and the line: The flow of creation, in your palms.",
+			"Aemoria, the Goddess of Divine Water, whole on the open sea, water falling from her cupped hands. At the left the Roswaal mark and name, the line The flow of creation, in your palms. and, written by hand: and it's yours!",
 		],
 		["name", "twitter:card", meta.large ? "summary_large_image" : "summary"],
 		["name", "twitter:label1", "Price"],

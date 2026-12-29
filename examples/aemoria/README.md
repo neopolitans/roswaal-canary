@@ -1,6 +1,6 @@
 # Aemoria
 
-Aemoria, the Goddess of Water, in all her detail: 205,683 parts, in a sea with
+Aemoria, the Goddess of Divine Water, in all her detail: 205,683 parts, in a sea with
 mountains round it, as Roswaal's front page shows her.
 
 The detail is legendary, and so is what it asks for. It is designed for

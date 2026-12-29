@@ -9,15 +9,17 @@
  */
 
 import { KIND_LABEL, type ProjectFacts, type ProjectKind, projectKind } from "./projectKind.js";
-import { settingsIn } from "./projectVersion.js";
-import { formatLike } from "./rojoImport.js";
 
 /** Roswaal's own, in the order of the 3D view's modes. */
 export const MADE_TAGS = ["Build", "Sculpt", "Sketch"] as const;
 export type MadeTag = (typeof MADE_TAGS)[number];
 
+/** Roswaal's golden one. It says nothing but itself, and is anybody's to give. */
+export const LEGENDARY = "Legendary";
+const ROSWAALS: readonly string[] = [...MADE_TAGS, LEGENDARY];
+
 /** A tag: one of Roswaal's own, or any word. */
-export type ProjectTag = MadeTag | (string & {});
+export type ProjectTag = MadeTag | typeof LEGENDARY | (string & {});
 
 /** The most on one project, and the longest a tag may be. */
 export const TAGS_MOST = 12;
@@ -42,7 +44,7 @@ export function cleanTag(text: string): ProjectTag | null {
 		.trim();
 	const short = [...tidy].slice(0, TAG_LONGEST).join("").trim();
 	if (short === "") return null;
-	return MADE_TAGS.find((one) => same(one, short)) ?? short;
+	return ROSWAALS.find((one) => same(one, short)) ?? short;
 }
 
 /** Tags as `roswaal.json` may hold them: what is no word is left out, and so is one said twice. */
@@ -55,35 +57,11 @@ export function cleanTags(value: unknown): ProjectTag[] {
 		if (out.length === TAGS_MOST) break;
 	}
 	// Roswaal's own come first, in one order, wherever they were added.
-	return [...MADE_TAGS.filter((one) => out.includes(one)), ...out.filter((one) => !isMade(one))];
-}
-
-/** The tags a `roswaal.json` holds, or none where it does not read. */
-export const tagsIn = (text: string | null | undefined): ProjectTag[] =>
-	text == null ? [] : cleanTags(settingsIn(text)?.tags);
-
-/**
- * A `roswaal.json`'s text with other tags in it, or null where it is no such
- * file. Nothing else in it changes, not even the version it was saved with:
- * a tag is nothing another Roswaal has to be asked about.
- */
-export function tagsPutIn(text: string, tags: readonly string[]): string | null {
-	const settings = settingsIn(text);
-	if (!settings) return null;
-	const kept = cleanTags(tags);
-	const { tags: _was, ...rest } = settings;
-	const next =
-		kept.length > 0
-			? "tags" in settings
-				? { ...settings, tags: kept }
-				: { ...rest, tags: kept }
-			: rest;
-	return formatLike(`${JSON.stringify(next, null, 2)}\n`, text);
+	return [...ROSWAALS.filter((one) => out.includes(one)), ...out.filter((one) => !isRoswaals(one))];
 }
 
 /** Whether a tag is one of Roswaal's own. */
-export const isMade = (tag: string): tag is MadeTag =>
-	(MADE_TAGS as readonly string[]).includes(tag);
+export const isRoswaals = (tag: string): boolean => ROSWAALS.includes(tag);
 
 /** What a tile shows on its picture, by the class its colour and icon go by. */
 export interface PictureTag {
@@ -104,12 +82,13 @@ export const TAG_GLYPH = {
 /**
  * A project's tags as a tile shows them: what it is on the picture, and the
  * rest under its name. A place says "Place" only until it is said what was
- * made in it, which says more; Graphs and Lune stay beside that.
+ * made in it, which says more; Graphs and Lune stay beside that. Legendary has
+ * a place of its own, and takes none of theirs.
  */
 export function shownTags(
 	kind: ProjectKind | undefined,
 	tags: readonly string[],
-): { picture: PictureTag[]; under: string[] } {
+): { picture: PictureTag[]; under: string[]; legendary: boolean } {
 	const made = MADE_TAGS.filter((one) => hasTag(tags, one));
 	const all: PictureTag[] = made.map((label) => ({
 		id: label.toLowerCase() as PictureTag["id"],
@@ -118,11 +97,12 @@ export function shownTags(
 	if (kind && !(kind === "place" && made.length > 0))
 		all.push({ id: kind, label: KIND_LABEL[kind] });
 	const over = all.slice(ON_PICTURE).map((one) => one.label);
-	const said = all.map((one) => one.label);
+	const said = [LEGENDARY, ...all.map((one) => one.label)];
 	return {
 		picture: all.slice(0, ON_PICTURE),
 		// A word of one's own that the picture says already is not said twice.
 		under: [...over, ...tags.filter((one) => !hasTag(said, one))],
+		legendary: hasTag(tags, LEGENDARY),
 	};
 }
 

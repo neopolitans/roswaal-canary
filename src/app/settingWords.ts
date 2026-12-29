@@ -39,7 +39,19 @@ export const WORDS = {
 	theme: {
 		title: "Theme",
 		help: "The colours of the whole of Roswaal.",
-		words: ["dark", "light", "colour scheme", "color scheme", "night", "dark mode", "system"],
+		words: [
+			"dark",
+			"light",
+			"colour scheme",
+			"color scheme",
+			"night",
+			"dark mode",
+			"system",
+			"classic",
+			"font",
+			"import",
+			"export",
+		],
 	},
 	lessMotion: {
 		title: "Reduced UX Animations",

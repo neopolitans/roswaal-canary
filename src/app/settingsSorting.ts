@@ -156,7 +156,7 @@ export const CATEGORIES: readonly Category[] = [
 		id: "place",
 		title: "Place Editor",
 		icon: "vpBox",
-		line: "Editing, gizmos, drawing, graphics",
+		line: "Editing, gizmos, drawing, your pen, graphics",
 		pages: [
 			{
 				id: "editing",
@@ -189,6 +189,17 @@ export const CATEGORIES: readonly Category[] = [
 				title: "Drawing",
 				kept: "browser",
 				groups: [{ title: "Sculpt and Sketch", ids: ["drawingHand", "besideRows"] }],
+			},
+			{
+				id: "pencil",
+				title: "Pencil Settings",
+				kept: "browser",
+				groups: [
+					{
+						title: "Your Pen",
+						ids: ["pencilTry", "pencilPressure", "pencilLean", "pencilGrain", "pencilSteady"],
+					},
+				],
 			},
 			{
 				id: "graphics",

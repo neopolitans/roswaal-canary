@@ -35,7 +35,8 @@ import { readPreferences } from "./preferences.js";
 import { watchLayout } from "./printed.js";
 import { ShareAbout } from "./share/ShareAbout.jsx";
 import { ShowKeys } from "./showkeys/ShowKeys.jsx";
-import { applyChrome, applyTheme, findTheme } from "./theme.js";
+import { ThemeEditorHost } from "./ThemeEditorHost.jsx";
+import { applyChrome, wearTheme } from "./theme.js";
 import { installTouchGestures } from "./touch.js";
 import { learnWindowsOnArm } from "./windowsOnArm.js";
 import "./theme.css";
@@ -116,7 +117,7 @@ export function bootEditor(): void {
 	// the docs window is the same document, and a developer on Nord who opens
 	// the reference should not find it in slate blue.
 	const preferences = readPreferences();
-	applyTheme(findTheme(preferences.theme));
+	wearTheme(preferences.theme);
 	applyChrome(preferences);
 
 	// The first frame drawn whole rather than scheduled: a mode switch from the
@@ -143,6 +144,7 @@ export function bootEditor(): void {
 						</ErrorBoundary>
 					)}
 				/>
+				<ThemeEditorHost />
 				<ShowKeys />
 				<FindAction />
 				{__ROSWAAL_STATIC__ && <ShareAbout />}

@@ -8,6 +8,7 @@ import { useState } from "react";
 
 import type { DemoProject } from "../core/demoProjects.js";
 import { KIND_LABEL } from "../core/projectKind.js";
+import { LEGENDARY } from "../core/projectTags.js";
 import { cx } from "./cx.js";
 import { EXAMPLE_PICTURES } from "./examplePictures.js";
 import { DemandingChip, DetailChip, ProjectTags } from "./ProjectTile.jsx";
@@ -92,7 +93,13 @@ export function ExampleSheet(props: ExampleSheetProps) {
 							{demo.what}
 							{size}
 						</p>
-						<ProjectTags tags={[KIND_LABEL[demo.kind], ...demo.tags]} />
+						<ProjectTags
+							tags={[
+								KIND_LABEL[demo.kind],
+								// The warning below says the word already.
+								...demo.tags.filter((tag) => tag !== LEGENDARY || demo.demanding === undefined),
+							]}
+						/>
 						{demo.demanding !== undefined && (
 							<div className="example-demanding">
 								<DemandingChip />
@@ -141,8 +148,8 @@ export function DemandingQuestion(props: {
 			<div className="example-text">
 				<h3>Open {name} on this device?</h3>
 				<p id="demanding-question">
-					It may be slow, or the page may close and lose what is not saved. A gaming desktop suits
-					it best.
+					It may be slow, or the page may close and lose what is not saved. It is designed for
+					enthusiast workstations.
 				</p>
 				<div className="example-foot">
 					<button type="button" className="tb" autoFocus onClick={props.onClose}>

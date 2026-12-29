@@ -21,6 +21,7 @@
 
 import { useSyncExternalStore } from "react";
 import { errorMessage } from "../core/errorMessage.js";
+import type { AboutChange } from "../core/projectAbout.js";
 import type { Target } from "../core/schema.js";
 import { api } from "./api.js";
 
@@ -398,6 +399,8 @@ export interface KeptEntry {
 	elsewhere: boolean;
 	/** The tags it was given: `projectTags.ts`. */
 	tags: string[];
+	/** And its note, empty for none. */
+	note: string;
 }
 export interface KeptShelf {
 	projects: KeptEntry[];
@@ -411,8 +414,8 @@ export interface KeptShelf {
 export interface KeptProjects {
 	list: () => Promise<KeptShelf>;
 	remove: (id: string) => Promise<KeptShelf>;
-	/** Gives one that is not open its tags. */
-	tag: (id: string, tags: readonly string[]) => Promise<KeptShelf>;
+	/** Gives one that is not open its tags or its note. */
+	about: (id: string, change: AboutChange) => Promise<KeptShelf>;
 	open: (id: string) => Promise<{ root: string }>;
 }
 

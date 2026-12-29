@@ -242,6 +242,18 @@ export const ATTRIBUTIONS: Attribution[] = [
 			"and redo on a strip at the side, as Procreate does.",
 		url: "https://procreate.com/",
 	},
+	{
+		name: "PaintTool SAI",
+		usage: "inspired",
+		holder: "SYSTEMAX Software Development",
+		licence: null,
+		ships: false,
+		where: NOTHING_SHIPS,
+		note:
+			"Roswaal's Stabiliser goes from 1 to 15 and on to S1 and up, as PaintTool SAI's does. " +
+			"How strong each step is, is Roswaal's own.",
+		url: "https://www.systemax.jp/en/sai/",
+	},
 	// Roswaal's first community contribution (1.1.0-rc.22). They gave the
 	// author permission on Discord to recreate the look as a Roswaal shader
 	// under 0BSD, and to be credited together. Their three.js renderer and
@@ -283,6 +295,53 @@ export const ATTRIBUTIONS: Attribution[] = [
 		where: "`src/app/fonts/VT323-Regular.ttf`. Licence: `notices/upstream/vt323.txt`.",
 		note: "Roswaal draws one of its themes' messages in the VT323 pixel face, unchanged.",
 		url: "https://fonts.google.com/specimen/VT323",
+	},
+	{
+		name: "Atkinson Hyperlegible Next",
+		usage: "included",
+		licenceFile: "atkinson-hyperlegible-next",
+		holder: "The Atkinson Hyperlegible Next Project Authors",
+		licence: "OFL-1.1",
+		ships: true,
+		where:
+			"`src/app/fonts/AtkinsonHyperlegibleNext-Latin.woff2`. Licence: `notices/upstream/atkinson-hyperlegible-next.txt`.",
+		note: "A theme may be written in Atkinson Hyperlegible Next: its Latin letters come with Roswaal.",
+		url: "https://fonts.google.com/specimen/Atkinson+Hyperlegible+Next",
+	},
+	{
+		name: "Source Serif 4",
+		usage: "included",
+		licenceFile: "source-serif-4",
+		holder: "The Source Serif 4 Project Authors",
+		licence: "OFL-1.1",
+		ships: true,
+		where:
+			"`src/app/fonts/SourceSerif4-Latin.woff2`. Licence: `notices/upstream/source-serif-4.txt`.",
+		note: "A theme may be written in Source Serif 4: its Latin letters come with Roswaal.",
+		url: "https://fonts.google.com/specimen/Source+Serif+4",
+	},
+	{
+		name: "Montserrat",
+		usage: "included",
+		licenceFile: "montserrat",
+		holder: "The Montserrat.Git Project Authors",
+		licence: "OFL-1.1",
+		ships: true,
+		where: "`src/app/fonts/Montserrat-Latin.woff2`. Licence: `notices/upstream/montserrat.txt`.",
+		note: "A theme may be written in Montserrat: its Latin letters come with Roswaal.",
+		url: "https://fonts.google.com/specimen/Montserrat",
+	},
+	{
+		name: "JetBrains Mono",
+		usage: "included",
+		licenceFile: "jetbrains-mono",
+		holder: "The JetBrains Mono Project Authors",
+		licence: "OFL-1.1",
+		ships: true,
+		where:
+			"`src/app/fonts/JetBrainsMono-Latin.woff2`. Licence: `notices/upstream/jetbrains-mono.txt`.",
+		note: "A theme may be written in JetBrains Mono: its Latin letters come with Roswaal.",
+		url: "https://fonts.google.com/specimen/JetBrains+Mono",
 	},
 	{
 		name: "ambientCG",

@@ -25,14 +25,23 @@ export const unit = (a: V3): Vec => scaled(a, 1 / (length(a) || 1));
 export const between = (v: number, least: number, most: number): number =>
 	Math.min(most, Math.max(least, v));
 
-/** What of a pen is used, kept in this browser. */
-export interface PenChoice {
+/** What one hand has of its own, a pen's or a finger's: Settings' Pencil Settings. */
+export interface HandChoice {
 	/** Pressed harder, wider. */
 	press: boolean;
-	/** Leant, its pieces lift. */
-	tilt: boolean;
 	/** -1 for a light hand to 1 for a heavy one. */
 	soft: number;
+	/** How much it counts that it is laid down, 0 for nothing to 2: its pieces lift, and a pencil shades. */
+	lean: number;
+	/** How much of the paper a pencil's line leaves to be seen, 0 to 1. */
+	grain: number;
+	/** How far what it draws comes after it: a level of `core/sketches/steady.ts`. */
+	steady: number;
+}
+export const HAND: HandChoice = { press: true, soft: 0, lean: 1, grain: 0.5, steady: 0 };
+
+/** What of a pen is used, kept in this browser. */
+export interface PenChoice extends HandChoice {
 	/** Kept still at the end of a line, it makes the shape clean; and for how long, in seconds: one of `REST_TIMES`. */
 	hold: boolean;
 	wait: number;
@@ -43,9 +52,7 @@ export interface PenChoice {
 export const BEFORE = ["off", "size", "brush"] as const;
 export type BeforeShown = (typeof BEFORE)[number];
 export const PEN: PenChoice = {
-	press: true,
-	tilt: true,
-	soft: 0,
+	...HAND,
 	hold: true,
 	wait: REST_TIME,
 	before: "brush",
@@ -65,7 +72,7 @@ export type PenEvent = Pick<PointerEvent, "pointerType" | "pressure" | "tiltX" |
  * hand holds it. One that reports no lean, or upright all the time, is 0.
  */
 export function lean(e: PenEvent, pen: PenChoice): number {
-	if (e.pointerType !== "pen" || !pen.tilt) return 0;
+	if (e.pointerType !== "pen" || !pen.lean) return 0;
 	const flat = !(e.tiltX || e.tiltY);
 	const tilted = Math.min(1.2, (Math.hypot(e.tiltX || 0, e.tiltY || 0) * Math.PI) / 180);
 	const told = e.altitudeAngle;
@@ -74,7 +81,7 @@ export function lean(e: PenEvent, pen: PenChoice): number {
 		typeof told === "number" && Number.isFinite(told) && !(flat && told === 0)
 			? Math.PI / 2 - told
 			: tilted;
-	return between(off / 1.1 - 0.35, 0, 1);
+	return between((off / 1.1 - 0.35) * pen.lean, 0, 1);
 }
 
 /** How near its start, in pixels, a line ends to be closed; and how far it must have gone. */

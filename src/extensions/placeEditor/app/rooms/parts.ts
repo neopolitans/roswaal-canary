@@ -38,7 +38,11 @@ export interface LayerRow {
 /** What stands together. Each opens what there is of it by its `tool`. */
 export type Block =
 	| { kind: "tools"; tools: readonly Tool[] /** What they are, over them. */; title?: string }
-	| { kind: "sizes"; sizes: readonly TallSize[] }
+	| {
+			kind: "sizes";
+			sizes: readonly TallSize[] /** What goes with them, under them. */;
+			tool?: Tool;
+	  }
 	| { kind: "brushes"; tool: Tool; cards: readonly BrushCard[]; liked: boolean }
 	| { kind: "colours"; tool: Tool; last: readonly Dye[] }
 	| { kind: "layers"; tool: Tool; rows: readonly LayerRow[] };
@@ -56,6 +60,8 @@ export interface ModeParts {
 	/** What else opens a panel of the mode's. */
 	panels: readonly Tool[];
 	sizes: readonly TallSize[];
+	/** How far what is drawn comes after the hand: under the sizes. */
+	steady?: Tool;
 	brushes?: Of<"brushes">;
 	colours?: Of<"colours">;
 	layers?: Of<"layers">;
@@ -74,8 +80,10 @@ export interface ModeParts {
 
 /** Every tool there is, each once. */
 export function everyTool(parts: ModeParts): Tool[] {
-	const { tools, on, now, lies, panels, brushes, colours, layers, steps, done, view, card } = parts;
-	const opens = [brushes, colours, layers].flatMap((one) => (one ? [one.tool] : []));
+	const { tools, on, now, lies, panels, steps, done, view, card } = parts;
+	const { steady, brushes, colours, layers } = parts;
+	const own = [{ tool: steady }, brushes, colours, layers];
+	const opens = own.flatMap((one) => (one?.tool ? [one.tool] : []));
 	const all = [...tools, ...on, ...now, ...lies, ...panels, ...opens, ...steps, ...view, ...card];
 	return done ? [...all, done] : all;
 }
@@ -116,7 +124,7 @@ const boxes = (all: readonly (readonly Block[])[]) => all.filter((box) => box.le
 /** What of a block is in sight as a tool of its own. */
 export const toolsIn = (blocks: readonly Block[]): Tool[] =>
 	blocks.flatMap((block) =>
-		block.kind === "tools" ? [...block.tools] : block.kind === "sizes" ? [] : [block.tool],
+		block.kind === "tools" ? [...block.tools] : block.tool ? [block.tool] : [],
 	);
 
 /** Every tool in rings: what the hand wants most in the first, and then the steps, and all the rest. */
@@ -147,7 +155,8 @@ export function ringsOf(parts: ModeParts): Tool[][] {
 export function arrange(room: Room, parts: ModeParts, ringTool: Tool): Arranged {
 	const { on, now, lies, panels, done, steps, view, near } = parts;
 	const rings = ringsOf(parts);
-	const sizes: Block[] = parts.sizes.length > 0 ? [{ kind: "sizes", sizes: parts.sizes }] : [];
+	const sizes: Block[] =
+		parts.sizes.length > 0 ? [{ kind: "sizes", sizes: parts.sizes, tool: parts.steady }] : [];
 	const brushes: Block[] = parts.brushes ? [{ kind: "brushes", ...parts.brushes }] : [];
 	const colours: Block[] = parts.colours ? [{ kind: "colours", ...parts.colours }] : [];
 	const layers: Block[] = parts.layers ? [{ kind: "layers", ...parts.layers }] : [];

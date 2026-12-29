@@ -258,6 +258,7 @@ import {
 	shareAddress,
 } from "./secondView/open.js";
 import { useSecondViews } from "./secondView/useSecondViews.js";
+import { onSettingsAsked } from "./settingsAsked.js";
 import { settingsHere } from "./settingsHere.js";
 import type { SettingsAt } from "./settingsList.js";
 import { sharesElsewhere } from "./share/elsewhere.js";
@@ -460,6 +461,14 @@ export function App() {
 	const [settingsOpen, setSettingsOpen] = useState(false);
 	/** Where Settings opened, when something pointed at one setting: a Read-only button. */
 	const [settingsAt, setSettingsAt] = useState<SettingsAt | undefined>();
+	useEffect(
+		() =>
+			onSettingsAsked((at) => {
+				setSettingsAt(at);
+				setSettingsOpen(true);
+			}),
+		[],
+	);
 	/**
 	 * The node map, Luau file or `.luaurc` in front, if a graph is not. Each has
 	 * a tab of its own, kept by the store beside the graphs'.
@@ -4164,12 +4173,13 @@ export function App() {
 							place: Boolean(project.place),
 							graphs: graphsIn(project.tree),
 							tags: project.config.tags,
+							note: project.config.note,
 						}}
-						onTags={async (tags) => {
+						onAbout={async (change) => {
 							const { root } = project;
-							const now = (await api.saveTags(tags, root)).tags;
+							const now = await api.saveAbout(change, root);
 							setProject((was) =>
-								was?.root === root ? { ...was, config: { ...was.config, tags: now } } : was,
+								was?.root === root ? { ...was, config: { ...was.config, ...now } } : was,
 							);
 							return now;
 						}}

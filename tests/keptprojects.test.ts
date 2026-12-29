@@ -282,7 +282,7 @@ describe("projects kept side by side", () => {
 		const id = (name: string) => before.find((p) => p.name === name)?.id;
 		const was = stored("one");
 		const tag = (name: string, tags: string[]) =>
-			tab.send({ kind: "kept", do: "tag", project: id(name), tags });
+			tab.send({ kind: "kept", do: "about", project: id(name), change: { tags } });
 		expect((await tag("one", ["night", "build"])).status).toBe(200);
 		const after = (await tab.shelf()).projects;
 		expect(after.map((p) => [p.name, p.tags, p.savedAt])).toEqual(
@@ -296,14 +296,25 @@ describe("projects kept side by side", () => {
 		});
 		// The open one's are the editor's to change, and are on the list once it is written.
 		expect((await tag("two", ["Sketch"])).status).not.toBe(200);
-		expect((await tab.request("PUT", "/project/tags", { tags: ["Sketch"] })).payload).toEqual({
+		expect((await tab.request("PUT", "/project/about", { tags: ["Sketch"] })).payload).toEqual({
 			tags: ["Sketch"],
+			note: "",
 		});
 		expect((await tab.shelf()).projects.find((p) => p.name === "two")?.tags).toEqual(["Sketch"]);
+		const told = await tab.send({
+			kind: "kept",
+			do: "about",
+			project: id("one"),
+			change: { note: "Stopped at the bridge." },
+		});
+		expect(
+			(told.payload.projects as { name: string }[]).find((p) => p.name === "one"),
+		).toMatchObject({ note: "Stopped at the bridge.", tags: ["Build", "night"] });
 		// They go with it when it is opened again.
 		await tab.open("one");
 		expect((await tab.request("GET", "/project")).payload.config).toMatchObject({
 			tags: ["Build", "night"],
+			note: "Stopped at the bridge.",
 		});
 	});
 
@@ -315,7 +326,7 @@ describe("projects kept side by side", () => {
 		const was = stored("one");
 		for (let at = 0; at < 4; at++) {
 			disk.writesLeft = at;
-			await tab.send({ kind: "kept", do: "tag", project: one?.id, tags: ["night"] });
+			await tab.send({ kind: "kept", do: "about", project: one?.id, change: { note: "Late." } });
 			disk.writesLeft = Number.POSITIVE_INFINITY;
 			expect(stored("one")?.files["/one/src/a.luau"]).toBe("return 1\n");
 			expect(stored("one")?.place).toEqual(was?.place);

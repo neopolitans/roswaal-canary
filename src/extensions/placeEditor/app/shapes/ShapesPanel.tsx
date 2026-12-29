@@ -13,9 +13,11 @@ import { Icon } from "../../../../app/icons.jsx";
 import { SequencePopover } from "../../../../app/SequencePopover.jsx";
 import { StepSlider } from "../../../../app/StepSlider.jsx";
 import { fittedRange, gradientCss } from "../../../../app/sequenceMath.js";
+import { askSettings, hasSettings } from "../../../../app/settingsAsked.js";
 import { REST_TIMES } from "../../../../core/flow/tidy/rest.js";
 import type { ColorKeypoint, NumberKeypoint } from "../../../../core/rbx/dom.js";
-import { deafNote, penDeaf } from "./pen.js";
+import { PencilFields } from "./PencilFields.jsx";
+import { type HandKind, penKind } from "./pen.js";
 import { SettingGroup, SettingRow, TickRow } from "./SettingRow.jsx";
 import type { ShapesSession, ShapesState } from "./session.js";
 import {
@@ -189,48 +191,33 @@ export function Collisions({ session, state }: { session: ShapesSession; state: 
 	);
 }
 
-/** What of a pen is used, once one has been seen; and how long any hand is kept still for a clean shape. */
+/** What a hand draws with, in Settings; what is shown before it draws, and how long it is kept still for a clean shape. */
 export function PenSettings({
 	session,
 	state,
-	tilt = "Tilt to lift the pieces",
-	press = "Press for wider",
+	hand = penKind(),
 	children,
 }: {
 	session: Pick<ShapesSession, "setPen">;
 	state: Pick<ShapesState, "pen" | "fingersDraw" | "penSeen">;
-	tilt?: string;
-	press?: string;
+	/** Whose, where a window has no Settings to open. */
+	hand?: HandKind;
 	/** What else a hand is asked, in the same way. */
 	children?: ReactNode;
 }) {
 	const { pen, fingersDraw, penSeen: seen } = state;
 	return (
 		<div className="shapes-panel shapes-panel--groups" role="group" aria-label="Pen">
-			{seen && (
-				<SettingGroup name="Pressure">
-					<TickRow label={press} on={pen.press} set={(press) => session.setPen({ press })} />
-					{pen.press && penDeaf.yes && <p>{deafNote()}</p>}
-					{pen.press && (
-						<SettingRow
-							label="Soft to firm"
-							min={-1}
-							max={1}
-							step={0.05}
-							limits={[-1, 1]}
-							unit=""
-							value={pen.soft}
-							words={pen.soft < -0.05 ? "Soft" : pen.soft > 0.05 ? "Firm" : "Even"}
-							onChange={(soft) => session.setPen({ soft })}
-							onEnd={() => undefined}
-						/>
-					)}
-				</SettingGroup>
-			)}
-			{seen && (
-				<SettingGroup name="Tilt">
-					<TickRow label={tilt} on={pen.tilt} set={(tilt) => session.setPen({ tilt })} />
-				</SettingGroup>
+			{hasSettings() ? (
+				<button
+					type="button"
+					className="tb pencil-open"
+					onClick={() => askSettings({ mark: "pencilTry" })}
+				>
+					Pencil Settings…
+				</button>
+			) : (
+				<PencilFields hand={hand} />
 			)}
 			<SettingGroup name="Before Drawing">
 				<div className="shapes-number">

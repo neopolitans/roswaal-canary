@@ -136,8 +136,8 @@ export class Overlay {
 	}
 
 	/** The way through `places`, for a stroke. */
-	protected trace(pen: CanvasRenderingContext2D, places: readonly V3[]): void {
-		pen.beginPath();
+	protected trace(pen: CanvasRenderingContext2D, places: readonly V3[], anew = true): void {
+		if (anew) pen.beginPath();
 		let on = false;
 		for (const p of places) {
 			const seen = this.put(p);

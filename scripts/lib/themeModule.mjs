@@ -50,6 +50,7 @@ export async function loadThemes(root) {
 	}
 
 	// Two files claiming one menu entry, or one identity.
+	const byKey = new Map();
 	const byName = new Map();
 	const bySlug = new Map();
 	for (const { file, theme } of themes) {
@@ -59,6 +60,13 @@ export async function loadThemes(root) {
 				`themes/${file} and themes/${byName.get(name)} both define a theme named "${theme.name}"`,
 			);
 		else byName.set(name, file);
+
+		// What a preference stores is found by: a scheme may not take the name another is kept under.
+		for (const kept of new Set([theme.name, theme.key ?? theme.name])) {
+			if (byKey.has(kept) && byKey.get(kept) !== file)
+				problems.push(`themes/${file} and themes/${byKey.get(kept)} are both kept as "${kept}"`);
+			byKey.set(kept, file);
+		}
 
 		const slug = themeSlug(theme.name);
 		if (bySlug.has(slug))

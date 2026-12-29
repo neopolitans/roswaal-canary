@@ -58,8 +58,8 @@ function highlight(code) {
  * so the site is drawn in the editor's own colours.
  */
 function tokensCss() {
-	const light = BUILTIN_THEMES.find((t) => !t.dark);
-	const dark = BUILTIN_THEMES.find((t) => t.dark);
+	const light = BUILTIN_THEMES.find((t) => t.name === "Classic Day");
+	const dark = BUILTIN_THEMES.find((t) => t.name === "Classic Night");
 	const block = (theme, extra) =>
 		Object.entries({ ...themeTokens(theme), ...extra })
 			.filter(([name]) => name.startsWith("--"))

@@ -73,6 +73,8 @@ Place Editor
   Colours: gizmoColours gizmoCustom gizmoEdges
  Drawing
   Sculpt and Sketch: drawingHand besideRows
+ Pencil Settings
+  Your Pen: pencilTry pencilPressure pencilLean pencilGrain pencilSteady
  Graphics
   Picture: quality renderScale frameRate antialiasing
   When It Is Slow: dynamicOptimization motionResolution upscale
@@ -146,7 +148,7 @@ describe("a name from before", () => {
 		expect(stood.filter((id, i) => stood.indexOf(id) !== i)).toEqual([]);
 		for (const id of stood) expect(placed, id).toContain(id);
 		// Those that are new have stood nowhere else.
-		for (const id of placed.filter((one) => !/^(?:exportSketch|share)/.test(one)))
+		for (const id of placed.filter((one) => !/^(?:exportSketch|pencil|share)/.test(one)))
 			expect(stoodAt(id), id).not.toBe("");
 	});
 

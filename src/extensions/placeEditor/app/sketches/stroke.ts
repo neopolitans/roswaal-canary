@@ -25,7 +25,9 @@ import {
 } from "../../../../core/flow/tidy/shapes.js";
 import {
 	eased,
+	grained,
 	type HandPoint,
+	halfOf,
 	jointsOf,
 	POINT,
 	steadied,
@@ -134,6 +136,8 @@ const HOLDS = 6;
 const FLAT = { faces: 0.985, off: 0.05, share: 0.02 };
 /** A clean line's end is put on what the hand's own was on from no further than this, in pixels. */
 const JOINS = 20;
+/** Places round a ring that lies on a paper. */
+const ROUND = 32;
 /** Points of a clean shape are so many pixels apart. */
 const APART = 14;
 
@@ -287,6 +291,48 @@ export class SketchStroke {
 	}
 
 	// -- the hand ------------------------------------------------------------------------------
+
+	// -- for one that comes after its hand: see `steadied.ts` --------------------------------------
+
+	/** All it has heard is put where it lies, though nothing asks to see it. */
+	placed(): void {
+		this.place();
+	}
+	/** It is to lie on that flat, though it did not find it. */
+	takeFlat(plane: Plane | null | undefined): void {
+		if (!this.air) return;
+		this.air.chosen = plane;
+		this.grown = true;
+		this.lay();
+	}
+	/** Its lines as they lie where `by`'s do, which is the same hand's, and done. */
+	linesAs(by: SketchStroke): SketchLine[] {
+		const { planes, air } = this;
+		if (!planes || !air || !by.air?.laid) return this.lines();
+		if (!this.place() || this.raw.length === 0) return [];
+		this.lie(planes.put(air, by.air.laid.plane));
+		this.lies = by.lies;
+		this.notes = by.notes;
+		return this.runs().map((q) => this.lineOf(planes.leant(air, q)));
+	}
+	/** Half of how wide its line is where it has come to, in pixels of the page; null before it is anywhere. */
+	get halfNow(): number | null {
+		const q = this.raw[this.raw.length - 1];
+		if (!q) return null;
+		const { kind, size } = this.pencil;
+		return halfOf(kind, size, this.pressOf(q), q.lean);
+	}
+
+	/** Round there, so many pixels from it, as that lies on its paper; null for a line that is on none. */
+	roundNow(half: number): V3[] | null {
+		const { paper, px } = this;
+		const at = this.raw[this.raw.length - 1]?.p;
+		if (!paper || !at) return null;
+		return Array.from({ length: ROUND + 1 }, (_, i) => {
+			const a = (i / ROUND) * Math.PI * 2;
+			return onPaper(paper, at[0] + half * px * Math.cos(a), at[1] + half * px * Math.sin(a));
+		});
+	}
 
 	/** One more place of the hand. `lifted`: where it let go, whose pressure is none. */
 	hear(e: HandEvent, lifted = false): void {
@@ -483,18 +529,28 @@ export class SketchStroke {
 		return this.isPen && this.pen.press && this.quiet && this.heard > 12;
 	}
 
+	/** Its pressure is told, and used. */
+	private get tells(): boolean {
+		return this.isPen && this.pen.press && !this.quiet;
+	}
+	/** How hard it is pressed there, for its line. */
+	private pressOf({ said, pace }: Placed, tells = this.tells): number {
+		const { pen, isPen, pencil } = this;
+		const press = tells
+			? pressureShaped(this.apple ? pencilPress(said) : said, pen)
+			: isPen && !pen.press
+				? 0.6
+				: pace;
+		return pencil.kind === "pencil" ? grained(press, pen.grain) : press;
+	}
+
 	/** The hand's points, steadied: a run for each thing it is on. */
 	private runs(): Float64Array[] {
 		const { pen, isPen } = this;
 		const ends = EASED[this.pencil.kind];
 		const raw = this.air ? this.laid : this.raw;
-		const heard = isPen && pen.press && !this.quiet;
-		for (const q of raw)
-			q.press = heard
-				? pressureShaped(this.apple ? pencilPress(q.said) : q.said, pen)
-				: isPen && !pen.press
-					? 0.6
-					: q.pace;
+		const heard = this.tells;
+		for (const q of raw) q.press = this.pressOf(q, heard);
 		const runs: Placed[][] = [];
 		for (const q of raw) {
 			const run = runs[runs.length - 1];

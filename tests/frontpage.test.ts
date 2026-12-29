@@ -87,7 +87,11 @@ describe("the front page", () => {
 		]);
 		expect(html).toContain(">Edit your experiences and see them as your players will.</p>");
 		expect(html).toContain(">Capture their beauty with all-new Effects.</p>");
-		expect(html.indexOf("Everywhere")).toBeLessThan(html.indexOf("And it's yours."));
+		expect(html.indexOf("Everywhere")).toBeLessThan(html.indexOf("And it's yours!"));
+		// the last words are written by hand over the real heading, which stays in the page
+		expect(html).toContain('data-yours="front/yours.json');
+		expect(html).toMatch(/<h2 id="h9"[^>]*>And it's yours!<\/h2>/);
+		expect(FRONT_SCRIPT).toContain("dataset.yours");
 		// a dot for the logo screen, each step and the hands
 		expect(html.match(/<li><a href="#s/g)?.length).toBe(11);
 	});

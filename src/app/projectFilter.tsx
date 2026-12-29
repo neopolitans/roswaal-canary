@@ -6,7 +6,7 @@
 import type { KeyboardEvent } from "react";
 
 import { KIND_LABEL } from "../core/projectKind.js";
-import { hasTag, MADE_TAGS, type PictureTag } from "../core/projectTags.js";
+import { hasTag, LEGENDARY, MADE_TAGS, type PictureTag } from "../core/projectTags.js";
 import { Icon } from "./icons.jsx";
 import { MenuSurface } from "./Menu.jsx";
 import { TAG_ICON } from "./ProjectTile.jsx";
@@ -15,7 +15,7 @@ import { TAG_ICON } from "./ProjectTile.jsx";
 export const hasAll = (has: readonly string[], picked: readonly string[]): boolean =>
 	picked.every((tag) => hasTag(has, tag));
 
-const ROSWAALS = [...MADE_TAGS, KIND_LABEL.place, KIND_LABEL.graphs, KIND_LABEL.lune];
+const ROSWAALS = [...MADE_TAGS, LEGENDARY, KIND_LABEL.place, KIND_LABEL.graphs, KIND_LABEL.lune];
 
 /** A tag in the menu, and how many tiles would show with it picked as well. */
 export interface TagCount {
@@ -62,6 +62,7 @@ const idOf = (tag: string) => tag.toLowerCase() as PictureTag["id"];
 
 /** Its sign, for one of Roswaal's own. */
 function Sign({ tag }: { tag: string }) {
+	if (hasTag([LEGENDARY], tag)) return <Icon name="star" size={14} className="legendary-star" />;
 	const icon = hasTag(ROSWAALS, tag) ? TAG_ICON[idOf(tag)] : undefined;
 	return icon ? <Icon name={icon} size={14} /> : null;
 }
@@ -133,8 +134,8 @@ export function TagFilterMenu({
 			onClose={onClose}
 			onKeyDown={byArrows}
 		>
-			{chips("Made with", roswaals)}
-			{chips("Tags", words)}
+			{chips("Roswaal’s tags", roswaals)}
+			{chips("Other tags", words)}
 			<div className="intro-chips-foot">
 				<button
 					type="button"

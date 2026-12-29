@@ -1,10 +1,12 @@
 {
-  "name": "Roswaal Dark",
+  "name": "Classic Night",
+  "key": "Roswaal Dark",
   "builtin": true,
-  "order": 1,
+  "order": 3,
   "dark": true,
   "credit": "neopolitans",
   "source": "https://github.com/neopolitans/Roswaal",
+  "onAccent": "#ffffff",
   "colors": {
     "app": "#16181d",
     "panel": "#1b1e24",

@@ -392,5 +392,5 @@ const LEAVES_PROJECT = [
 	"POST /script/syncback",
 	"POST /script/unfold",
 	"POST /wally/add",
-	"PUT /project/tags",
+	"PUT /project/about",
 ];

@@ -1705,3 +1705,14 @@
 	right: 66px;
 	--vp-row: 44px;
 }
+
+/* Opens Settings at what each hand draws with. */
+.shapes-panel .pencil-open {
+	width: 100%;
+	min-height: 32px;
+	margin-bottom: 4px;
+}
+
+.shapes-mode--finger .pencil-open {
+	min-height: 44px;
+}

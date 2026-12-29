@@ -16,7 +16,7 @@ import { installFavicon } from "../logo.jsx";
 import { readPreferences } from "../preferences.js";
 import type { Wire } from "../secondView/editorSide.js";
 import { windowName } from "../secondView/messages.js";
-import { applyChrome, applyTheme, findTheme } from "../theme.js";
+import { applyChrome, wearTheme } from "../theme.js";
 import { type Listening, listen, sender } from "./link.js";
 import "./share.css";
 
@@ -118,7 +118,7 @@ export async function bootDevice(): Promise<void> {
 	installFavicon();
 	installLegacyShims();
 	const preferences = readPreferences();
-	applyTheme(findTheme(preferences.theme));
+	wearTheme(preferences.theme);
 	applyChrome(preferences);
 	document.title = "Share View – Roswaal";
 	const place = document.createElement("div");

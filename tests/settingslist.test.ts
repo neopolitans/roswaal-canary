@@ -91,6 +91,7 @@ describe("the list of settings", () => {
 
 	it("is what the 3D view's own rows are drawn from", () => {
 		const drawn = ["DrawingTools", "TouchControls", "BenchmarkRows", "ShaderRows", "ProfileRows"]
+			.concat("PencilSettings")
 			.concat("DownloadedAssets", "MemorySection")
 			.map((file) => source(`extensions/placeEditor/settings/${file}.tsx`))
 			.join("\n");

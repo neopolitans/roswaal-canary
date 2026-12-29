@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { asksAgain, DemandingQuestion, ExampleSheet } from "../src/app/ExampleSheet.jsx";
 import { ProjectTile } from "../src/app/ProjectTile.jsx";
@@ -103,20 +103,14 @@ describe("before it opens", () => {
 });
 
 describe("the docs' drawing of the examples", () => {
-	afterEach(() => {
-		const at = DEMO_PROJECTS.indexOf(STAND_IN);
-		if (at >= 0) DEMO_PROJECTS.splice(at, 1);
-	});
-
 	it("draws the warning as the app does", () => {
 		const art = { mark: "", paths: {}, viewBox: "0 0 24 24", version: "" };
-		const drawn = () => WALK_WINDOWS.map((one) => layoutHtml(one, art)).join("");
-		expect(drawn()).not.toContain("demanding-chip");
-		DEMO_PROJECTS.push(STAND_IN);
+		const drawn = WALK_WINDOWS.map((one) => layoutHtml(one, art)).join("");
 		const chip = /<span class="demanding-chip">.*?<\/span><\/span>/;
 		const said = (html: string) =>
 			(chip.exec(html)?.[0] ?? "").replace(/><\/path>/, "/>").replace("fillRule", "fill-rule");
-		expect(said(drawn())).not.toBe("");
-		expect(said(drawn())).toBe(said(tile(STAND_IN)));
+		expect(DEMO_PROJECTS.some((one) => one.demanding !== undefined)).toBe(true);
+		expect(said(drawn)).not.toBe("");
+		expect(said(drawn)).toBe(said(tile(STAND_IN)));
 	});
 });

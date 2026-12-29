@@ -17,28 +17,61 @@
  * removing them — at which point the stylesheet takes over again and follows
  * the system, live, with nothing left behind.
  *
- * That is also why **Follow the system** is the absence of a theme rather than
- * a seventh scheme. Picking it removes the properties instead of pinning
- * Roswaal Light or Roswaal Dark, so the app keeps changing with the OS the way
- * it always did.
+ * That is also why **Classic System** is the absence of a theme rather than one
+ * more scheme. Picking it removes the properties instead of pinning Classic Day
+ * or Classic Night, so the app keeps changing with the OS the way it always did.
+ *
+ * **Harbour and Aemoria**, which somebody new to Roswaal starts with, are two
+ * schemes picked as one: which of them is worn is asked of the device, and
+ * again whenever it changes.
  */
 
 import { colourChannelTokens } from "../core/legacyColour.js";
-import { type Theme, themeTokens } from "../core/theme.js";
+import { ownKey, themeOfOwn } from "../core/ownTheme.js";
+import { type Theme, themeKey, themeTokens } from "../core/theme.js";
 import { BUILTIN_THEMES } from "../core/themeData.js";
 import { mixable } from "./colourChannels.js";
 import { NODE } from "./layers.js";
 import { applyTreeRow } from "./menuRow.js";
 import { applyMotion } from "./motion.js";
-import type { Preferences } from "./preferences.js";
+import { ownThemes } from "./ownThemes.js";
+import { BY_DAY_AND_NIGHT, type Preferences } from "./preferences.js";
 import { keepRows } from "./rowNow.js";
+import { applyFonts } from "./themeFonts.js";
 
 export { BUILTIN_THEMES };
 
-/** A theme by name, or undefined — a preference can outlive the scheme it names. */
-export function findTheme(name: string | null): Theme | undefined {
-	if (name === null) return undefined;
-	return BUILTIN_THEMES.find((t) => t.name === name);
+/** The two somebody new starts with, by day and by night. */
+export const DAY_AND_NIGHT = { day: "Harbour", night: "Aemoria" } as const;
+
+const NIGHT = "(prefers-color-scheme: dark)";
+const isNight = () => typeof matchMedia === "function" && matchMedia(NIGHT).matches;
+
+/**
+ * The theme a preference names, now, or undefined for Classic System, and for
+ * one that is there no more: a preference can outlive the theme it names.
+ */
+export function findTheme(chosen: string | null): Theme | undefined {
+	if (chosen === null) return undefined;
+	if (chosen === BY_DAY_AND_NIGHT) return findTheme(DAY_AND_NIGHT[isNight() ? "night" : "day"]);
+	const ours = BUILTIN_THEMES.find((t) => themeKey(t) === chosen);
+	if (ours) return ours;
+	const own = ownThemes().find((one) => ownKey(one.id) === chosen);
+	return own && themeOfOwn(own);
+}
+
+let worn: string | null = null;
+let listening = false;
+
+/** Paints the page with what a preference names, and again when the device goes from day to night. */
+export function wearTheme(chosen: string | null): void {
+	worn = chosen;
+	applyTheme(findTheme(chosen));
+	if (listening || typeof matchMedia !== "function") return;
+	listening = true;
+	matchMedia(NIGHT).addEventListener("change", () => {
+		if (worn === BY_DAY_AND_NIGHT) applyTheme(findTheme(worn));
+	});
 }
 
 /**
@@ -77,6 +110,7 @@ function popupRule(theme: Theme): string {
 export function applyTheme(theme: Theme | undefined): void {
 	const root = document.documentElement;
 	const existing = document.getElementById(POPUP_STYLE_ID);
+	applyFonts(theme?.fonts);
 
 	if (theme === undefined) {
 		for (const property of appliedProperties()) root.style.removeProperty(property);
@@ -112,7 +146,7 @@ export function applyTheme(theme: Theme | undefined): void {
  *
  * Separate from `applyTheme` because they are a different kind of thing and
  * outlive a scheme: switching theme must not square off somebody's corners, and
- * switching to *Follow the system* removes a palette without touching them.
+ * switching to *Classic System* removes a palette without touching them.
  *
  * Only the node corner so far. Wire style is not here because a wire is drawn
  * by `Canvas.tsx` from the path `geometry.ts` builds — it is a route, not a

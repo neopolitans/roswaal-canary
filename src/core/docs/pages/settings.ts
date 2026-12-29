@@ -69,6 +69,11 @@ export function settingsPage(): DocPage {
 					],
 					["", "Gizmos", "The handles' size and every colour drawn over a place"],
 					["", "Drawing", "Where Sculpt's and Sketch's tools are, and which hand draws"],
+					[
+						"",
+						"Pencil Settings",
+						"How your pen, your finger and your mouse draw, and a sheet to try them on",
+					],
 					["", "Graphics", "How your place is drawn on this device"],
 					["", "Benchmark", "How fast this device draws, and two results compared"],
 					["**This Project**", "Compiling", "Folders, when to compile, and Live Sync"],
@@ -178,7 +183,13 @@ export function settingsPage(): DocPage {
 						"`tags`",
 						"",
 						"none",
-						"What was made in the project, for the projects panel: `Build`, `Sculpt`, `Sketch` and words of your own, 12 at most. Change them there, with **⋯** on the project, then **Tags…**.",
+						"What was made in the project, for the projects panel: `Build`, `Sculpt`, `Sketch`, `Legendary` and words of your own, 12 at most. Change them there, with **⋯** on the project, then **Note and Tags…**.",
+					],
+					[
+						"`note`",
+						"",
+						"none",
+						"Your note on the project, 600 letters at most. It shows under its name in the projects panel, and is changed in the same window.",
 					],
 					[
 						"`packageSync`",
@@ -267,7 +278,7 @@ export function settingsPage(): DocPage {
 				rows: [
 					[
 						"Theme",
-						"The colour scheme. **Follow the system** changes with your device's light and dark.",
+						"The colours of the whole of Roswaal. **Harbour and Aemoria**, the default, are one by day and one by night, as your device is. **Classic Day**, **Classic Night** and **Classic System** are the colours Roswaal had before. See [Themes](#themes).",
 					],
 					[
 						"Reduced UX Animations",
@@ -544,6 +555,31 @@ export function settingsPage(): DocPage {
 					],
 				],
 			},
+			{ t: "h", level: 3, text: "Pencil Settings" },
+			{
+				t: "p",
+				text: "Draw on the sheet at the top: every line on it changes as you change a setting. Your pen has its own settings, and your finger or mouse has others. **Pencil Settings…** in Sketch's and Sculpt's **Pen** opens this page.",
+			},
+			{
+				t: "table",
+				head: ["Setting", "What it does"],
+				rows: [
+					[
+						"Pressure",
+						"Press for darker in Sketch, and wider in Sculpt. **Soft** for a light hand, **Firm** for a heavy one. Off, every line is as strong as its pencil.",
+					],
+					["Lean", "How broad a pencil shades when you lay it down, 0 to 200%."],
+					["Grain", "How much of the paper shows through a pencil's line."],
+					[
+						"Stabiliser",
+						"Off, the default, 1 to 15, or S1 to S5. The line comes after your hand, and is evener for it. From S1 on, your hand pulls it on a string.",
+					],
+				],
+			},
+			{
+				t: "p",
+				text: "**Stabiliser** is in Sketch too, under Size and Strength. As you draw, a ring at your hand and one at the line's end show how large each is, with a thread between them. Let go, and the line runs on to where your hand was. Clean shapes, Rub Out and Edit go by your hand itself.",
+			},
 			{ t: "h", level: 3, text: "Graphics" },
 			{
 				t: "p",
@@ -713,6 +749,30 @@ export function settingsPage(): DocPage {
 			{
 				t: "p",
 				text:
+					"**Make a Copy** on any theme opens the theme editor, over Roswaal itself: what you change, " +
+					"you see. It is at the side on a computer and at the foot on a tablet; **⋯** in it moves it.",
+			},
+			{
+				t: "ul",
+				items: [
+					"**Three Colours** is enough: **Ground**, **Text** and **Accent**. The others follow.",
+					"**All Colours** has each. One you set yourself follows no more, until you press its arrow.",
+					"The picker's dropper takes a colour from your place, where the 3D view is open.",
+					"Under a colour stands how well it can be read. **Mend It** moves it as far as it must, and no farther.",
+					"**Fonts** has one for the interface, one for nodes and one for code: four that come with Roswaal, and those on your device. One that is missing is said, with what is used instead.",
+					"**Done** keeps it. **Cancel** puts everything back, after a reload too.",
+				],
+			},
+			{
+				t: "p",
+				text:
+					"Your themes are kept in this browser. **Export…** saves one as a file, and **Import a Theme…** " +
+					"reads one: colours and names only, and what it cannot use is said. A theme names its fonts and never carries them.",
+			},
+			{ t: "h", level: 3, text: "Roswaal's own" },
+			{
+				t: "p",
+				text:
 					"One JSON file per scheme, in `themes/` at the repository root, naming every " +
 					"colour the scheme sets.",
 			},
@@ -772,6 +832,7 @@ export function settingsPage(): DocPage {
 					"`dark` agrees with the actual brightness of `app`. It is not a description — every overlay is derived from it — so a scheme claiming `true` on a light ground would paint white onto white and make every hover state invisible.",
 					"A node is distinguishable from the canvas it sits on.",
 					"Body text clears 4.5:1 against both `app` and `panel`, and the quieter text roles clear their own lower bars.",
+					"The accent clears 3:1 on `panel`: links and headings are written in it.",
 					"Syntax colours are visible on the surface code is shown on. `comment` is held to a lower bar than the rest on purpose — every serious syntax theme mutes its comments, and that is the author's decision rather than a mistake to correct for them.",
 				],
 			},

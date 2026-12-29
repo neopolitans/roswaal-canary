@@ -41,6 +41,12 @@ export function ColourDropper({
 	const found = source.at(at.x, at.y);
 	const surface = useRef<HTMLDivElement>(null);
 	useEffect(() => surface.current?.focus({ preventScroll: true }), []);
+	// What floats over the view gets out of its way meanwhile.
+	useEffect(() => {
+		const root = document.documentElement;
+		root.toggleAttribute("data-dropping", true);
+		return () => void root.toggleAttribute("data-dropping", false);
+	}, []);
 	const Eye = browsers();
 	const go = (e: PointerEvent) => setAt({ x: e.clientX, y: e.clientY });
 	const take = (x: number, y: number) => {

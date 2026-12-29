@@ -42,7 +42,7 @@ import { SiteBanner } from "./previewBuild.jsx";
 import { SettingsPanel } from "./SettingsPanel.jsx";
 import { settingsHere } from "./settingsHere.js";
 import type { SettingsAt } from "./settingsList.js";
-import { applyChrome, applyTheme, findTheme } from "./theme.js";
+import { applyChrome, wearTheme } from "./theme.js";
 import { WindowMark } from "./WindowMark.jsx";
 
 /** The slug in the address bar, so a docs page can be linked and bookmarked. */
@@ -87,7 +87,7 @@ export function DocsPage() {
 		setPrefs((current) => {
 			const next = { ...current, ...patch };
 			writePreferences(next);
-			if ("theme" in patch) applyTheme(findTheme(next.theme));
+			if ("theme" in patch) wearTheme(next.theme);
 			applyChrome(next);
 			return next;
 		});

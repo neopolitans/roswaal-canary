@@ -70,6 +70,12 @@ export interface ThemeLicence {
 export interface Theme {
 	/** Shown in the picker, and unique across all themes. */
 	name: string;
+	/**
+	 * What a preference stores for it, where that is not its name: a scheme
+	 * renamed since keeps the one it was stored under, so that nothing has to
+	 * be migrated and an older Roswaal at the same address still finds it.
+	 */
+	key?: string;
 	/** Position in the picker; ties break alphabetically. */
 	order: number;
 	/**
@@ -100,9 +106,32 @@ export interface Theme {
 	 * say: a face, square edges, windows drawn another way. One of `LOOKS`.
 	 */
 	look?: Look;
+	/**
+	 * Words on the accent. Worked out when absent: white where it can be read,
+	 * and dark where it cannot. The Classic schemes name the white they have
+	 * always had, as those who stay with them were promised no change.
+	 */
+	onAccent?: string;
+	/** Fonts of its own: a theme somebody made. */
+	fonts?: ThemeFonts;
 	colors: Record<ColorRole, string>;
 	code: Record<CodeRole, string>;
 }
+
+/** What a preference stores for a theme. */
+export const themeKey = (theme: Pick<Theme, "name" | "key">): string => theme.key ?? theme.name;
+
+/** Where a font of its own can be: the whole interface, nodes, and code. */
+export const FONT_USES = ["ui", "node", "code"] as const;
+export type FontUse = (typeof FONT_USES)[number];
+
+/** A font a theme names, and what to use where a device has none of that name. */
+export interface ThemeFont {
+	name: string;
+	/** One Roswaal brings along; absent for the font Roswaal always has there. */
+	instead?: string;
+}
+export type ThemeFonts = Partial<Record<FontUse, ThemeFont>>;
 
 /**
  * The looks a scheme may turn on, each a section of `theme.css` keyed by the
@@ -281,14 +310,22 @@ export function themeTokens(theme: Theme): Record<string, string> {
 	const tokens: Record<string, string> = { ...derivedTokens(theme.dark) };
 	for (const { role, css } of ROLES) tokens[css] = theme.colors[role];
 	for (const { role, css } of CODE_ROLES) tokens[css] = theme.code[role];
+	tokens["--on-accent"] = theme.onAccent ?? wordsOn(theme.colors.accent, theme);
 	return tokens;
+}
+
+/** The words on a filled button: white where that can be read, else the darkest the theme has. */
+function wordsOn(fill: string, { dark, colors }: Pick<Theme, "dark" | "colors">): string {
+	const ink = dark ? colors.canvas : colors.text;
+	const white = contrast("#ffffff", fill);
+	return white >= 4.5 || white >= contrast(ink, fill) ? "#ffffff" : ink;
 }
 
 // ---------------------------------------------------------------------------
 // Validation
 // ---------------------------------------------------------------------------
 
-const HEX = /^#[0-9a-fA-F]{6}$/;
+export const HEX = /^#[0-9a-fA-F]{6}$/;
 
 /** Channel-wise sRGB relative luminance, per WCAG 2. */
 export function luminance(hex: string): number {
@@ -345,6 +382,9 @@ export function validateTheme(value: unknown, where: string): string[] {
 		if (!CODE_ROLE_NAMES.includes(key as CodeRole)) say(`code.${key} is not a role`);
 	}
 
+	if (t.onAccent !== undefined && !(typeof t.onAccent === "string" && HEX.test(t.onAccent)))
+		say("onAccent is not a #rrggbb colour");
+	if (t.key !== undefined && (typeof t.key !== "string" || t.key === "")) say("key is not a name");
 	if (t.hidden !== undefined && typeof t.hidden !== "boolean") say("hidden must be true or false");
 	if (t.look !== undefined && !LOOKS.includes(t.look))
 		say(`look "${String(t.look)}" is not one of ${LOOKS.join(", ")}`);
@@ -404,6 +444,12 @@ export function validateTheme(value: unknown, where: string): string[] {
 			);
 		}
 	}
+
+	/** Links and headings are written in it, and what is chosen is marked with it. */
+	if (contrast(c.accent, c.panel) < 3)
+		say(
+			`accent (${c.accent}) on panel (${c.panel}) is ${contrast(c.accent, c.panel).toFixed(2)}:1, below 3:1`,
+		);
 
 	/**
 	 * Syntax colours, on the surface code is actually shown on.

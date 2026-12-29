@@ -3,18 +3,21 @@
  * Sculpt. There is no Done: what is sketched is kept as it is drawn.
  */
 
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { withKey } from "../../../../app/actions/keys.js";
 import { SKETCH } from "../../../../app/actions/sculpt.js";
 import { hexOfRgb } from "../../../../app/colourMath.js";
 import { useColourPrefs } from "../../../../app/colourPrefs.js";
 import { cx } from "../../../../app/cx.js";
-import type { IconName } from "../../../../app/icons.jsx";
+import { Icon, type IconName } from "../../../../app/icons.jsx";
+import { steadySaid } from "../../../../core/sketches/steady.js";
+import { type Corner, over } from "../BarChips.jsx";
 import { everyTool, type ModeParts } from "../rooms/parts.js";
 import { bareTool, lookTool, modeSteps } from "../rooms/shared.js";
 import { toolButton } from "../rooms/Tool.jsx";
 import { useSaidAtHand, useSessionSaid } from "../shapes/AtHand.jsx";
 import { useDrawnBox } from "../shapes/drawnBox.js";
+import { handAt } from "../shapes/handAsks.js";
 import { useModeForm } from "../shapes/modeForm.js";
 import { Bare, Choice, FlatChip, ModePanel, RowChip } from "../shapes/modeParts.jsx";
 import { useRingTold } from "../shapes/ringTold.js";
@@ -26,6 +29,7 @@ import { useDataModelTool } from "./besideTool.js";
 import { sketchKeyFor } from "./gestures.js";
 import { Layers } from "./Layers.jsx";
 import { Papers, PencilColour, SHEETS, TOOLS } from "./SketchParts.jsx";
+import { SteadyMenu } from "./SteadyMenu.jsx";
 import { COLOURS, type DrawnOn, type SketchSession, type SketchState } from "./session.js";
 import type { Pencil } from "./stroke.js";
 import { draws, SIZES, type SketchTool, STRENGTHS } from "./tools.js";
@@ -219,6 +223,8 @@ export function useSketchParts({ session }: Of) {
 	const layers = [...(page?.layers ?? [])].reverse();
 	const from = Math.max(0, layers.findIndex(({ id }) => id === state.layer) - LAYERS + 1);
 	const isFlat = on === "paper" || (on === "air" && flat !== null);
+	const { steady } = state.pen;
+	const [steadyAt, setSteadyAt] = useState<Corner | null>(null);
 	const parts: ModeParts = {
 		tools: ORDER.flatMap((id) => TOOLS.filter(([one]) => one === id)).map(
 			([id, icon, label, title]) => ({
@@ -303,6 +309,25 @@ export function useSketchParts({ session }: Of) {
 			...size,
 			icon: size.percent ? "sizeStrong" : "sizeWidth",
 		})),
+		// Of what draws alone: a hand that rubs out or picks goes by itself.
+		steady: draws(tool)
+			? {
+					id: "steady",
+					icon: "steady",
+					face: (
+						<span className="vp-steady-now">
+							<Icon name="steady" size={18} />
+							<b>{steadySaid(steady)}</b>
+						</span>
+					),
+					tells: true,
+					label: `Stabiliser: ${steadySaid(steady)}`,
+					short: "Stabiliser",
+					title: "The line comes after your hand, and is evener for it",
+					more: true,
+					run: (from) => setSteadyAt(from ? over(from) : handAt()),
+				}
+			: undefined,
 		colours: {
 			tool: {
 				id: "colour",
@@ -372,7 +397,16 @@ export function useSketchParts({ session }: Of) {
 	};
 	const near = [drew.current, "rub", "edit", "on.note", "layers"];
 	parts.near = near.flatMap((id) => everyTool(parts).find((one) => one.id === id) ?? []);
-	return { parts, menus: null };
+	const menus = steadyAt && (
+		<SteadyMenu
+			at={steadyAt}
+			level={steady}
+			hand={state.hand}
+			onTake={(level) => session.setPen({ steady: level })}
+			onClose={() => setSteadyAt(null)}
+		/>
+	);
+	return { parts, menus };
 }
 
 export function SketchOver({ session }: Of) {
@@ -402,12 +436,7 @@ export function SketchOver({ session }: Of) {
 					{open === "papers" && <Papers session={session} state={state} />}
 					{open === "layers" && <Layers session={session} state={state} />}
 					{open === "pen" && (
-						<PenSettings
-							session={session}
-							state={state}
-							press="Press for darker"
-							tilt="Tilt to shade"
-						>
+						<PenSettings session={session} state={state} hand={state.hand}>
 							<SettingGroup name="Going On">
 								<TickRow
 									label="Join lines that you draw from"

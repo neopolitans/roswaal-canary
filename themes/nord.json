@@ -1,7 +1,7 @@
 {
   "name": "Nord",
   "builtin": true,
-  "order": 5,
+  "order": 7,
   "dark": true,
   "credit": "Sven Greb — MIT",
   "source": "https://github.com/nordtheme/nord",

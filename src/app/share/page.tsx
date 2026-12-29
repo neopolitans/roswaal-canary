@@ -12,7 +12,7 @@ import { installLegacyShims } from "../legacyShims.js";
 import { installFavicon } from "../logo.jsx";
 import { readPreferences } from "../preferences.js";
 import { cameraColour, cameraName } from "../secondView/cameraColours.js";
-import { applyChrome, applyTheme, findTheme } from "../theme.js";
+import { applyChrome, wearTheme } from "../theme.js";
 import { Away } from "./Away.jsx";
 import { carrier } from "./carrier.js";
 import { type Listening, listen } from "./link.js";
@@ -435,7 +435,7 @@ export function bootSharePage(): void {
 	installFavicon();
 	installLegacyShims();
 	const preferences = readPreferences();
-	applyTheme(findTheme(preferences.theme));
+	wearTheme(preferences.theme);
 	applyChrome(preferences);
 	document.title = "Share View – Roswaal";
 	createRoot(container).render(

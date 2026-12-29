@@ -59,8 +59,8 @@ export interface DemoProject {
 
 /** The warning on a demanding example's tile: its words, what is read aloud, and its sign on a 16 by 16 box. */
 export const DEMANDING = {
-	label: "Gaming desktop",
-	spoken: "Needs a gaming desktop or equivalent",
+	label: "Legendary Detail",
+	spoken: "Legendary Detail: designed for enthusiast workstations",
 	sign:
 		"M8 1.4c.4 0 .7.2.9.5l6 10.4c.4.7-.1 1.6-.9 1.6H2c-.8 0-1.3-.9-.9-1.6l6-10.4c.2-.3.5-.5.9-.5Z" +
 		"M7.1 5.4h1.8l-.3 4.3H7.4ZM8 10.5a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z",
@@ -77,6 +77,42 @@ export const DEMO_PROJECTS: DemoProject[] = [
 		graphs: 0,
 		size: "4 MB",
 		detail: "Low detail",
+		place: "place.rbxl",
+	},
+	{
+		dir: "aemoria-low",
+		name: "Aemoria (Low Detail)",
+		what: "She stands in the sea with water in her hands. Walk up to her and look around.",
+		target: "roblox",
+		kind: "place",
+		tags: ["Build", "Sculpt", "Water"],
+		graphs: 0,
+		size: "2 MB",
+		detail: "Low detail",
+		place: "place.rbxl",
+	},
+	{
+		dir: "aemoria",
+		name: "Aemoria",
+		what: "Aemoria, the Goddess of Water, in all her detail.",
+		target: "roblox",
+		kind: "place",
+		tags: ["Build", "Sculpt", "Legendary", "Water"],
+		graphs: 0,
+		size: "9 MB",
+		place: "place.rbxl",
+		demanding:
+			"Designed for enthusiast workstations. Devices running an M2 processor or later can run it at 60 Hz, but not smoothly, and weaker devices may slow harshly or close the page. There is a lighter Aemoria for them.",
+	},
+	{
+		dir: "cliffside-haven-sketches",
+		name: "Cliffside Haven Sketches",
+		what: "A city with its sketches still in it: May's in many colours, Claude's in orange. Read the notes, hide a layer, or draw on.",
+		target: "roblox",
+		kind: "place",
+		tags: ["Build", "Sketch", "Terrain"],
+		graphs: 0,
+		size: "7 MB",
 		place: "place.rbxl",
 	},
 	{

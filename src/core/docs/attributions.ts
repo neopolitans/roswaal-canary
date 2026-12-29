@@ -786,12 +786,15 @@ export const HOW_IT_IS_MADE = [
 
 /**
  * What is Roswaal's own and not 0BSD: the examples with a `credit` in
- * `demoProjects.ts`, which `tests/examplecredit.test.ts` holds this to.
+ * `demoProjects.ts`, which `tests/examplecredit.test.ts` holds this to, and
+ * Aemoria herself, whose shapes the front page carries. The theme named after
+ * her is a list of colours, and 0BSD as the other themes are.
  */
 export const EXAMPLES_CREDITED =
 	"Four of its examples ask for credit, under " +
 	"[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): Aemoria, Aemoria (Low Detail), " +
-	"Cliffside Haven Sketches and Quiet Shrine, by MayLizbeth and Claude.";
+	"Cliffside Haven Sketches and Quiet Shrine, by MayLizbeth and Claude. So does Aemoria herself " +
+	"wherever she stands in Roswaal: on the front page, in its film and in its pictures.";
 
 /** The entries one usage type covers, in page order. */
 export function entriesUsed(usage: UsageKey): Attribution[] {

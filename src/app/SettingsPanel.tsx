@@ -531,6 +531,7 @@ const NEW_YET: ReadonlySet<string> = new Set([
 	"sketchbookEffect",
 	"capture",
 	"previewGlobalWind",
+	"shareView",
 ]);
 
 /** Rows drawn by the 3D view's own code, in a chunk of their own. */

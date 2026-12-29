@@ -133,6 +133,59 @@ export function placeIn3dPage(): DocPage {
 				kind: "info",
 				text: "A larger size needs more GPU memory: if one fails, try a smaller. Video sizes other than the view's need the WebGPU renderer.",
 			},
+			{ t: "h", level: 2, text: "Share View" },
+			{
+				t: "p",
+				text:
+					"Experimental, and in the installed Roswaal only. Tablets, phones and other computers in " +
+					"your home network look at the open place from cameras of their own, and draw in its " +
+					"sketch where you let them. Turn it on in **Settings › Place Editor › Editing › Share " +
+					"View**.",
+			},
+			{
+				t: "p",
+				text:
+					"**It is only ever your choice.** It is off, and Roswaal never turns it on, opens it or lets " +
+					"a device in by itself. No project, update or imported file can. It closes with its own " +
+					"window, and as Roswaal's window is closed or loaded again, and stays closed until you open " +
+					"it again. A device from before is then let in anew.",
+			},
+			{
+				t: "ol",
+				items: [
+					"Choose **Share View** in Roswaal's menu, then **Open Share View**. Windows may ask whether it may be reached from the network: without a yes no device gets in. Installed with npm it asks about **Node.js**, and a yes then holds for every Node program on your computer, also after Share View is closed. To take it back: Windows Security, Firewall & network protection, Allow an app through firewall.",
+					"A new device first has to trust your computer, once: **New Device? Trust First**. Compare the fingerprint before you turn the trust on.",
+					"Scan the code with the device. It shows four digits.",
+					"Press **Let In** beside the same digits, so that you let in the right device.",
+					"**Let It Draw** lets it draw in Sketch. What a device rubs out, Undo on that device brings back, and not Undo in the editor.",
+				],
+			},
+			{
+				t: "ul",
+				items: [
+					"**What it opens.** While Share View's window is open, your computer answers in your home network, over https. Devices see the place, its sketch and what is picked. They cannot change the place, open other files or see scripts' source. Nothing goes to the internet.",
+					"**How to close it.** Close its window, or press **Close Share View**. Opening another project closes it too, and so does switching it off in Settings. **Remove** lets one device go.",
+					"**What goes on.** Share View's own window may be loaded again within five seconds, and a device may sleep for up to half an hour: both come back without a press.",
+					"**Where it works.** Up to six devices, in the same network as the computer. A guest network usually keeps devices apart.",
+					"**Taking the trust back.** **Forget Trust…** throws away your computer's part. Each device still trusts it until you take it off there: Share View says how.",
+				],
+			},
+			{ t: "h", level: 3, text: "In a studio or an office" },
+			{
+				t: "p",
+				text: "For whoever looks after the network:",
+			},
+			{
+				t: "ul",
+				items: [
+					"It answers with https on TCP port 4481, or the next free one up to 4485, on one private address of that computer, and only while its window is open.",
+					"It is that one person's own door to their computer, and no shared server.",
+					"A security scan finds one https port with a certificate the computer made for itself, called *Roswaal Share View*. It may go on knocking: that disturbs nobody.",
+					"Nothing of it goes to the internet, or comes from there.",
+					"To keep it off, block those ports for the computers, or say no as Windows asks.",
+					"Everybody in that network can see that the door is there, and nothing behind it. For guests, a guest network of its own is the better place.",
+				],
+			},
 			{ t: "h", level: 2, text: "Without the 3D" },
 			{
 				t: "p",

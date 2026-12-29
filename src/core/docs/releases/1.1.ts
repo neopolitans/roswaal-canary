@@ -25,6 +25,9 @@ export const RELEASES_1_1: Release[] = [
 			"**A note on a project**: what it is, or where you stopped. **⋯** on a project, then **Note and Tags…**. The start of it shows under the name. It is kept in the project, so whoever you give the project to can read it.",
 			"**Tags on your projects**, in the same window: Build, Sculpt and Sketch, each with its sign on the picture, and words of your own. They are kept in the project and go with it.",
 			"**Legendary**, a golden tag with a star, for whatever you think has earned it.",
+			"**Share View (experimental), in the installed Roswaal.** Tablets, phones and other computers in your home network look at the open place from cameras of their own, each by a code and a press on your computer, and draw in its sketch where you let them. While its window is open your computer can be reached from your home network; closing the window closes it. It is only ever your choice: Roswaal never turns it on, opens it or lets a device in by itself. Switch it on in Settings › Place Editor › Editing › Share View.",
+			"On the website, **Share View** in Roswaal's menu says what it is and leads to installing Roswaal, which it needs.",
+			"The Privacy Policy says what Share View opens and keeps on your computer.",
 			"Filter the projects panel by several tags at once, your own projects and the examples together. Each says how many it would leave.",
 			"`P` turns **Pivot** on and off in the 3D view.",
 			"**A new colour picker**, everywhere a colour is picked: three wheels, Roblox's named colours, numbers, hex and Luau typed or pasted, a dropper for the 3D view, and saved colours. A part shows its colour as you pick it, and the whole of it is one step to undo.",
@@ -67,6 +70,7 @@ export const RELEASES_1_1: Release[] = [
 			"New in the Rendering panel's Tests, off: Leave out parts under a pixel. It aims to make large places seen from afar faster. WebGPU and WebGL2.",
 		],
 		fixed: [
+			"The docs and Node Design open where Roswaal is installed under a folder whose name starts with a dot, as `nvm` has it.",
 			"`Ctrl` + `S`, easily pressed while flying, no longer opens the browser's Save As.",
 			"`Esc` closes a menu in the projects panel, and no longer the panel with it.",
 			"Exporting a very large place with its sketches takes less memory and less time. The second export could close the page. Memory no longer grows with each edit.",

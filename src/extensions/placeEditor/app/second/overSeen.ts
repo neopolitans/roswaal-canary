@@ -6,6 +6,7 @@ import { EMPTY_SKETCH, type Sketch } from "../../../../core/sketches/sketch.js";
 import { SketchBook } from "../sketches/book.js";
 import type { ViewportController } from "../viewport/controller.js";
 import { DrawnHere } from "./drawnHere.js";
+import { HandHearer } from "./handTold.js";
 import { ShapesHearer, type ShapesTold } from "./shapesTold.js";
 import { type SketchTold, sketchHeard } from "./sketchTold.js";
 import { paced } from "./tells.js";
@@ -25,21 +26,23 @@ export function followOver(
 	controller.seeBook(book);
 	let sketch: Sketch = EMPTY_SKETCH;
 	let hidden: boolean | null = null;
+	const hands = new HandHearer();
 	const drawn = new DrawnHere(side, book, () => controller.handBusy());
 	const drawing = drawn.start();
 	const others = othersHand(controller, drawn);
 	side.on<SketchTold>("sketch", (told, whole) => {
 		const now = sketchHeard(whole ? EMPTY_SKETCH : sketch, told);
-		if (!now) return side.again("sketch");
+		const hand = hands.next(told.hand);
+		if (!now || hand === undefined) return side.again("sketch");
 		sketch = now;
-		const wasHand = controller.seeHand(told.hand);
+		const wasHand = controller.seeHand(hand);
 		const another = hidden !== told.hidden;
 		if (another) book.hidden = told.hidden;
 		hidden = told.hidden;
 		drawn.told(now, told.of ?? "", told.acts?.[side.id] ?? 0);
 		// What is another in the sketch itself the book tells of: the word of a line drawn here is no
 		// new picture. Nor is one drawn under a hand that draws, for a line that is not its own.
-		if ((wasHand || told.hand || another) && !controller.handBusy()) book.tell();
+		if ((wasHand || hand || another) && !controller.handBusy()) book.tell();
 	});
 
 	side.on("assets", () => controller.assetsAgain());

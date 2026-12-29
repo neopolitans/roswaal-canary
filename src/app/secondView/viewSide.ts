@@ -39,8 +39,10 @@ export interface LinkState {
 	editor: Editor | null;
 }
 
+/** No channel of the editor's own windows: this is none of them. */
+export const NOWHERE = (): null => null;
+
 export class ViewSide {
-	readonly id = windowName();
 	private readonly wire: Wire | null;
 	private readonly near: Wire | null;
 	private state: LinkState = { is: "looking", editor: null };
@@ -50,6 +52,8 @@ export class ViewSide {
 	private readonly heard = new Map<Topic, number>();
 	private readonly missing = new Set<Topic>();
 	private last = 0;
+	/** It is on another device than the editor. */
+	readonly far: boolean;
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private resting = false;
 	private eye: Eye | null = null;
@@ -61,7 +65,10 @@ export class ViewSide {
 		/** The camera it is, kept while its tab is open. */
 		readonly as?: string,
 		near: () => Wire | null = ownWire(open),
+		/** Its name among the views; another device's is given to it. */
+		readonly id = windowName(),
 	) {
+		this.far = near === NOWHERE;
 		this.near = near();
 		this.wire = open();
 		if (this.wire) this.wire.onmessage = ({ data }) => this.hear(data as SecondViewMessage);

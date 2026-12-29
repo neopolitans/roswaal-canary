@@ -67,6 +67,7 @@ Place Editor
   The Place: modifyDataModel numberRepeatedNames askBeforeDelete
   Selecting: altClickSteps outlineWidth outlineMode outlineThrough
   View: fitTerrain capture
+  Other Devices: shareView shareTrust
  Gizmos
   Handles: gizmoSize keepPivotEdit
   Colours: gizmoColours gizmoCustom gizmoEdges
@@ -146,7 +147,8 @@ describe("a name from before", () => {
 		const stood = Object.values(STOOD).flat();
 		expect(stood.filter((id, i) => stood.indexOf(id) !== i)).toEqual([]);
 		for (const id of stood) expect(placed, id).toContain(id);
-		for (const id of placed.filter((one) => !/^(exportSketch|pencil)/.test(one)))
+		// Those that are new have stood nowhere else.
+		for (const id of placed.filter((one) => !/^(?:exportSketch|pencil|share)/.test(one)))
 			expect(stoodAt(id), id).not.toBe("");
 	});
 

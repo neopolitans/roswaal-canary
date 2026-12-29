@@ -15,6 +15,7 @@ import "./browserFloor.js";
 import { sendDaemonKey } from "./api.js";
 import { bootEditor } from "./boot.jsx";
 import { looksAt } from "./secondView/messages.js";
+import { DEVICE_PAGE, SHARE_PAGE } from "./secondView/open.js";
 
 const IN_ADDRESS = /(^#|&)token=([0-9a-f]{64})(?=&|$)/;
 const KEPT = "roswaal.daemonKey";
@@ -63,5 +64,10 @@ addEventListener("hashchange", () => {
 
 // A second view of an editor of this daemon's: another client, that only reads.
 const looking = looksAt();
-if (looking === null) bootEditor();
+// Share View: its page here, and the page of a device that came by its code (`src/server/share/`).
+if (location.pathname === SHARE_PAGE)
+	void import("./share/page.jsx").then(({ bootSharePage }) => bootSharePage());
+else if (location.pathname === DEVICE_PAGE)
+	void import("./share/device.jsx").then(({ bootDevice }) => bootDevice());
+else if (looking === null) bootEditor();
 else void import("./secondView/boot.jsx").then(({ bootSecondView }) => bootSecondView(looking));

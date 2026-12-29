@@ -44,3 +44,14 @@ export const STABLE_SITE = "https://roswaal.app/";
  * repository's newest release, which `release.yml` attaches them to.
  */
 export const RELEASES_PAGE = `${SOURCE_REPOSITORY}/releases/latest`;
+
+/** Where the next version is made, in the open: what canary.roswaal.app runs. */
+export const PREVIEW_REPOSITORY = "https://github.com/neopolitans/roswaal-canary";
+
+/**
+ * Where a preview of the next version is downloaded for Windows and macOS;
+ * null while there is none, and the docs then lead to building it. To be the
+ * page of a pre-release on the day there is one:
+ * `${PREVIEW_REPOSITORY}/releases/tag/v1.1.0-rc.33`, say.
+ */
+export const PREVIEW_DOWNLOADS: string | null = null;

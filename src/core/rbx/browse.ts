@@ -531,6 +531,16 @@ export function assetIdOf(value: string): string | undefined {
 	return id?.[1];
 }
 
+/** The image a Decal asset's model names, from its bytes as text. */
+export function decalImageOf(bytes: Uint8Array): string | undefined {
+	const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+	// An XML model's <url>, or a binary model's string; either way one of the two link forms.
+	const found = /(rbxassetid:\/\/\d+|https?:\/\/(?:www\.)?roblox\.com\/\/?asset\/?\?id=\d+)/i.exec(
+		text,
+	);
+	return found ? assetIdOf(found[1]) : undefined;
+}
+
 /** Kept in the file for Studio's own bookkeeping; nothing a developer reads. */
 const INTERNAL = new Set([
 	"AttributesSerialize",

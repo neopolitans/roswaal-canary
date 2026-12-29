@@ -261,6 +261,9 @@ import { useSecondViews } from "./secondView/useSecondViews.js";
 import { onSettingsAsked } from "./settingsAsked.js";
 import { settingsHere } from "./settingsHere.js";
 import type { SettingsAt } from "./settingsList.js";
+import { sharesElsewhere } from "./share/elsewhere.js";
+import { useShareOn } from "./share/on.js";
+import { openHomeShare } from "./share/open.js";
 import { isStaleBuild, STALE_BUILD_MESSAGE } from "./staleBuild.js";
 import { sideKey, store, tabKey, useDocuments, useEditor, useOutline } from "./store.js";
 import { showToast, Toasts } from "./Toast.jsx";
@@ -370,6 +373,9 @@ async function refreshLuauTab(path: string): Promise<void> {
 			: side,
 	);
 }
+
+/** True in the website's build: see `pages.ts`. */
+declare const __ROSWAAL_STATIC__: boolean;
 
 export function App() {
 	const editor = useEditor();
@@ -1009,6 +1015,7 @@ export function App() {
 	// button with no action behind it to explain.
 	const hostCanBrowse = useHostCan("browse");
 	const hostCanReset = useHostCan("reset");
+	const shareOn = useShareOn();
 	const hostCanGithub = useHostCan("githubDownload");
 	const hostCanOpenFolder = useCanOpenDirectory();
 	const hostCanImportZip = useCanImportZip();
@@ -4057,8 +4064,17 @@ export function App() {
 		}),
 		...offersOf(APP, {
 			secondView: project.place ? { run: () => openSecondView(project.root) } : undefined,
-			shareView:
-				project.place && shareAddress() ? { run: () => openShareView(project.root) } : undefined,
+			...(sharesElsewhere()
+				? {}
+				: {
+						shareView: !project.place
+							? undefined
+							: shareAddress()
+								? { run: () => openShareView(project.root) }
+								: !__ROSWAAL_STATIC__ && shareOn
+									? { run: openHomeShare }
+									: undefined,
+					}),
 			refresh: { run: () => void refreshTree() },
 			newGraph: { run: () => void createGraphIn(inDir(targetDir)) },
 			newMap: { run: () => void createMapIn(inDir(targetDir)) },

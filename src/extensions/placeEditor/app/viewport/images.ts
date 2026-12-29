@@ -12,7 +12,7 @@
  */
 
 import { api } from "../../../../app/api.js";
-import { assetIdOf } from "../../../../core/rbx/browse.js";
+import { decalImageOf } from "../../../../core/rbx/browse.js";
 import { robloxApi } from "../robloxApi.js";
 import type { NotAsked } from "./assetProgress.js";
 
@@ -29,16 +29,6 @@ const HELD_BATCH = 1024;
 
 /** Where a stage of `ensure` came from: kept already, or downloaded just now. */
 export type Landed = "held" | "downloaded";
-
-/** The image a Decal asset's model names, from its bytes as text. */
-export function decalImageOf(bytes: Uint8Array): string | undefined {
-	const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
-	// An XML model's <url>, or a binary model's string; either way one of the two link forms.
-	const found = /(rbxassetid:\/\/\d+|https?:\/\/(?:www\.)?roblox\.com\/\/?asset\/?\?id=\d+)/i.exec(
-		text,
-	);
-	return found ? assetIdOf(found[1]) : undefined;
-}
 
 /** Why each asset that failed to download did, by id, for the progress card and the console. */
 const failures = new Map<string, string>();

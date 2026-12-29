@@ -172,6 +172,7 @@ export const CATEGORIES: readonly Category[] = [
 						ids: ["altClickSteps", "outlineWidth", "outlineMode", "outlineThrough"],
 					},
 					{ title: "View", ids: ["fitTerrain", "capture"] },
+					{ title: "Other Devices", ids: ["shareView", "shareTrust"] },
 				],
 			},
 			{

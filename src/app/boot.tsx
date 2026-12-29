@@ -33,6 +33,7 @@ import { PageHost } from "./pageHost.jsx";
 import { installPageZoomGuard } from "./pageZoom.js";
 import { readPreferences } from "./preferences.js";
 import { watchLayout } from "./printed.js";
+import { ShareAbout } from "./share/ShareAbout.jsx";
 import { ShowKeys } from "./showkeys/ShowKeys.jsx";
 import { ThemeEditorHost } from "./ThemeEditorHost.jsx";
 import { applyChrome, wearTheme } from "./theme.js";
@@ -45,6 +46,8 @@ import "./shapes.css";
 import "./rooms.css";
 import "./colourPicker.css";
 import "./showkeys/showkeys.css";
+
+declare const __ROSWAAL_STATIC__: boolean;
 
 export function bootEditor(): void {
 	// A browser below the floor keeps the words browserFloor.ts put up.
@@ -144,6 +147,7 @@ export function bootEditor(): void {
 				<ThemeEditorHost />
 				<ShowKeys />
 				<FindAction />
+				{__ROSWAAL_STATIC__ && <ShareAbout />}
 				<WaitingKeys />
 			</StrictMode>,
 		),

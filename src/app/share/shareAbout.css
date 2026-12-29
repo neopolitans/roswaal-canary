@@ -1,0 +1,67 @@
+/* Share View on the website: a sheet that says what it needs. */
+.dialog.share-about .dialog-body p {
+	font-size: var(--text-lg);
+}
+.dialog.share-about .share-about-off {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-top: 10px;
+	color: var(--fg);
+}
+a.share-get {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 28px;
+	padding: 0 12px;
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-sm);
+	color: var(--fg);
+	text-decoration: none;
+	white-space: nowrap;
+}
+a.share-get:hover {
+	background: var(--bg-hover);
+}
+a.share-get.primary {
+	border-color: transparent;
+	background: var(--accent);
+	color: #fff;
+}
+a.share-get.primary:hover {
+	filter: brightness(1.1);
+}
+.share-needs {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	color: var(--fg-muted);
+	font-size: var(--text-md);
+	justify-content: flex-end;
+	margin-left: auto;
+	white-space: nowrap;
+}
+/* A phone's, from the bottom, with a finger's sizes. */
+@media (max-width: 699px) {
+	.share-about-back {
+		place-items: end stretch;
+		padding: 0;
+	}
+	.dialog.share-about {
+		width: 100%;
+		border-radius: 14px 14px 0 0;
+		padding-bottom: env(safe-area-inset-bottom);
+	}
+	.dialog.share-about .dialog-body p {
+		font-size: 16px;
+	}
+	.dialog.share-about .dialog-actions .tb {
+		min-height: 44px;
+		padding: 0 18px;
+		font-size: 15px;
+	}
+	.share-needs {
+		flex-wrap: wrap;
+	}
+}

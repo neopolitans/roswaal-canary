@@ -507,6 +507,14 @@ export function settingsPage(): DocPage {
 						"Capture",
 						"On by default. Take pictures and videos of your place, from the 3D view's bar.",
 					],
+					[
+						"Share View",
+						"Off by default, experimental, and in the installed Roswaal only. Other devices in your home network look at the open project. It is only ever your choice: Roswaal never turns it on, opens it or lets a device in by itself. See [Share View](place-in-3d#share-view).",
+					],
+					[
+						"Trust for Share View",
+						"Throws away your computer's part of what your devices trust, and says how to take it off each of them.",
+					],
 				],
 			},
 			{ t: "h", level: 3, text: "Gizmos" },

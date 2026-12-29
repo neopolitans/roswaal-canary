@@ -4,7 +4,7 @@
  * not here: `settingsSorting.ts` and `settingWords.ts`.
  */
 
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { LIVE_SYNC_PAUSES, liveSyncPause } from "../core/liveSync.js";
 import {
 	NAME_STYLE_LABELS,
@@ -49,15 +49,18 @@ import {
 } from "./preferences.js";
 import { StepSlider } from "./StepSlider.jsx";
 import { changedConfig, changedPrefs, noteChanged } from "./settingsChanged.js";
-import {
-	type Control,
-	choice,
-	either,
-	oneOf,
-	onOff,
-	SHOWN,
-	segments,
-} from "./settingsParts.jsx";
+import { type Control, choice, either, oneOf, onOff, SHOWN, segments } from "./settingsParts.jsx";
+import { NEEDS_INSTALLED, sharesElsewhere, WHAT_IT_IS } from "./share/elsewhere.js";
+import { GetRoswaal } from "./share/ShareAbout.jsx";
+
+declare const __ROSWAAL_STATIC__: boolean;
+/** Not in the website's build, nor what they ask. */
+const ShareSwitch = __ROSWAAL_STATIC__
+	? null
+	: lazy(() => import("./share/ShareSettings.jsx").then((it) => ({ default: it.ShareSwitch })));
+const ForgetTrust = __ROSWAAL_STATIC__
+	? null
+	: lazy(() => import("./share/ShareSettings.jsx").then((it) => ({ default: it.ForgetTrust })));
 
 /** Whose settings are set, and how: `SettingsPanel`'s own props. */
 export interface Setters {
@@ -255,6 +258,31 @@ function useOwnControls({ prefs, onPrefs }: Own): Controls {
 		previewGlobalWind: onOff(prefs.previewGlobalWind, (previewGlobalWind) =>
 			onPrefs({ previewGlobalWind }),
 		),
+		shareView: sharesElsewhere()
+			? {
+					help: WHAT_IT_IS,
+					detail: undefined,
+					control: (
+						<span className="share-needs">
+							{NEEDS_INSTALLED}
+							<GetRoswaal />
+						</span>
+					),
+				}
+			: ShareSwitch && {
+					control: (
+						<Suspense>
+							<ShareSwitch />
+						</Suspense>
+					),
+				},
+		shareTrust: ForgetTrust && {
+			control: (
+				<Suspense>
+					<ForgetTrust />
+				</Suspense>
+			),
+		},
 		docsFont: choice(DOCS_FONTS, prefs.docsFont, (docsFont) => onPrefs({ docsFont })),
 		docsPreviewScale: {
 			control: (

@@ -152,6 +152,7 @@ import type { InsertFrom } from "../second/builtThere.js";
 import { ShapesSeen } from "../second/shapesSeen.js";
 import type { ShapesOut } from "../second/shapesTold.js";
 import type { LineUnderWay } from "../second/sketchTold.js";
+import { toldName } from "../second/toldName.js";
 import { sayAtHand } from "../shapes/AtHand.jsx";
 import { hasSculpture, onKeepRefused, recover, sculptureOf, writeKept } from "../shapes/keeping.js";
 import { listenHands, listenShapeKeys } from "../shapes/listen.js";
@@ -6553,7 +6554,7 @@ export class ViewportController {
 	/** The sketch that is out and which it is, for what another's hand draws in it. */
 	sketchOut(): { of: string; book: SketchBook } | null {
 		const { book } = this;
-		return book?.ready ? { of: this.shapesOf(), book } : null;
+		return book?.ready ? { of: toldName(this.shapesOf()), book } : null;
 	}
 	/** This is a second view, and its hand draws: `second/drawnHere.ts`. */
 	drawsHere = false;

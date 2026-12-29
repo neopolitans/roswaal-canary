@@ -41,6 +41,18 @@ import { broadcast, broadcastCompile, broadcastProject, streamEvents } from "./e
 import { collectScripts, findPlaceFile, isInitialised, readConfig, recordSave } from "./project.js";
 import { openInEditor, revealInFileManager } from "./reveal.js";
 import { ApiSession, type HostCapabilities, type PageSystem, type RouteRequest } from "./routes.js";
+import type { EditorFiles } from "./share/answering.js";
+import { openDoor } from "./share/door.js";
+import {
+	certificateFor,
+	forgetCertificates,
+	type ShareSwitch,
+	shareSwitch,
+} from "./share/keeping.js";
+import { mountShare } from "./share/mount.js";
+import { homeNetworks } from "./share/networks.js";
+import { shareReads } from "./share/reads.js";
+import { Share } from "./share/share.js";
 import { startedOverSsh, systemMemory } from "./systemMemory.js";
 import { isToken, newToken, tokenOf } from "./token.js";
 import { DynamicCompiler } from "./watcher.js";
@@ -271,7 +283,12 @@ export interface Daemon {
  * route on it. Nothing listens until `start` is called.
  */
 export function createDaemon(
-	options: { token?: string; roblox?: DaemonExtensionOptions["roblox"] } = {},
+	options: {
+		token?: string;
+		roblox?: DaemonExtensionOptions["roblox"];
+		/** TESTS ONLY: Share View's switch, which is otherwise kept in the home folder. */
+		shareSwitch?: ShareSwitch;
+	} = {},
 ): Daemon {
 	// A key of its own when none is given, so no daemon ever answers without one.
 	const token = options.token ?? newToken();
@@ -294,12 +311,28 @@ export function createDaemon(
 			// Only a real switch is broadcast. Reopening the same project because
 			// its packs moved is not news another tab needs, and telling it so
 			// would close every document it has open.
+			// And no device goes on looking at another project than the one it was let in to.
+			share.projectIs(project.root);
 			if (switched) broadcastProject(project.root);
 		},
 		compileStep: broadcastCompile,
 		demos: installedDemos,
 	});
 	dynamic.hold = (rel) => session.holdForDraft(rel);
+	const files: { dir: string | undefined } = { dir: undefined };
+	const sharing = options.shareSwitch ?? shareSwitch();
+	const share: Share = new Share({
+		isOn: () => sharing.isOn(),
+		root: () => session.current?.root ?? null,
+		networks: homeNetworks,
+		certificate: certificateFor,
+		forget: forgetCertificates,
+		door: (its, at, certificate) =>
+			openDoor({
+				...{ share: its, at, certificate },
+				...{ reads: shareReads(session), files: editorFiles(files.dir) },
+			}),
+	});
 
 	// The default port's until `start` says otherwise.
 	let trusted = trustedOrigins(DEFAULT_PORT);
@@ -311,6 +344,7 @@ export function createDaemon(
 	guardProject(app, session);
 	mountRoutes(app, session);
 	mountDaemonRoutes(app, session, dynamic);
+	mountShare(app, share, sharing);
 	// The editor's pages go on this when the daemon starts. Mounted here, so
 	// the answers below come after them as well as after the API.
 	const editor = express.Router();
@@ -330,10 +364,12 @@ export function createDaemon(
 				if (options.unasked) await session.openAt(options.root);
 				else await session.openOrHold(options.root);
 			}
+			files.dir = options.staticDir;
 			mountEditor(editor, options.staticDir);
 			server = await listen(app, options);
 		},
 		async stop() {
+			share.close();
 			dynamic.stop();
 			extensions.close();
 			const closing = server;
@@ -604,8 +640,11 @@ function hostCapabilities(): HostCapabilities {
 		},
 		reveal: revealInFileManager,
 		edit: openInEditor,
-		// Not over SSH: the page is then on another computer than this memory.
-		...(startedOverSsh() ? {} : { memory: (page: PageSystem) => systemMemory(page) }),
+		// Not over SSH: the page is then on another computer than this memory, and
+		// than the network Share View would open in.
+		...(startedOverSsh()
+			? {}
+			: { memory: (page: PageSystem) => systemMemory(page), share: true as const }),
 	};
 }
 
@@ -755,7 +794,8 @@ function mountEditor(app: express.Router, staticDir: string | undefined): void {
 	app.use(express.static(dir, { setHeaders: noCacheHtml }));
 	app.get(/^(?!\/api\/).*/, (_req, res) => {
 		res.setHeader("Cache-Control", "no-cache");
-		res.sendFile(path.join(dir, "index.html"));
+		// By its folder: a whole path with a dot folder in it, as `.nvm` has, would be refused.
+		res.sendFile("index.html", { root: dir });
 	});
 }
 
@@ -789,6 +829,32 @@ function embeddedAsset(name: string): Buffer | null {
 	}
 }
 
+/** The editor's own files, for Share View's door: those inside the executable, or of the folder they are in. */
+function editorFiles(staticDir: string | undefined): EditorFiles {
+	const dir = staticDir ?? defaultStaticDir();
+	const typeOf = (name: string) =>
+		CONTENT_TYPES[name.slice(name.lastIndexOf(".")).toLowerCase()] ?? "application/octet-stream";
+	if (embeddedAsset("index.html") !== null)
+		return {
+			names: async () => sea.getAssetKeys(),
+			read: async (name) => {
+				const bytes = embeddedAsset(name);
+				return bytes && { bytes, type: typeOf(name) };
+			},
+		};
+	return {
+		async names() {
+			if (!dir) return [];
+			const all = await fs.promises.readdir(dir, { recursive: true });
+			return all.map((name) => name.replaceAll("\\", "/"));
+		},
+		async read(name) {
+			const bytes = dir && (await fs.promises.readFile(path.join(dir, name)).catch(() => null));
+			return bytes ? { bytes, type: typeOf(name) } : null;
+		},
+	};
+}
+
 /** What a browser should be told each kind of file is. */
 const CONTENT_TYPES: Record<string, string> = ownTable({
 	".html": "text/html; charset=utf-8",
@@ -798,6 +864,9 @@ const CONTENT_TYPES: Record<string, string> = ownTable({
 	".svg": "image/svg+xml",
 	".woff2": "font/woff2",
 	".png": "image/png",
+	".jpg": "image/jpeg",
+	".ttf": "font/ttf",
+	".glb": "model/gltf-binary",
 	".ico": "image/x-icon",
 	".map": "application/json; charset=utf-8",
 	".txt": "text/plain; charset=utf-8",

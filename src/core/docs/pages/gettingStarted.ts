@@ -13,9 +13,33 @@ import {
 	WALK_START,
 	WALK_TABLET,
 } from "../layouts.js";
-import { RELEASES_PAGE, SOURCE_REPOSITORY, STABLE_SITE } from "../links.js";
-import type { DocPage } from "../site.js";
+import {
+	PREVIEW_DOWNLOADS,
+	PREVIEW_REPOSITORY,
+	RELEASES_PAGE,
+	SOURCE_REPOSITORY,
+	STABLE_SITE,
+} from "../links.js";
+import { RELEASES } from "../releases.js";
+import type { Block, DocPage } from "../site.js";
 import { code } from "./blocks.js";
+
+/** Of a build that is a preview: how to have it on a computer. Gone with the stable release it leads to. */
+function previewNote(): Block[] {
+	const version = RELEASES[0]?.version ?? "";
+	if (!version.includes("-")) return [];
+	return [
+		{
+			t: "note",
+			kind: "info",
+			text:
+				`**This is a preview**, ${version}, and what is new in it is not in the latest release yet: [Share View](place-in-3d#share-view), for one. ` +
+				(PREVIEW_DOWNLOADS
+					? `To have the preview on your computer, download it for Windows or macOS from [its release](${PREVIEW_DOWNLOADS}).`
+					: `There is no download of it. To have the preview on your computer, build it as **From source** says, but with \`git clone ${PREVIEW_REPOSITORY}\` and \`cd roswaal-canary\`.`),
+		},
+	];
+}
 
 export function gettingStartedPage(): DocPage {
 	return {
@@ -59,6 +83,7 @@ export function gettingStartedPage(): DocPage {
 									"`roswaal` is one file: the command, the daemon and the editor together, with " +
 									`nothing else to install. Download it for your computer from [the latest release](${RELEASES_PAGE}).`,
 							},
+							...previewNote(),
 							{
 								t: "tabs",
 								label: "Your computer",

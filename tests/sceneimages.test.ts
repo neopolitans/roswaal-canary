@@ -266,7 +266,7 @@ describe("each image's triangles", () => {
 
 describe("a Decal asset", () => {
 	it("is followed to the image its model names", async () => {
-		const { decalImageOf } = await import("../src/extensions/placeEditor/app/viewport/images.js");
+		const { decalImageOf } = await import("../src/core/rbx/browse.js");
 		const xml = new TextEncoder().encode(
 			'<roblox><Item class="Decal"><Properties><Content name="Texture"><url>http://www.roblox.com/asset/?id=987654</url></Content></Properties></Item></roblox>',
 		);

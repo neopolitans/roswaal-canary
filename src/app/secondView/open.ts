@@ -22,6 +22,10 @@ export function shareAddress(
 	return said && /^\/[^/\\]/.test(said) ? said : null;
 }
 
+/** Share View's page in the installed Roswaal, and the page a device opens by its code. */
+export const SHARE_PAGE = "/share";
+export const DEVICE_PAGE = "/view";
+
 /**
  * Opens it for the project `root`: nobody is let in by that alone. Apart from
  * this window (`noopener`), so that it is a process of its own: windows that

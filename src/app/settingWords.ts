@@ -309,6 +309,20 @@ export const WORDS = {
 		help: "Moves clouds and grass with Workspace.GlobalWind.",
 		words: ["wind", "clouds", "grass"],
 	},
+	shareView: {
+		title: "Share View",
+		help: "Tablets and phones at home look at your place, and draw where you let them. It is only ever your choice: Roswaal never turns it on, opens it or lets a device in by itself.",
+		detail:
+			"On, it is in Roswaal's menu. While its window is open, Roswaal can be reached from your home network: by devices you let in, one by one. Nothing goes to the internet. Closing the window closes it.",
+		words: ["camera", "iPad", "tablet", "phone", "QR code", "network", "another device"],
+		needs: ["shareSeen"],
+	},
+	shareTrust: {
+		title: "Trust for Share View",
+		help: "Throws away this computer's part. Each device still trusts it until you take it off there.",
+		words: ["certificate", "https", "fingerprint", "forget", "remove"],
+		needs: ["shareHere"],
+	},
 	placeEditor: {
 		title: "Show places in 3D",
 		help: "Off saves memory. DataModel and Properties still work, and every setting is kept.",

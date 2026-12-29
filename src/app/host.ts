@@ -46,6 +46,7 @@ export type Capability =
 	| "reset"
 	| "githubDownload"
 	| "memory"
+	| "share"
 	| "roblox";
 
 /**
@@ -57,6 +58,9 @@ export type Capability =
  */
 let capabilities: ReadonlySet<string> = new Set();
 let asked = false;
+
+/** True in the website's build: see `pages.ts`. */
+declare const __ROSWAAL_STATIC__: boolean;
 
 /**
  * Why the host could not be reached, when it could not.
@@ -99,6 +103,11 @@ export async function loadCapabilities(): Promise<void> {
 		const health = await api.health();
 		capabilities = new Set(health.capabilities ?? []);
 		failure = health.locked ? KEY_MISSING : null;
+		// Not in the website's build, which has no Share View to ask about.
+		if (!__ROSWAAL_STATIC__ && capabilities.has("share"))
+			await import("./share/press.js")
+				.then(({ askShareOn }) => askShareOn())
+				.catch(() => undefined);
 	} catch (err) {
 		capabilities = new Set();
 		failure = errorMessage(err) || "It did not answer.";

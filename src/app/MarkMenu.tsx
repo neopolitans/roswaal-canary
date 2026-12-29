@@ -26,6 +26,7 @@ import { useMedia } from "./Popout.jsx";
 import { MODES, switchMode } from "./pageHost.jsx";
 import { type Page, pageHref } from "./pages.js";
 import { MarkedLogo, markTooltip } from "./previewBuild.jsx";
+import { NEEDS_INSTALLED, setShareAbout, sharesElsewhere } from "./share/elsewhere.js";
 import { showsAlways, toggleShowKeys } from "./showkeys/toggle.js";
 
 /** What each window is called in the menu. */
@@ -48,6 +49,8 @@ export interface MarkMenuActions {
 	onSecondView?: () => void;
 	/** Lets other devices look; undefined where nobody serves them. */
 	onShareView?: () => void;
+	/** It says that Share View needs Roswaal installed: the website's. */
+	shareNeeds?: boolean;
 	/** Before a window is gone to, the one in front included: the gallery closes. */
 	onLeave?: (to: Page) => void;
 }
@@ -100,7 +103,10 @@ export function markSections(current: Page, actions: MarkMenuActions): MenuSecti
 							{
 								label: APP.shareView.name,
 								icon: APP.shareView.icon,
-								title: "Let a tablet or phone in your network look, or draw, by a code",
+								title: actions.shareNeeds
+									? "What it is, and how to get it"
+									: "Let a tablet or phone in your network look, or draw, by a code",
+								hint: actions.shareNeeds ? NEEDS_INSTALLED : undefined,
 								run: actions.onShareView,
 							},
 						]
@@ -223,7 +229,10 @@ export function MarkMenu({ window: current, children, height = 17, ...actions }:
 					sections={markSections(current, {
 						...actions,
 						onSecondView: offered().get(APP.secondView.id)?.run as (() => void) | undefined,
-						onShareView: offered().get(APP.shareView.id)?.run as (() => void) | undefined,
+						onShareView: sharesElsewhere()
+							? () => setShareAbout(true)
+							: (offered().get(APP.shareView.id)?.run as (() => void) | undefined),
+						shareNeeds: sharesElsewhere(),
 						finds: actions.onProjects !== undefined && offered().size > 0,
 						...(hasKeys ? { keys: { shown: showsAlways(), toggle: toggleShowKeys } } : {}),
 					})}

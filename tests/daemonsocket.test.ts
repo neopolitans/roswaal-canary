@@ -108,11 +108,14 @@ beforeAll(async () => {
 	await cp(DEMO, root, { recursive: true });
 	await writeFile(path.join(base, "beside.txt"), SECRET);
 	// A stand-in for the built editor, so pages are served as they are in use.
-	const web = path.join(base, "web");
-	await mkdir(web);
+	// In a folder with a dot, as nvm puts what it installs.
+	const web = path.join(base, ".installed", "web");
+	await mkdir(web, { recursive: true });
 	await writeFile(path.join(web, "index.html"), "<!doctype html><title>Roswaal</title>");
 	port = await freePort();
-	daemon = createDaemon({ token: KEY });
+	// Switched on here, and never in the home folder of whoever runs this.
+	const shareSwitch = { isOn: () => true, set: async () => undefined };
+	daemon = createDaemon({ token: KEY, shareSwitch });
 	await daemon.start({ port, root, staticDir: web, unasked: true });
 });
 
@@ -137,6 +140,53 @@ describe("where the daemon can be reached", () => {
 			.filter((address) => !address.toLowerCase().startsWith("fe80:"));
 		if (elsewhere.length === 0) ctx.skip();
 		for (const address of elsewhere) expect(await connects(address), address).toBe(false);
+	});
+});
+
+describe("Share View, as the daemon's own page asks for it", () => {
+	const json = { "content-type": "application/json" };
+	it("has a page of its own", async () => {
+		for (const at of ["/share", "/docs"]) {
+			const { status, body } = await ask("GET", at, { [TOKEN_HEADER]: "" });
+			expect([status, body], at).toEqual([200, "<!doctype html><title>Roswaal</title>"]);
+		}
+	});
+	it("is for one with the key alone", async () => {
+		for (const [method, at] of [
+			["GET", "/api/share"],
+			["GET", "/api/share/page"],
+			["POST", "/api/share/say"],
+			["POST", "/api/share/do"],
+		])
+			expect((await ask(method, at, { [TOKEN_HEADER]: "" })).status, at).toBe(401);
+	});
+
+	it("opens from its page alone, and at no address but this computer's in a home network", async () => {
+		const open = (address: string) =>
+			ask("POST", "/api/share/do", json, JSON.stringify({ what: "open", address }));
+		expect((await open("192.168.0.1")).status).toBe(409);
+		const headers = { host: `127.0.0.1:${port}`, [TOKEN_HEADER]: KEY };
+		const page = await new Promise<http.IncomingMessage>((resolve, reject) => {
+			http
+				.get({ host: "127.0.0.1", port, path: "/api/share/page", headers }, resolve)
+				.on("error", reject);
+		});
+		let heard = 0;
+		page.on("data", (part: Buffer) => {
+			heard += part.length;
+		});
+		page.on("error", () => undefined);
+		let ended = false;
+		page.on("close", () => {
+			ended = true;
+		});
+		expect(page.statusCode).toBe(200);
+		for (const address of ["0.0.0.0", "127.0.0.1", "::", "8.8.8.8"])
+			expect((await open(address)).status, address).toBe(400);
+		expect(heard).toBeGreaterThan(0);
+		// It goes on: the page is let in for as long as it is there.
+		expect(ended).toBe(false);
+		page.destroy();
 	});
 });
 

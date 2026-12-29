@@ -141,8 +141,8 @@ export function DemandingQuestion(props: {
 			<div className="example-text">
 				<h3>Open {name} on this device?</h3>
 				<p id="demanding-question">
-					It may be slow, or the page may close and lose what is not saved. A gaming desktop suits
-					it best.
+					It may be slow, or the page may close and lose what is not saved. It is designed for
+					enthusiast workstations.
 				</p>
 				<div className="example-foot">
 					<button type="button" className="tb" autoFocus onClick={props.onClose}>

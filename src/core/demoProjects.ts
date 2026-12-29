@@ -59,8 +59,8 @@ export interface DemoProject {
 
 /** The warning on a demanding example's tile: its words, what is read aloud, and its sign on a 16 by 16 box. */
 export const DEMANDING = {
-	label: "Gaming desktop",
-	spoken: "Needs a gaming desktop or equivalent",
+	label: "Legendary Detail",
+	spoken: "Legendary Detail: designed for enthusiast workstations",
 	sign:
 		"M8 1.4c.4 0 .7.2.9.5l6 10.4c.4.7-.1 1.6-.9 1.6H2c-.8 0-1.3-.9-.9-1.6l6-10.4c.2-.3.5-.5.9-.5Z" +
 		"M7.1 5.4h1.8l-.3 4.3H7.4ZM8 10.5a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z",
@@ -94,16 +94,15 @@ export const DEMO_PROJECTS: DemoProject[] = [
 	{
 		dir: "aemoria",
 		name: "Aemoria",
-		what: "She stands in the sea with water in her hands. Walk up to her and look around.",
+		what: "Aemoria, the Goddess of Water, in all her detail.",
 		target: "roblox",
 		kind: "place",
 		tags: ["Build", "Sculpt", "Water"],
 		graphs: 0,
 		size: "9 MB",
-		detail: "Ultra detail",
 		place: "place.rbxl",
 		demanding:
-			"She is made of more than 200,000 parts, for a gaming desktop or equivalent. On other devices the view may be slow, or the page may close. There is a lighter Aemoria for other devices.",
+			"Designed for enthusiast workstations. Devices running an M2 processor or later can run it at 60 Hz, but not smoothly, and weaker devices may slow harshly or close the page. There is a lighter Aemoria for them.",
 	},
 	{
 		dir: "cliffside-haven-sketches",

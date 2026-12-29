@@ -18,7 +18,7 @@ import { Steady, type SteadyPlace } from "../../../../core/sketches/steady.js";
 import type { HandEvent } from "../shapes/hands.js";
 import type { V3 } from "../shapes/strokes.js";
 import type { LineRows } from "../viewport/pencil.js";
-import { type CleanLine, SketchStroke } from "./stroke.js";
+import { type CleanLine, DOT, SketchStroke } from "./stroke.js";
 
 /** What a session asks of a line in hand, whichever it is. */
 export type LineInHand = Pick<
@@ -47,9 +47,6 @@ export interface Trail {
 }
 
 type Asked = ConstructorParameters<typeof SketchStroke>;
-
-/** A hand that has gone no further than this from where it began, in pixels, has made a dot. */
-const DOT = 7;
 
 /** What an event says that goes along with the tip, after its place on the page. */
 const told = (e: HandEvent, pressure = e.pressure): number[] => [
@@ -106,12 +103,8 @@ export class SteadiedStroke implements LineInHand {
 		const { said, steady, dot } = this;
 		this.ahead = [];
 		if (dot && dot.length > 0) {
-			const all = dot.map(({ pressure }) => pressure);
-			const top = Math.max(...all);
-			// One that only ever says a half, or all, tells of no pressure: this one does.
-			const most = Math.min(...all) < top ? top - 1e-4 : top;
 			this.tip = this.newTip();
-			for (const own of dot) this.tip.hear({ ...own, pressure: most });
+			for (const own of dot) this.tip.hear(own);
 			this.tip.hear(e, true);
 			this.at = [e.clientX, e.clientY];
 			return;

@@ -120,6 +120,8 @@ const LEAP = { studs: 0.8, share: 0.02, led: 0.15 };
 const GAP = 4;
 /** Places closer together than this, in pixels, are one. */
 const SAME = 0.35;
+/** A hand that has gone no further than this from where it came down, in pixels, has made a dot. */
+export const DOT = 7;
 /** How far the hand's line is evened out over, in pixels, and how far its ends are drawn out thin where no pen is heard, and how thin: not a highlighter's or a wash's. */
 const STEADY = 7;
 const EASED: Partial<Record<LineKind, readonly [reach: number, least: number]>> = {
@@ -208,6 +210,8 @@ export class SketchStroke {
 	/** Where on the page the hand last was. */
 	readonly last = { x: 0, y: 0 };
 	private grown = false;
+	/** Where it came down, and how hard it has been pressed since, for as long as it may be a dot; null once it is none. */
+	private tap: { x: number; y: number; least: number; most: number } | null = null;
 
 	constructor(
 		private readonly view: StrokeView,
@@ -347,6 +351,7 @@ export class SketchStroke {
 		}
 		last.x = x;
 		last.y = y;
+		this.tapped(e, lifted);
 		if (still && !lifted) {
 			if (!tried) still.move(x, y, timeStamp);
 			// A stop at a corner: the hand's own line goes on.
@@ -360,6 +365,30 @@ export class SketchStroke {
 		if (this.clean) this.follow(x, y);
 		else if (this.raw.length + this.waiting.length < SKETCH_MOST.points)
 			this.waiting.push(lifted ? { ...plain(e), pressure: Number.NaN } : plain(e));
+	}
+
+	/**
+	 * A dot is as firm as it was pressed at the most, all of it. Its first
+	 * place, which is as light as the pen's first touch, may be the only one it
+	 * has: those that are the same place are left out.
+	 */
+	private tapped(e: HandEvent, lifted: boolean): void {
+		const { clientX: x, clientY: y, pressure } = e;
+		if (this.raw.length + this.waiting.length === 0)
+			this.tap = { x, y, least: pressure, most: pressure };
+		const { tap } = this;
+		if (!tap) return;
+		if (Math.hypot(x - tap.x, y - tap.y) > DOT) this.tap = null;
+		else if (!lifted) {
+			tap.least = Math.min(tap.least, pressure);
+			tap.most = Math.max(tap.most, pressure);
+		} else if (this.isPen) {
+			const { least, most } = tap;
+			// One that only ever says a half, or all, tells of no pressure: this one does.
+			const firm = least < most ? most - 1e-4 : most;
+			for (const q of this.raw) q.said = firm;
+			this.waiting = this.waiting.map((one) => ({ ...one, pressure: firm }));
+		}
 	}
 
 	/** Every place heard put where it lies. False once it is known that there is nothing where it began. */

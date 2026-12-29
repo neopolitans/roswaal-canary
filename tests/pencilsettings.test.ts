@@ -273,7 +273,7 @@ describe("a dot, at every step", () => {
 		for (const share of [0.2, 0.5, 0.8]) expect(pressAt(stroke, share)).toBeGreaterThan(0.5);
 		// The dot is over it.
 		expect(spotOf(dot, 0)[1]).toBeGreaterThan(spotOf(stroke, 0)[1]);
-		if (steady > 0) expect(Math.max(...pressOf(dot))).toBeCloseTo(0.5, 2);
+		for (const press of pressOf(dot)) expect(press).toBeCloseTo(0.5, 2);
 	});
 
 	it.each([0, 3, 8, 18])("a full stop is after its word at level %i", async (steady) => {
@@ -290,7 +290,70 @@ describe("a dot, at every step", () => {
 		const [first, stop] = linesOf(on);
 		expect(linesOf(on)).toHaveLength(2);
 		expect(spotOf(stop, 0)[0]).toBeGreaterThan(spotOf(first, -1)[0]);
-		if (steady > 0) expect(Math.max(...pressOf(stop))).toBeCloseTo(0.5, 2);
+		for (const press of pressOf(stop)) expect(press).toBeCloseTo(0.5, 2);
+	});
+});
+
+describe("a dot with the Stabiliser off", () => {
+	const DEVICES = ["pen", "apple", "touch", "mouse"] as const;
+	const TOOLS = ["pencil", "ink", "highlight", "wash"] as const;
+	const hand = (device: (typeof DEVICES)[number], places: readonly (readonly [number, number])[]) =>
+		places.map(([x, press], i) =>
+			event(x, 400, {
+				type: i === 0 ? "pointerdown" : "pointermove",
+				...(device === "pen" || device === "apple"
+					? { pointerType: "pen", pressure: device === "apple" ? press ** 2.6 : press }
+					: { pointerType: device, pressure: 0.5 }),
+				altitudeAngle: 1.4,
+				timeStamp: clock.now + i * 6,
+			}),
+		);
+	const drawn = async (
+		device: (typeof DEVICES)[number],
+		tool: (typeof TOOLS)[number],
+		places: readonly (readonly [number, number])[],
+	) => {
+		const none = { name: "", device, tool, on: "paper" as const, every: 6, places: 2 };
+		const on = await drawnBy(none);
+		clock.now += 500;
+		await heard(on, hand(device, places));
+		await frames(on, 100);
+		return pressOf(linesOf(on)[1]);
+	};
+	const TAP = [0.04, 0.16, 0.34, 0.5, 0.46, 0.3, 0.12];
+
+	it.each(DEVICES.flatMap((device) => TOOLS.map((tool) => [device, tool] as const)))(
+		"by %s, with %s, is as strong as it was pressed, still or a little drawn",
+		async (device, tool) => {
+			// A line pressed as hard as the tap was at the most, throughout.
+			const whole = await drawn(
+				device,
+				tool,
+				Array.from({ length: 40 }, (_, i) => [500 + i * 5, i === 30 ? 0.501 : 0.5]),
+			);
+			const pressed = device === "pen" || device === "apple";
+			// One that no pressure is known of is firmer as it goes on, by its pace.
+			const least = pressed ? whole[whole.length >> 1] - 0.01 : 0.49;
+			for (const go of [0, 0.6, 5]) {
+				const dot = await drawn(
+					device,
+					tool,
+					TAP.map((press, i) => [500 + (i / 6) * go, press]),
+				);
+				// A mouse and a finger draw the ends of what is no longer a point out thin, as before.
+				expect(Math.max(...dot), `${go}`).toBeGreaterThan(least);
+				if (!pressed) continue;
+				expect(Math.min(...dot), `${go}`).toBeGreaterThan(least);
+				expect(Math.max(...dot), `${go}`).toBeLessThan(least + 0.02);
+			}
+		},
+	);
+
+	it("is one no more once it has gone further, and is a line with its own light start", async () => {
+		const places = Array.from({ length: 12 }, (_, i) => [500 + i, Math.min(0.5, 0.04 + i * 0.05)]);
+		const line = await drawn("pen", "pencil", places as [number, number][]);
+		expect(line[0]).toBeCloseTo(0.04, 2);
+		expect(Math.max(...line)).toBeGreaterThan(0.4);
 	});
 });
 

@@ -557,6 +557,14 @@ export function readChange(from: unknown): { change: SketchChange } | { problem:
 	}
 }
 
+/** Each step over lines goes through all of its layer: so many steps, times the lines there are. */
+const MOST_WALKED = 100 * SKETCH_MOST.lines;
+/** Why `change` from another hand is not done to `sketch`: it would hold up everything. Null where it is no matter. */
+export function tooDear(sketch: Sketch, change: SketchChange): string | null {
+	const steps = change.filter(({ op }) => op === "lines").length;
+	return steps * lineCount(sketch) > MOST_WALKED ? "That is too much at once." : null;
+}
+
 /** Why `sketch` cannot be what there is: past what a file may hold. Null where it can. */
 export function tooMuch(sketch: Sketch): string | null {
 	if (lineCount(sketch) > SKETCH_MOST.lines)

@@ -49,7 +49,12 @@ export interface Speaker {
 	draws: boolean;
 }
 
-/** `said` by a device, as the editor is told it; null for what a device may not say. */
+/**
+ * `said` by a device, as the editor is told it; null for what a device may not
+ * say. That it leaves is not passed on: the editor would greet it as new each
+ * time it looks again, and tell it everything. It is told so from here as the
+ * device is let go, and notices one that sleeps by itself.
+ */
 export function fromDevice(said: unknown, by: Speaker, root: string): FromView | null {
 	const { t, editor, eye, topic, n, act } = fieldsOf(said);
 	const { view } = by;
@@ -57,7 +62,6 @@ export function fromDevice(said: unknown, by: Speaker, root: string): FromView |
 		if (editor !== null && !isName(editor)) return null;
 		return { t, view, root, editor, eye: eyeOf(eye), as: by.as };
 	}
-	if (t === "away") return { t, view };
 	if (!isName(editor)) return null;
 	if (t === "seen") {
 		const seen = eyeOf(eye);

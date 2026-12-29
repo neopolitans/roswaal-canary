@@ -6,11 +6,11 @@
  */
 
 import type { Did, Viewer } from "../../../../app/secondView/editorSide.js";
-import { readChange, tooMuch, withChange } from "../../../../core/sketches/change.js";
+import { readChange, tooDear, tooMuch, withChange } from "../../../../core/sketches/change.js";
 import type { Paper } from "../../../../core/sketches/sketch.js";
 import type { SketchBook } from "../sketches/book.js";
 import type { Dye } from "../viewport/pencil.js";
-import { HandHearer, type HandTold, MOST } from "./handTold.js";
+import { areRuns, HandHearer, type HandTold } from "./handTold.js";
 import type { LineUnderWay } from "./sketchTold.js";
 
 /** What a second view's hand did, or is doing. */
@@ -50,8 +50,7 @@ const isWay = (v: unknown): v is Paper["at"] =>
 export function readHand(from: unknown): LineUnderWay | null {
 	if (typeof from !== "object" || from === null) return null;
 	const { runs, line, paper, air, strong } = from as Partial<LineUnderWay>;
-	if (!Array.isArray(runs) || runs.length > MOST.runs) return null;
-	if (!runs.every((run) => run instanceof Float32Array && run.length <= MOST.numbers)) return null;
+	if (!areRuns(runs)) return null;
 	if (runs.some((run) => run.some((v: number) => !Number.isFinite(v)))) return null;
 	const { kind, colour, strong: dyed, note } = (line ?? {}) as Partial<Dye>;
 	if (!["pencil", "ink", "highlight", "wash"].includes(kind as string)) return null;
@@ -109,6 +108,8 @@ export class DrawnThere {
 		if (book.problem) return { ok: false, why: book.problem };
 		const read = readChange(act.change);
 		if ("problem" in read) return this.never(viewer.id, seq, read.problem);
+		const dear = tooDear(book.lastSketch, read.change);
+		if (dear) return this.never(viewer.id, seq, dear);
 		const now = withChange(book.lastSketch, read.change);
 		const over = tooMuch(now);
 		if (over) return this.never(viewer.id, seq, over);

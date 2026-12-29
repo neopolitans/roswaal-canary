@@ -51,8 +51,12 @@ const PLACE = `<roblox version="4"><Item class="Workspace" referent="W"><Propert
 class Sheet implements Out {
 	readonly said: Record<string, unknown>[] = [];
 	private readonly open = opener((value) => {
-		this.said.push(value as Record<string, unknown>);
+		const said = value as Record<string, unknown>;
+		// The page answers as it is asked whether it is there.
+		if (said.t === "there") return void (this.answers && share.pageHere());
+		this.said.push(said);
 	}, 1e9);
+	answers = true;
 	destroyed = false;
 	ended = false;
 	writableLength = 0;
@@ -470,6 +474,18 @@ describe("strangers who ask for much", () => {
 		for (const { socket } of held) socket.destroy();
 	});
 
+	it("make room with those first that have asked nothing", async () => {
+		const loads = new Raw();
+		await loads.ready();
+		loads.get("/assets/big.js");
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		const silent = Array.from({ length: 20 }, () => new Raw());
+		await Promise.all(silent.map((one) => one.ready()));
+		expect(silent.filter((one) => one.closed).length).toBeGreaterThan(5);
+		expect(loads.closed).toBe(false);
+		for (const { socket } of [...silent, loads]) socket.destroy();
+	});
+
 	it("are cut off after a while, asking or not, and one that is here is not", async () => {
 		const device = await letIn();
 		const silent = new Raw();
@@ -634,6 +650,7 @@ describe("a scanner that knocks for a long time", () => {
 				const said = { editor: "editor1" };
 				expect((await device.say({ t: "seen", ...said, eye })).status).toBe(204);
 				await device.say({ t: "act", ...said, n, act: { ...change, seq: n } });
+				share.fromPage({ m: { t: "done", ...said, view: device.view, n, ok: true } });
 				slowest = Math.max(slowest, performance.now() - asked);
 				// A second one comes in the midst of it, by the code that is on the screen.
 				if (!late && Date.now() - from > SCANS / 2) late = await comes();
@@ -672,6 +689,50 @@ describe("a scanner that knocks for a long time", () => {
 });
 
 describe("a device that says too much", () => {
+	it("is greeted as new for a page of its own alone, and not for leaving and looking again", async () => {
+		const device = await letIn();
+		const { n } = last();
+		sheet.said.length = 0;
+		for (let i = 0; i < 20; i++) {
+			await device.say({ t: "away" });
+			// As one that looks at another editor, which this one takes for leaving.
+			await device.say({ t: "look", editor: "another", eye: null });
+			await device.say({ t: "look", editor: "editor1", eye: null });
+		}
+		const kinds = new Set(sheet.passed.map(({ t, editor }) => `${t} ${editor}`));
+		expect([...kinds]).toEqual(["look editor1"]);
+		// The editor hears that it left from here, as it really does.
+		share.remove(n);
+		expect(sheet.passed.at(-1)).toEqual({ t: "away", view: device.view });
+	});
+	it("has its next change done once the last is, and not before", async () => {
+		const device = await letIn({ draws: true });
+		const act = (n: number) => ({
+			...{ t: "act", editor: "editor1", n },
+			act: { kind: "change", of: "city", seq: n, oldest: 1, change: [] },
+		});
+		const passed = () => sheet.passed.filter(({ t }) => t === "act").map(({ n }) => n);
+		const done = (n: number) =>
+			share.fromPage({ m: { t: "done", editor: "editor1", view: device.view, n, ok: true } });
+		await device.ask("POST", "/share/say", Buffer.concat([1, 2, 3].flatMap((n) => sealed(act(n)))));
+		expect(passed()).toEqual([1]);
+		done(1);
+		expect(passed()).toEqual([1, 2]);
+		done(1);
+		expect(passed()).toEqual([1, 2]);
+		done(2);
+		expect(passed()).toEqual([1, 2, 3]);
+		// One that is never answered does not hold up the rest for good.
+		await device.say(act(4));
+		expect(passed()).toEqual([1, 2, 3]);
+		clock += LIMITS.answers + 1;
+		await device.say(act(5));
+		expect(passed()).toEqual([1, 2, 3, 4]);
+		// And those of one that may not draw any more are not done.
+		share.letDraw(last().n, false);
+		done(4);
+		expect(passed()).toEqual([1, 2, 3, 4]);
+	});
 	const many = (value: unknown, times: number) => {
 		const one = Buffer.concat(sealed(value));
 		return Buffer.concat(Array.from({ length: times }, () => one));
@@ -750,6 +811,29 @@ describe("coming in", () => {
 		expect((await device.say({ t: "look", editor: null })).status).toBe(403);
 		expect(device.said).toEqual([{ t: "waits", sign: device.sign }]);
 		expect(sheet.passed).toEqual([]);
+	});
+
+	it("lets nothing of one that is removed stay: its connections are cut", async () => {
+		const device = await letIn();
+		// One that asks for much and takes none of it.
+		const stalled = new Raw(false);
+		await stalled.ready();
+		stalled.socket.write(
+			`GET /assets/big.js HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n${DEVICE_HEADER}: ${device.key}\r\n\r\n`,
+		);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(stalled.closed).toBe(false);
+		share.remove(last().n);
+		await until(() => device.over);
+		await new Promise((resolve) => setTimeout(resolve, 400));
+		// It takes now what there is for it: not the whole file, and no more after that.
+		let got = 0;
+		stalled.socket.on("data", (part) => {
+			got += part.length;
+		});
+		await until(() => stalled.closed);
+		expect(got).toBeLessThan(3_000_000);
+		expect(device.heard("bye")).toHaveLength(1);
 	});
 
 	it("lets one go that is refused", async () => {
@@ -995,6 +1079,30 @@ describe("closing", () => {
 		gone();
 		vi.advanceTimersByTime(LIMITS.page + 1);
 		vi.useRealTimers();
+		await vi.waitFor(isShut, 3000);
+	});
+
+	it("comes by itself where its page is there and answers no more", async () => {
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		share.close();
+		share.pageCame(new Line(sheet));
+		await share.open(HOME.address);
+		for (let i = 0; i < 10; i++) vi.advanceTimersByTime(LIMITS.beat);
+		expect((await ask("GET", "/view")).status).toBe(200);
+		sheet.answers = false;
+		for (let i = 0; i < 4; i++) vi.advanceTimersByTime(LIMITS.beat);
+		expect(sheet.said.at(-1)).toEqual({ t: "closed" });
+		await vi.waitFor(isShut, 3000);
+	});
+
+	it("comes soon after it is switched off by another Roswaal of this computer", async () => {
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		share.close();
+		share.pageCame(new Line(sheet));
+		await share.open(HOME.address);
+		on = false;
+		vi.advanceTimersByTime(LIMITS.beat);
+		expect(sheet.said.at(-1)).toEqual({ t: "off" });
 		await vi.waitFor(isShut, 3000);
 	});
 

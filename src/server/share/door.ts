@@ -59,6 +59,8 @@ const MOST = {
 export interface Door {
 	readonly address: string;
 	readonly port: number;
+	/** Cuts what a device has here, once what was said last is out. */
+	cutOff(device: Device): void;
 	close(): Promise<void>;
 }
 
@@ -221,6 +223,9 @@ function answersOf(
 	};
 }
 
+/** How long what was said last has to go out before a connection is cut, in milliseconds. */
+const LAST_WORDS = 200;
+
 /** Opens the door. Rejects where none of its ports is free, or the system does not let it. */
 export async function openDoor(needs: DoorNeeds): Promise<Door> {
 	const { at, certificate, share } = needs;
@@ -247,6 +252,7 @@ export async function openDoor(needs: DoorNeeds): Promise<Door> {
 			const { socket } = req;
 			const guest = guests.at(socket);
 			// Of one that was cut off meanwhile, or asks on and on without taking an answer: not begun.
+			if (guest) guest.asked = true;
 			if (!guest || isShut || socket.destroyed || ++guest.unanswered > GUESTS.unanswered)
 				return void socket.destroy();
 			res.on("close", () => {
@@ -316,11 +322,12 @@ export async function openDoor(needs: DoorNeeds): Promise<Door> {
 	return {
 		address: at.address,
 		port,
+		cutOff: (device) => void setTimeout(() => guests.cutOff(device), LAST_WORDS),
 		async close() {
 			isShut = true;
 			const closed = new Promise<void>((resolve) => server.close(() => resolve()));
 			// What was said last goes out, and then all are cut off.
-			setTimeout(() => guests.cutOff(), 200);
+			setTimeout(() => guests.cutOff(), LAST_WORDS);
 			await closed;
 		},
 	};

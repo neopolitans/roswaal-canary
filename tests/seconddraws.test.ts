@@ -341,6 +341,23 @@ describe("the editor, asked for something else", () => {
 		expect(act({ ...change, seq: 2, oldest: 2 })).toEqual({ ok: true });
 		expect(act({ ...change, seq: 2, oldest: 2 })).toEqual({ ok: true });
 	});
+	it("does no change of many steps over many lines, which would hold everything up", async () => {
+		const { act, book } = await asked();
+		const [first] = book.sketch.pages;
+		const lines = Array.from({ length: 6000 }, line);
+		book.startWith({ pages: [{ ...first, layers: [{ ...first.layers[0], lines }] }] });
+		const [own] = book.sketch.pages;
+		const step = { op: "lines", page: { ...own, layers: undefined }, put: [], gone: ["1-1-1"] };
+		const steps = (n: number) =>
+			Array.from({ length: n }, () => ({ ...step, layer: { ...own.layers[0], lines: undefined } }));
+		const change = (seq: number, n: number) =>
+			({ kind: "change", of: "city", seq, oldest: seq, change: steps(n) }) as Act;
+		expect(act(change(1, 400))).toMatchObject({
+			ok: false,
+			why: expect.stringMatching(/too much/),
+		});
+		expect(act(change(2, 50))).toEqual({ ok: true });
+	});
 	it("shows a line under way, and lets go of it with the line itself, or with the view", async () => {
 		const { act, seen, there } = await asked();
 		const line = {

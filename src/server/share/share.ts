@@ -16,6 +16,7 @@
  */
 
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import type { FromView } from "../../app/secondView/messages.js";
 import { NOTHING, sealed } from "../../core/shareWire.js";
 import { HttpError } from "../errors.js";
 import type { Door } from "./door.js";
@@ -40,6 +41,11 @@ export const LIMITS = {
 	/** How often a device may ask for all of a topic, and how many times in ten seconds it may begin anew. */
 	again: 1000,
 	begins: 10,
+	/** How long a change waits for the one before it to be answered, and how many wait. */
+	answers: 2000,
+	waiting: 60,
+	/** So many beats the page may leave unanswered. */
+	unheard: 2,
 	/** So many strangers refused from one beat to the next are somebody, or a program, that knocks; it is said for so long. */
 	knocks: 40,
 	knocking: 30_000,
@@ -103,6 +109,9 @@ interface Device extends Speaker {
 	says: Allowance;
 	begins: Allowance;
 	again: Map<string, number>;
+	/** Its changes that wait, and the one the editor has now. */
+	changes: FromView[];
+	change: { n: number; at: number } | null;
 }
 
 /** So many at once, and so many a second after that. */
@@ -171,6 +180,7 @@ export class Share {
 	private turn: Promise<unknown> = Promise.resolve();
 	/** Counts how often it was closed: what was to be opened before that is not. */
 	private closes = 0;
+	private unheard = 0;
 	private knocks = 0;
 	private knockedAt = Number.NEGATIVE_INFINITY;
 	private certificate: KeptCertificate | null = null;
@@ -197,6 +207,7 @@ export class Share {
 		this.leaving = null;
 		const before = this.page;
 		this.page = line;
+		this.unheard = 0;
 		before?.say(sealed({ t: "moved" }));
 		before?.end();
 		this.beat ??= setInterval(this.tick, LIMITS.beat);
@@ -206,6 +217,11 @@ export class Share {
 			this.page = null;
 			this.leaving = setTimeout(() => this.close(), LIMITS.page);
 		};
+	}
+
+	/** The page answered that it is there. */
+	pageHere(): void {
+		this.unheard = 0;
 	}
 
 	/** The project `root` is open now: with another than Share View was opened for, it closes. */
@@ -302,6 +318,7 @@ export class Share {
 		const device = this.one(n);
 		if (!device.in) throw refused(409, "Let it in first.");
 		device.draws = draws;
+		if (!draws) device.changes = [];
 		this.tellPage();
 	}
 
@@ -321,6 +338,7 @@ export class Share {
 				this.tellPage();
 			}
 			device.line?.say(sealed(said));
+			if (said.t === "done" && said.n === device.change?.n) this.nextChange(device);
 		}
 		const { editor } = fieldsOf(m);
 		if (t === "closed" && typeof editor === "string") this.shown.delete(editor);
@@ -394,6 +412,7 @@ export class Share {
 			says: new Allowance(LIMITS.burst, LIMITS.rate, now),
 			begins: new Allowance(LIMITS.begins, LIMITS.begins / 10, now),
 			again: new Map(),
+			...{ changes: [], change: null },
 		};
 		this.devices.set(digest(key), device);
 		this.newCode();
@@ -462,6 +481,13 @@ export class Share {
 		if (!device.says.take(now)) return;
 		const said = fromDevice(value, device, root);
 		if (!said) return;
+		// The editor takes one that names another for one that left, and greets it anew: that costs all there is.
+		if (said.t === "look" && said.editor !== null && said.editor !== device.editor) return;
+		if (said.t === "act" && fieldsOf(said.act).kind === "change") {
+			if (device.changes.length < LIMITS.waiting) device.changes.push(said);
+			if (!device.change || now - device.change.at > LIMITS.answers) this.nextChange(device);
+			return;
+		}
 		if (said.t === "again") {
 			if (now - (device.again.get(said.topic) ?? 0) < LIMITS.again) return;
 			device.again.set(said.topic, now);
@@ -469,6 +495,12 @@ export class Share {
 		// A camera's next place makes up for one left out, and so does a line under way.
 		const skips = said.t === "seen" || (said.t === "act" && fieldsOf(said.act).kind === "hand");
 		this.page?.say(sealed({ t: "said", m: said }), skips);
+	}
+	/** One at a time: the next as the editor has answered the last. */
+	private nextChange(device: Device): void {
+		const next = device.changes.shift();
+		device.change = next?.t === "act" ? { n: next.n, at: this.now() } : null;
+		if (next) this.page?.say(sealed({ t: "said", m: next }));
 	}
 	/** It is done here, and says so. */
 	leave(device: Device): void {
@@ -487,12 +519,18 @@ export class Share {
 		device.line?.say(sealed({ t: "bye" }));
 		device.line?.end();
 		device.line = null;
+		device.changes = [];
+		this.door?.cutOff(device);
 	}
 	private sayAway({ view }: Device): void {
 		if (view) this.page?.say(sealed({ t: "said", m: { t: "away", view } }));
 	}
 
 	private tick = (): void => {
+		// Another Roswaal of this computer may have switched it off.
+		if (!this.needs.isOn()) return this.close("off");
+		if (++this.unheard > LIMITS.unheard + 1) return this.close();
+		this.page?.say(sealed({ t: "there" }));
 		const now = this.now();
 		const gone = [...this.devices.values()].filter(
 			({ in: is, line, came, heard }) =>
@@ -505,7 +543,6 @@ export class Share {
 		const says = now - knocked < LIMITS.knocking + LIMITS.beat || knocked !== this.knockedAt;
 		if (this.code && this.code.until <= now) this.newCode();
 		else if (gone.length > 0 || says) this.tellPage();
-		this.page?.say([NOTHING]);
 		for (const { line } of this.devices.values()) line?.say([NOTHING], true);
 	};
 }

@@ -80,6 +80,7 @@ export function mountShare(app: express.Express, share: Share, own: ShareSwitch)
 				return;
 			}
 			if (what === "open") return share.open(address);
+			if (what === "here") return share.pageHere();
 			if (what === "close") return share.close();
 			if (what === "forget") return share.forget();
 			if (what === "code") return share.newCode();

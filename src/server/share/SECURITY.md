@@ -15,7 +15,10 @@ The tests are in `tests/share.test.ts` unless another file is named.
 - It is shut when that page is closed (after 5 seconds, so that the page can be
   loaded again; nothing of the project is answered meanwhile), when Roswaal's
   window that it was opened from is closed, loaded again or crashes, when Share
-  View is switched off, when another project is opened, and when Roswaal ends.
+  View is switched off (within a few seconds also in another Roswaal of this
+  computer), when another project is opened, and when Roswaal ends. A page that
+  is there and answers no more for some ten seconds counts as closed: *comes by
+  itself where its page is there and answers no more*.
 - It has a list of its own of what it answers (`answersOf`). It never has the
   daemon's app, session, routes or key.
 
@@ -50,17 +53,21 @@ tests are in `tests/sharechoice.test.ts`.
 ## A stranger in the same network
 
 Can: load the pages in the table's first row, so learn that Roswaal is open
-here. Cannot:
+here. With many addresses of their own they can also **hinder** a device, by
+taking up the ways in as fast as they are freed: it comes in late, or not while
+that goes on. They do not get in themselves by it, and a device that is in is
+not cut off. Cannot:
 
 - fill the memory or stop the program with many questions: each public file is
   held once and answered from that copy, and by its exact name; eight questions
   may wait on one connection, and answers go out no faster than they are taken:
   *get nowhere with a thousand questions on one connection*, *are given a file
   by its exact name, and one copy of it is kept*;
-- keep a device out by holding every way in: a stranger's connection lasts a
-  minute, and of too many (12 from an address, 40 in all) the oldest makes room:
-  *do not keep a device out by holding every way in*, *are cut off after a
-  while, asking or not, and one that is here is not*;
+- keep a device out from one address by holding every way in: a stranger's
+  connection lasts a minute, and of too many (12 from an address, 40 in all) one
+  makes room, first one that has asked nothing: *do not keep a device out by
+  holding every way in*, *make room with those first that have asked nothing*,
+  *are cut off after a while, asking or not, and one that is here is not*;
 - use up or lock the code by wrong ones: *is not kept from one with the code by
   all the wrong ones there were*;
 
@@ -113,16 +120,20 @@ draw whom you would hand the pencil. Cannot:
 - learn the project's folder, your account's name on the computer or who is
   signed in with Roblox: *names no folder of this computer*.
 
-It is let go by **Remove**, or after half an hour without a word: *lets one go
-that is refused*, *knows it again after it slept, and lets it go after half an
+It is let go by **Remove**, or after half an hour without a word, and its
+connections are cut: *lets one go that is refused*, *lets nothing of one that is
+removed stay: its connections are cut*, *knows it again after it slept, and lets it go after half an
 hour*. A device in somebody else's hands can do what it was let do until then.
 A slow one cannot fill the computer's memory: *is told less, and is let go
 before what waits for it fills the memory*. One that floods is held to 200
 messages a request and 300 a second, to asking for all of a topic once a
 second, and to beginning anew ten times in ten seconds: *has so many messages
 passed on in a second, and no more*, *is told a topic anew once a second at
-most*, *does not begin anew without end*. One change of a drawing names 40,000
-lines at most, and is done in a moment (`tests/sketchchange.test.ts`).
+most*, *does not begin anew without end*, *is greeted as new for a page of its
+own alone, and not for leaving and looking again*. One change of a drawing names
+40,000 lines at most and takes few steps over many (`tests/sketchchange.test.ts`,
+`tests/seconddraws.test.ts`), and the next is done once the last is: *has its
+next change done once the last is, and not before*.
 
 What it saw it may keep: a picture on its screen cannot be taken back.
 

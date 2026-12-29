@@ -66,6 +66,17 @@ describe("a line under way, told as it grows", () => {
 		);
 	});
 
+	it("takes no more numbers than one long line has, over all its runs together", () => {
+		const hears = new HandHearer();
+		const some = Math.ceil(MOST.numbers / 4);
+		const runs = (n: number) => Array.from({ length: n }, () => new Float32Array(some));
+		expect(hears.next({ n: 1, hand: { ...drawn(1), runs: runs(5) } })).toBeUndefined();
+		expect(hears.next({ n: 1, hand: { ...drawn(1), runs: runs(4) } })).not.toBeUndefined();
+		const more = { on: 1, kept: [some, some, some, some, 0], runs: [0, 0, 0, 0, 9] };
+		const grown = { ...more, runs: more.runs.map((n) => new Float32Array(n)) };
+		expect(hears.next({ n: 2, grown })).toBeUndefined();
+	});
+
 	it("takes nothing that is not one, and none that grows without end", () => {
 		const hears = new HandHearer();
 		const start = { n: 1, hand: drawn(50) };
@@ -77,12 +88,13 @@ describe("a line under way, told as it grows", () => {
 			hears.next(start);
 			expect(hears.next(bad)).toBeUndefined();
 		}
-		hears.next({ n: 1, hand: { runs: "x" } });
+		expect(hears.next({ n: 1, hand: { runs: "x" } })).toBeUndefined();
+		const none = new HandHearer();
 		const more = (n: number, size: number) => ({
 			n: n + 1,
 			grown: { on: n, kept: [1e9], runs: [new Float32Array(size)] },
 		});
-		expect(hears.next(more(1, 1))).toBeUndefined();
+		expect(none.next(more(0, 1))).toBeUndefined();
 		hears.next(start);
 		expect(hears.next(more(1, 100))?.runs[0]).toHaveLength(300);
 		expect(hears.next(more(2, MOST.numbers))).toBeUndefined();

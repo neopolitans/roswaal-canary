@@ -5,9 +5,10 @@
  * device that is only now coming in, a program that looks what is open in the
  * network, as routers and security software do for hours, or somebody who
  * means harm. Strangers are there for a while and no more, ask a few things at
- * a time, and where there are too many the one that was there longest makes
- * room, of the address that has the most. So nobody keeps a new device out by
- * holding every way in, and none of them costs more than a little memory.
+ * a time, and where there are too many one makes room, of the address that has
+ * the most: first one that has asked for nothing. So one computer cannot keep a
+ * new device out by holding every way in, and none costs more than a little
+ * memory. Somebody with many addresses can still hinder one.
  */
 
 import type { Socket } from "node:net";
@@ -29,6 +30,8 @@ export interface Guest {
 	/** Whose key it showed last; null for a stranger's. */
 	device: Device | null;
 	unanswered: number;
+	/** It has asked for something. */
+	asked: boolean;
 	leaves: ReturnType<typeof setTimeout> | null;
 }
 
@@ -45,7 +48,7 @@ export class Guests {
 
 	came(socket: Socket): void {
 		const [name, from] = [nameOf(socket), socket.remoteAddress ?? ""];
-		const guest: Guest = { socket, from, device: null, unanswered: 0, leaves: null };
+		const guest: Guest = { socket, from, device: null, unanswered: 0, asked: false, leaves: null };
 		this.all.set(name, guest);
 		this.isStranger(guest);
 		socket.on("error", () => undefined);
@@ -71,8 +74,10 @@ export class Guests {
 		return true;
 	}
 
-	cutOff(): void {
-		for (const { socket } of this.all.values()) socket.destroy();
+	/** All there are, or those of `whose`. */
+	cutOff(whose?: Device): void {
+		for (const { socket, device } of this.all.values())
+			if (!whose || device === whose) socket.destroy();
 	}
 
 	private isStranger(guest: Guest): void {
@@ -86,12 +91,16 @@ export class Guests {
 		const strangers = [...this.all.values()].filter(
 			({ device, socket }) => !device && !socket.destroyed,
 		);
+		// Before one that is being answered, one that only holds on: but for the last, which has only come.
+		const leaves = (some: Guest[]): void => {
+			(some.slice(0, -1).find(({ asked }) => !asked) ?? some[0])?.socket.destroy();
+		};
 		const own = strangers.filter((one) => one.from === from);
-		if (own.length > GUESTS.each) return void own[0].socket.destroy();
+		if (own.length > GUESTS.each) return leaves(own);
 		if (strangers.length <= GUESTS.strangers) return;
 		const count = new Map<string, number>();
 		for (const one of strangers) count.set(one.from, (count.get(one.from) ?? 0) + 1);
 		const most = Math.max(...count.values());
-		strangers.find((one) => count.get(one.from) === most)?.socket.destroy();
+		leaves(strangers.filter((one) => count.get(one.from) === most));
 	}
 }

@@ -96,6 +96,8 @@ function useShare(): { is: Is; state: State | null; stop: () => void } {
 				(value) => {
 					const said = value as { t: string; state?: State; m?: unknown };
 					if (said.t === "said") return carries.said(said.m);
+					// Asked whether this page is there: answered as it is heard, as a clock of a page out of sight goes slow.
+					if (said.t === "there") return void press("here").catch(() => undefined);
 					if (said.t === "state" && said.state) {
 						setState(said.state);
 						carries.looked(said.state.devices.some((one) => one.in));

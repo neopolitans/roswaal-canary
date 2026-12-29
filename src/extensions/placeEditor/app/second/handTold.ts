@@ -20,7 +20,7 @@ export type HandTold = { n: number } & (
 );
 
 const WHOLE_EVERY = 1000;
-/** What is taken from another device: no line a hand draws is as long. */
+/** What is taken from another device, the numbers of all its runs together: no line a hand draws is as long. */
 export const MOST = { runs: 64, numbers: 400_000 } as const;
 
 const headOf = ({ line, paper, air, strong }: LineUnderWay): string =>
@@ -67,6 +67,12 @@ export class HandTeller {
 	}
 }
 
+/** Whether its runs are some, and no more than there may be. */
+export const areRuns = (runs: unknown): runs is Float32Array[] =>
+	Array.isArray(runs) &&
+	runs.length <= MOST.runs &&
+	runs.every(isRun) &&
+	runs.reduce((n, { length }) => n + length, 0) <= MOST.numbers;
 const isRun = (run: unknown): run is Float32Array => run instanceof Float32Array;
 
 /** The side that hears. */
@@ -79,6 +85,7 @@ export class HandHearer {
 		const { n, hand, grown } = (told ?? {}) as Partial<HandTold>;
 		if (typeof n !== "number") return undefined;
 		if (!grown) {
+			if (hand && !areRuns(hand.runs)) return undefined;
 			this.n = n;
 			this.had = hand ?? null;
 			return this.had;
@@ -86,13 +93,13 @@ export class HandHearer {
 		const { had } = this;
 		const { on, kept, runs } = grown as Partial<HandGrown>;
 		if (!had || on !== this.n || !Array.isArray(kept) || !Array.isArray(runs)) return undefined;
-		if (runs.length !== kept.length || runs.length > MOST.runs || !runs.every(isRun))
-			return undefined;
-		if (!Array.isArray(had.runs) || !had.runs.every(isRun)) return undefined;
+		if (runs.length !== kept.length || !areRuns(runs)) return undefined;
 		const next: Float32Array[] = [];
+		let all = 0;
 		for (const [i, more] of (runs as Float32Array[]).entries()) {
 			const before = (had.runs[i] ?? new Float32Array()).subarray(0, kept[i] as number);
-			if (before.length + more.length > MOST.numbers) return undefined;
+			all += before.length + more.length;
+			if (all > MOST.numbers) return undefined;
 			const run = new Float32Array(before.length + more.length);
 			run.set(before);
 			run.set(more, before.length);

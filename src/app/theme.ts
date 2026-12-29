@@ -35,7 +35,12 @@ import { NODE } from "./layers.js";
 import { applyTreeRow } from "./menuRow.js";
 import { applyMotion } from "./motion.js";
 import { ownThemes } from "./ownThemes.js";
-import { BY_DAY_AND_NIGHT, CONTRAST_BY_DAY_AND_NIGHT, type Preferences } from "./preferences.js";
+import {
+	BY_DAY_AND_NIGHT,
+	CONTRAST_BY_DAY_AND_NIGHT,
+	type Preferences,
+	readPreferences,
+} from "./preferences.js";
 import { keepRows } from "./rowNow.js";
 import { applyFonts } from "./themeFonts.js";
 
@@ -50,14 +55,29 @@ export const PAIRS: Readonly<Record<string, { day: string; night: string }>> = {
 };
 
 const NIGHT = "(prefers-color-scheme: dark)";
-const isNight = () => typeof matchMedia === "function" && matchMedia(NIGHT).matches;
+const deviceNight = () => typeof matchMedia === "function" && matchMedia(NIGHT).matches;
+/** Whether it is night for a pair of themes: as somebody chose, else as the device is. */
+const isNight = () => {
+	const { themeLight } = readPreferences();
+	return themeLight === "device" ? deviceNight() : themeLight === "night";
+};
+/** Whether a preference names a pair, one by day and one by night: `null`, the stylesheet's own two, is one too. */
+export const isPair = (chosen: string | null): boolean =>
+	chosen === null || Object.hasOwn(PAIRS, chosen);
 
 /**
  * The theme a preference names, now, or undefined for Classic System, and for
  * one that is there no more: a preference can outlive the theme it names.
  */
 export function findTheme(chosen: string | null): Theme | undefined {
-	if (chosen === null) return undefined;
+	if (chosen === null) {
+		// The stylesheet goes by the device alone.
+		const { themeLight } = readPreferences();
+		if (themeLight === "device") return undefined;
+		return BUILTIN_THEMES.find(
+			(t) => t.name === (themeLight === "day" ? "Classic Day" : "Classic Night"),
+		);
+	}
 	const pair = Object.hasOwn(PAIRS, chosen) ? PAIRS[chosen] : undefined;
 	if (pair) return findTheme(pair[isNight() ? "night" : "day"]);
 	const ours = BUILTIN_THEMES.find((t) => themeKey(t) === chosen);

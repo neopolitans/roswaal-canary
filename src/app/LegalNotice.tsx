@@ -14,6 +14,7 @@ import { Icon } from "./icons.jsx";
 import { LAYER } from "./layers.js";
 import { legalNoticeState, readLegalSeen, rememberLegalSeen } from "./legalSeen.js";
 import { pageHref } from "./pages.js";
+import { setStartCard, startCardDue } from "./startCard/whenShown.js";
 
 const storage = typeof localStorage === "undefined" ? undefined : localStorage;
 
@@ -23,6 +24,8 @@ export function LegalNotice() {
 	const close = () => {
 		rememberLegalSeen(storage);
 		setState(null);
+		// Whoever is new is shown round next.
+		if (startCardDue(storage)) setStartCard(true);
 	};
 	return (
 		<div className="dialog-backdrop" style={{ zIndex: LAYER.menu + 2 }}>

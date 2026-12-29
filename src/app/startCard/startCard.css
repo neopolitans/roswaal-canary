@@ -1,0 +1,481 @@
+/*
+ * Getting Started. As a computer and a tablet have it: her above, and two
+ * columns. A phone has it whole: her at the top held upright, and at the left
+ * held sideways, with Done always in sight.
+ */
+
+.greet-ground {
+	position: fixed;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	background: rgb(4 14 24 / 0.55);
+}
+
+.greet-card {
+	width: min(860px, 94vw);
+	max-height: 96dvh;
+	overflow: auto;
+	font-size: 15px;
+	line-height: 1.5;
+	color: var(--fg);
+	background: var(--bg-panel);
+	border: 1px solid var(--border-strong);
+	border-radius: 18px;
+	outline: 0;
+	box-shadow: 0 24px 60px rgb(0 0 0 / 0.5);
+}
+
+/* -- her, and the words ------------------------------------------------------- */
+
+.greet-art {
+	position: relative;
+	height: 350px;
+	overflow: hidden;
+	color: #fff;
+	background-repeat: no-repeat;
+	background-position: 0 14%;
+	background-size: 126% auto;
+}
+
+/* A shade for the words to stand on, and one for the credit. */
+.greet-art::before {
+	position: absolute;
+	inset: 0;
+	content: "";
+	background:
+		radial-gradient(
+			ellipse 58% 74% at 8% 82%,
+			rgb(8 34 58 / 0.74),
+			rgb(8 34 58 / 0.42) 55%,
+			transparent
+		),
+		linear-gradient(transparent 84%, rgb(4 20 34 / 0.55));
+}
+
+.greet-art > * {
+	position: absolute;
+}
+
+:is(.greet-name, .greet-version) {
+	top: 17px;
+	color: #0d2b45;
+}
+
+.greet-name {
+	left: 24px;
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	font-size: 17px;
+	font-weight: 700;
+}
+
+.greet-version {
+	right: 18px;
+	font-size: 12.5px;
+	font-weight: 600;
+}
+
+.greet-by {
+	right: 18px;
+	bottom: 11px;
+	font-size: 12.5px;
+	text-shadow: 0 1px 4px rgb(0 0 0 / 0.75);
+}
+
+.greet-flow {
+	top: 168px;
+	left: 28px;
+	margin: 0;
+	font-size: 27px;
+	font-weight: 650;
+	line-height: 1.24;
+	letter-spacing: -0.01em;
+	text-shadow: 0 1px 10px rgb(4 20 34 / 0.6);
+}
+
+.greet-yours {
+	top: 240px;
+	left: 14px;
+	filter: drop-shadow(0 0 5px #4fb9dc) drop-shadow(0 1px 5px rgb(4 20 34 / 0.8));
+}
+
+/* -- what is chosen, and where it goes on ------------------------------------- */
+
+.greet-body {
+	display: grid;
+	grid-template-columns: 1.45fr 1fr;
+	gap: 0 30px;
+	padding: 20px 26px 24px;
+}
+
+.greet-body > div {
+	min-width: 0;
+}
+
+.greet-body > div:first-child {
+	grid-row: 1 / 3;
+}
+
+.greet-body h2 {
+	margin: 0 0 9px;
+	font-size: 15px;
+	font-weight: 600;
+	color: var(--fg-muted);
+}
+
+.greet-body hr {
+	margin: 13px 0 14px;
+	border: 0;
+	border-top: 1px solid var(--border-strong);
+}
+
+.greet-row {
+	display: grid;
+	grid-template-columns: auto minmax(0, 274px);
+	align-items: center;
+	justify-content: space-between;
+	gap: 14px;
+	min-height: 44px;
+}
+
+.greet-said {
+	text-align: right;
+	color: var(--fg-muted);
+}
+
+.greet-card select {
+	width: 100%;
+	height: auto;
+	padding: 8px 10px;
+	font: inherit;
+	color: inherit;
+	background-color: var(--bg-input);
+	border: 1px solid var(--border-strong);
+	border-radius: 9px;
+}
+
+.greet-card button {
+	font: inherit;
+	color: inherit;
+	cursor: pointer;
+}
+
+.greet-ways {
+	display: flex;
+	padding: 3px;
+	background: var(--bg-input);
+	border: 1px solid var(--border-strong);
+	border-radius: 9px;
+}
+
+.greet-ways button {
+	flex: 1;
+	padding: 5px 4px;
+	background: none;
+	border: 0;
+	border-radius: 6px;
+}
+
+.greet-ways [aria-checked="true"] {
+	font-weight: 600;
+	background: color-mix(in srgb, var(--accent) 34%, var(--bg-panel));
+}
+
+.greet-ask {
+	display: grid;
+	gap: 9px;
+	margin-bottom: 8px;
+}
+
+.greet-ask p {
+	margin: -4px 0 0;
+	font-size: 13px;
+	color: var(--fg-muted);
+}
+
+.greet-your {
+	position: relative;
+	white-space: nowrap;
+}
+
+.greet-your svg {
+	position: absolute;
+	top: 17px;
+	left: -6px;
+	width: 44px;
+	height: 14px;
+	overflow: visible;
+}
+
+#greet-desk .greet-your svg {
+	left: -1px;
+}
+
+.greet-your path {
+	fill: none;
+	stroke: var(--accent);
+	stroke-width: 1.4;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-dasharray: 1 1;
+	animation: greet-waves 0.9s 3.15s cubic-bezier(0.45, 0.1, 0.4, 1) backwards;
+}
+
+@keyframes greet-waves {
+	from {
+		stroke-dashoffset: 1;
+	}
+}
+
+.greet-desks {
+	display: flex;
+	gap: 8px;
+	margin-top: 4px;
+}
+
+.greet-desks button {
+	display: grid;
+	flex: 1;
+	justify-items: center;
+	gap: 3px;
+	padding: 8px 4px 5px;
+	font-size: 13px;
+	background: var(--bg-input);
+	border: 1px solid var(--border-strong);
+	border-radius: 10px;
+}
+
+.greet-desks svg {
+	width: 62px;
+	height: 41px;
+}
+
+.greet-desks rect {
+	fill: none;
+	stroke: var(--fg-muted);
+	stroke-width: 1.5;
+}
+
+.greet-desks rect.tool {
+	fill: var(--fg-muted);
+	stroke: none;
+}
+
+.greet-desks [aria-checked="true"] {
+	font-weight: 600;
+	background: color-mix(in srgb, var(--accent) 26%, var(--bg-panel));
+	border-color: var(--accent);
+}
+
+.greet-desks [aria-checked="true"] rect.tool {
+	fill: var(--accent);
+}
+
+.greet-way {
+	display: flex;
+	align-items: center;
+	gap: 11px;
+	width: 100%;
+	padding: 8px 11px;
+	color: inherit;
+	text-align: left;
+	text-decoration: none;
+	background: none;
+	border: 0;
+	border-radius: 9px;
+}
+
+@media (hover: hover) {
+	.greet-way:hover {
+		background: color-mix(in srgb, var(--accent) 18%, var(--bg-panel));
+	}
+}
+
+/* In the blue the projects have for it. */
+.greet-card button.greet-done {
+	align-self: end;
+	justify-self: end;
+	min-width: 112px;
+	padding: 9px 24px;
+	font-weight: 600;
+	color: #fff;
+	background: #2f7de1;
+	border: 0;
+	border-radius: 9px;
+}
+
+.greet-card :is(button, a, select):focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+
+/* -- for a finger: 44 pixels at least ------------------------------------------ */
+
+@media (pointer: coarse) {
+	.greet-row {
+		min-height: 52px;
+	}
+
+	:is(.greet-card select, .greet-way) {
+		min-height: 44px;
+	}
+
+	.greet-ways button {
+		min-height: 38px;
+	}
+
+	.greet-card button.greet-done {
+		min-height: 46px;
+	}
+}
+
+/* -- a low window, a tablet on its side: less of the sky ----------------------- */
+
+@media (max-height: 860px) and (min-width: 721px) {
+	.greet-art {
+		height: clamp(190px, 31dvh, 250px);
+		background-position: 0 9%;
+		background-size: 112% auto;
+	}
+
+	.greet-flow {
+		top: auto;
+		bottom: 92px;
+		font-size: 22px;
+	}
+
+	.greet-yours {
+		top: auto;
+		bottom: 6px;
+	}
+
+	.greet-body {
+		padding-top: 14px;
+		padding-bottom: 18px;
+	}
+}
+
+/* -- a phone, upright ---------------------------------------------------------- */
+
+@media (max-width: 720px) {
+	.greet-card {
+		width: 100%;
+		height: 100%;
+		max-height: 100%;
+		border: 0;
+		border-radius: 0;
+	}
+
+	.greet-art {
+		height: min(300px, 40dvh);
+		background-position: 34% 7%;
+		background-size: max(220%, 830px) auto;
+	}
+
+	.greet-name {
+		top: calc(14px + env(safe-area-inset-top));
+		left: 18px;
+	}
+
+	.greet-version {
+		top: calc(17px + env(safe-area-inset-top));
+	}
+
+	.greet-flow {
+		top: auto;
+		bottom: 84px;
+		left: 20px;
+		font-size: 21px;
+	}
+
+	.greet-yours {
+		top: auto;
+		bottom: 14px;
+		left: 6px;
+	}
+
+	.greet-by {
+		right: 14px;
+		bottom: 8px;
+		font-size: 11.5px;
+	}
+
+	.greet-body {
+		grid-template-columns: 1fr;
+		gap: 22px;
+		padding: 18px 20px 20px;
+	}
+}
+
+/* Over what scrolls under it, with the card's own ground about it. */
+@media (max-width: 720px), (max-height: 480px) and (min-width: 560px) {
+	.greet-body > div:first-child {
+		grid-row: auto;
+	}
+
+	.greet-card button.greet-done {
+		position: sticky;
+		bottom: calc(14px + env(safe-area-inset-bottom));
+		justify-self: stretch;
+		box-shadow:
+			0 20px 0 20px var(--bg-panel),
+			0 0 0 12px var(--bg-panel);
+	}
+}
+
+/* -- a phone, on its side ------------------------------------------------------ */
+
+@media (max-height: 480px) and (min-width: 560px) {
+	.greet-card {
+		display: grid;
+		grid-template-columns: 42% 1fr;
+		width: 100%;
+		height: 100%;
+		max-height: 100%;
+		overflow: hidden;
+		border: 0;
+		border-radius: 0;
+	}
+
+	.greet-art {
+		height: 100%;
+		background-position: 40% 6%;
+		background-size: auto 118%;
+	}
+
+	.greet-flow {
+		top: auto;
+		bottom: 98px;
+		left: 18px;
+		font-size: 17px;
+	}
+
+	.greet-yours {
+		top: auto;
+		bottom: 26px;
+		left: 4px;
+	}
+
+	.greet-by {
+		right: auto;
+		bottom: 9px;
+		left: 18px;
+		font-size: 11px;
+	}
+
+	.greet-body {
+		grid-template-columns: 1fr;
+		gap: 16px;
+		min-height: 0;
+		padding: 14px calc(18px + env(safe-area-inset-right)) 14px 18px;
+		overflow: auto;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.greet-your path {
+		animation: none;
+	}
+}

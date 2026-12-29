@@ -35,6 +35,8 @@ import { readPreferences } from "./preferences.js";
 import { watchLayout } from "./printed.js";
 import { ShareAbout } from "./share/ShareAbout.jsx";
 import { ShowKeys } from "./showkeys/ShowKeys.jsx";
+import { StartCard } from "./startCard/StartCard.jsx";
+import { settleStartCard } from "./startCard/whenShown.js";
 import { ThemeEditorHost } from "./ThemeEditorHost.jsx";
 import { applyChrome, wearTheme } from "./theme.js";
 import { installTouchGestures } from "./touch.js";
@@ -44,6 +46,7 @@ import "./tiled.css";
 import "./isolate.css";
 import "./shapes.css";
 import "./rooms.css";
+import "./startCard/startCard.css";
 import "./colourPicker.css";
 import "./showkeys/showkeys.css";
 
@@ -107,7 +110,9 @@ export function bootEditor(): void {
 
 	// Who is new to Roswaal, before this visit stores anything. See
 	// `layoutSeen.ts`.
-	settleLayoutNotice(typeof localStorage === "undefined" ? undefined : localStorage);
+	const storage = typeof localStorage === "undefined" ? undefined : localStorage;
+	settleStartCard(storage);
+	settleLayoutNotice(storage);
 
 	// The colour scheme, before anything renders.
 	//
@@ -141,6 +146,7 @@ export function bootEditor(): void {
 							{page === "docs" ? <DocsPage /> : page === "designer" ? <DesignerPage /> : <App />}
 							{/* The Terms and Privacy Policy, once, over every page but the docs that hold them. */}
 							{page !== "docs" && <LegalNotice />}
+							{page === "editor" && <StartCard />}
 						</ErrorBoundary>
 					)}
 				/>

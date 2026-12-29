@@ -269,6 +269,7 @@ import { useShareOn } from "./share/on.js";
 import { openHomeShare } from "./share/open.js";
 import { keepSketches } from "./sketchKeeping.js";
 import { isStaleBuild, STALE_BUILD_MESSAGE } from "./staleBuild.js";
+import { offerStart, type StartWays } from "./startCard/whenShown.js";
 import { sideKey, store, tabKey, useDocuments, useEditor, useOutline } from "./store.js";
 import { showToast, Toasts } from "./Toast.jsx";
 import {
@@ -3802,6 +3803,21 @@ export function App() {
 		});
 		updatePrefs({ dataModelOffered: true });
 	}, [dataModelOn]);
+	const start = useRef<StartWays | null>(null);
+	start.current = {
+		newProject: () => void newProject(),
+		projects: () => setIntroOpen(true),
+		settings: () => setSettingsOpen(true),
+	};
+	useEffect(
+		() =>
+			offerStart({
+				newProject: () => start.current?.newProject(),
+				projects: () => start.current?.projects(),
+				settings: () => start.current?.settings(),
+			}),
+		[],
+	);
 	/** The mark's menu, in the 1.2.0 layout. */
 	const markActions: MarkMenuActions = {
 		onNewProject: () => void newProject(),

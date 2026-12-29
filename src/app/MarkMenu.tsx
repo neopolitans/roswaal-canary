@@ -28,6 +28,7 @@ import { type Page, pageHref } from "./pages.js";
 import { MarkedLogo, markTooltip } from "./previewBuild.jsx";
 import { NEEDS_INSTALLED, setShareAbout, sharesElsewhere } from "./share/elsewhere.js";
 import { showsAlways, toggleShowKeys } from "./showkeys/toggle.js";
+import { setStartCard } from "./startCard/whenShown.js";
 
 /** What each window is called in the menu. */
 export const WINDOW_NAME: Record<Page, string> = {
@@ -136,6 +137,16 @@ export function markSections(current: Page, actions: MarkMenuActions): MenuSecti
 								icon: APP.find.icon,
 								hint: keyFor(APP.find),
 								run: () => setFinding(true),
+							},
+						]
+					: []),
+				...(current === "editor"
+					? [
+							{
+								label: "Getting Started",
+								icon: "star" as const,
+								title: "How Roswaal looks and feels, and ways to begin",
+								run: () => setStartCard(true),
 							},
 						]
 					: []),

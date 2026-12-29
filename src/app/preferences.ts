@@ -88,6 +88,9 @@ export const BY_DAY_AND_NIGHT = "Harbour and Aemoria";
 /** The same of their high contrast ones. */
 export const CONTRAST_BY_DAY_AND_NIGHT = "Harbour and Aemoria, High Contrast";
 
+/** What light a pair of themes is worn in: the device's, or always one of them. */
+export type ThemeLight = "device" | "day" | "night";
+
 export interface Preferences {
 	/**
 	 * The theme, by what it is kept as (`themeKey`): `BY_DAY_AND_NIGHT` for the
@@ -98,6 +101,8 @@ export interface Preferences {
 	 * failing, so deleting a theme cannot brick the editor.
 	 */
 	theme: string | null;
+	/** For the themes that are one by day and another by night. */
+	themeLight: ThemeLight;
 	/**
 	 * How long after the last edit a graph is written, in milliseconds.
 	 *
@@ -590,6 +595,7 @@ export const PREVIEW_SCALE = { min: 0.5, max: 3, step: 0.25 } as const;
 
 export const DEFAULTS: Preferences = {
 	theme: BY_DAY_AND_NIGHT,
+	themeLight: "device",
 	autosaveMs: 600,
 	showLastProject: false,
 	openProjectOn: "auto",
@@ -788,6 +794,8 @@ export function readPreferences(): Preferences {
 				: newcomer && stored.theme === undefined
 					? DEFAULTS.theme
 					: null,
+		themeLight:
+			stored.themeLight === "day" || stored.themeLight === "night" ? stored.themeLight : "device",
 		autosaveMs:
 			typeof stored.autosaveMs === "number" &&
 			AUTOSAVE_CHOICES.some((c) => c.ms === stored.autosaveMs)

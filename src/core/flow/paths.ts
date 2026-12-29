@@ -28,7 +28,7 @@ import {
 	WHOLE,
 } from "./cut.js";
 import { dabAt } from "./dabs.js";
-import { type Hanging, hangCopy, hangsEach, writeHung } from "./hang.js";
+import { type Hanging, hangCopy, hangsEach, mayFollow, writeHung } from "./hang.js";
 import { lockLuck, lockOut, lockSide, luckOf } from "./locks.js";
 import { BALL, BLOCK, CYLINDER, LINING, type PieceWriter, WEDGE } from "./pieces.js";
 import {
@@ -289,6 +289,54 @@ function faceAt(m: number, s: number, to: Float64Array, o: number): void {
 		to[o + q] = a + (facing[i * 3 + 3 + q] - a) * k;
 	}
 	unit(to, o);
+}
+
+/** A line whose sheet faces no further up than this is seen from the side: what follows it stands in that sheet. */
+const SIDEWAYS = 0.7;
+/** Which end of its sheet is up is told by which way a line goes, where that is more level than this. */
+const LEVEL = 0.05;
+/**
+ * Turns `facing` to the side of the line that what stands or hangs on it is
+ * on: the upper one of a line seen from the side, and out of what one lies on
+ * that is seen from above. It is one side all along, so that round a curl
+ * what is on it goes round too. Of a loop, and of a line that goes straight
+ * up, there is no upper one: `heads` says that what is on it hangs by its
+ * head, and that goes outwards.
+ */
+function faceUpwards(m: number, up: Vec, heads: boolean): void {
+	let faced = 0;
+	/** How far round it goes, as it is seen by whoever it faces: twice its area. */
+	let round = 0;
+	base.at(0, W, 0);
+	for (let q = 0; q < 3; q++) W[3 + q] = 0;
+	for (let i = 0; i <= m; i++) {
+		const g = i * 3;
+		base.at(i / m, W, 6);
+		for (let q = 0; q < 3; q++) {
+			faced += (facing[g + q] * up[q]) / (m + 1);
+			W[6 + q] -= W[q];
+		}
+		cross(W, 3, W, 6, W, 9);
+		round += dot(W, 9, facing, g);
+		for (let q = 0; q < 3; q++) W[3 + q] = W[6 + q];
+	}
+	if (Math.abs(faced) > SIDEWAYS) {
+		if (faced < 0) for (let i = 0; i < (m + 1) * 3; i++) facing[i] *= -1;
+		return;
+	}
+	let upper = 0;
+	for (let i = 0; i <= m; i++) {
+		const g = i * 3;
+		cross(facing, g, going, g, W, 0);
+		unit(W, 0);
+		for (let q = 0; q < 3; q++) {
+			facing[g + q] = W[q];
+			upper += (W[q] * up[q]) / (m + 1);
+		}
+	}
+	// To its left as it goes: inwards of what goes round against the clock.
+	const side = Math.abs(upper) > LEVEL ? upper : heads ? round : -round;
+	if (side < 0) for (let i = 0; i < (m + 1) * 3; i++) facing[i] *= -1;
 }
 
 /** The way it faces at each piece's middle, into `out`, square to the piece. */
@@ -688,14 +736,24 @@ function moveLine(
 	return moved;
 }
 
+/** `f` with what was upright of it held by the line alone; `f` itself where nothing was. */
+function followed(f: PathShape): PathShape {
+	const { upright, tips, ...s } = f.s;
+	if (!(upright || tips?.upright) || hangsEach(f) || tips?.rise) return f;
+	const { upright: _, ...held } = tips ?? {};
+	return { ...f, s: { ...s, ...(tips ? { tips: { ...held, list: tips.list } } : {}) } };
+}
+
 /** Lays each strand of `f` in `strand` in turn, and calls `each` when it is there. */
-function layStrands(f: PathShape, each: (s: Strand) => void): void {
+function layStrands(own: PathShape, each: (s: Strand) => void): void {
+	const f = own.s.follow ? followed(own) : own;
 	const { s } = f;
 	const pts = f.pts;
 	const loop = !!f.closed && pts.length > 2;
 	seed = f.seed ?? 0;
 	if (!layBase(f, loop)) return;
 	const m = carryFrame(f, loop);
+	if (f !== own) faceUpwards(m, upOf(f), s.tips?.at === "head");
 	const read = readings(f, loop);
 	const locks = Math.max(1, Math.round(s.locks));
 	if (locks > 1 && read.parted) flatly = facing.slice(0, (m + 1) * 3);
@@ -1197,7 +1255,9 @@ function layTips(f: PathShape, tips: Tips, line: Line, m: number, read: Readings
 	}
 	const n = copies.length;
 	strand.count = n;
-	if (list.some(({ parts }) => parts.some(({ down }) => down))) deepen(upwards, short);
+	// What follows the line reaches down to nothing: it stands on that, whichever way it goes.
+	const reaches = !f.s.follow || !!tips.rise;
+	if (reaches && list.some(({ parts }) => parts.some(({ down }) => down))) deepen(upwards, short);
 	if (spins.length <= n) {
 		spins = new Float64Array(Math.ceil(n * 1.5) + 1);
 		steps = new Float64Array(spins.length);
@@ -1349,6 +1409,7 @@ export function alsoOf(f: PathShape): PathShape[] {
 	const { also = [], lie = "free" } = f.s;
 	// What is laid along steps goes up with them.
 	const climbs = stepsOf(f.s);
+	const follow = f.s.follow && mayFollow(f.s);
 	return also.map((s): Laid => {
 		const { parted: _, hung: __, ...rest } = f;
 		// What is held by its middle or its head is strung on the line; all else lies where that does.
@@ -1364,6 +1425,7 @@ export function alsoOf(f: PathShape): PathShape[] {
 			...(by ? { under: (s.sag ?? 0) - (f.s.sag ?? 0) } : {}),
 			s: {
 				...s,
+				...(follow ? { follow } : {}),
 				lie: strung ? "free" : lie,
 				...(sag ? { sag } : {}),
 				...(across || out + up ? { shift: [across, out + up] } : {}),

@@ -391,6 +391,7 @@ describe("a file of brushes", () => {
 			sag: 0.2,
 			shift: [0.5, 1],
 			upright: true,
+			follow: true,
 			also: [{ ...PATH_STYLE, shape: "bead", shift: [0, 2] }],
 			hang: { ...HANG_STYLE, by: "ends", vary: 0.2 },
 			strays: { size: 0.1, colour: 0.3 },

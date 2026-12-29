@@ -336,6 +336,8 @@ export interface PathStyle {
 	shift?: [across: number, out: number];
 	/** Straight up, that, however the ground slopes: a rail between posts that stand. */
 	upright?: true;
+	/** What is upright of it, and of all laid along with it, stands square to the line instead, and turns as that bends. Never in what is laid along with another. */
+	follow?: true;
 	/** Laid along the same line as well, each a style of its own: a cord with what hangs from it. */
 	also?: PathStyle[];
 	/** Flat plates, a square rope, scales, cylinders, balls that touch, or wedges standing on the line. */
@@ -1360,7 +1362,7 @@ function styleIn(v: unknown): PathStyle {
 		s.also === undefined
 			? undefined
 			: list(s.also, FLOW_COUNTS.also, "What goes along with it").map((one) => {
-					const { also: _, hang: __, ...layer } = styleIn(one);
+					const { also: _, hang: __, follow: ___, ...layer } = styleIn(one);
 					return layer;
 				});
 	const hang = s.hang === undefined ? undefined : hangOf(s.hang);
@@ -1384,6 +1386,7 @@ function styleIn(v: unknown): PathStyle {
 		...(sag ? { sag } : {}),
 		...(shift?.some((v) => v !== 0) ? { shift } : {}),
 		...(shift && flag(s.upright, false, "Upright") ? { upright: true as const } : {}),
+		...(flag(s.follow, false, "Whether it follows the line") ? { follow: true as const } : {}),
 		...(also ? { also } : {}),
 		wavy: flag(s.wavy, PATH_STYLE.wavy, "Wavy"),
 		shape:

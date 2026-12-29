@@ -111,6 +111,12 @@ export function sketchAndSculptPage(): DocPage {
 					"A line follows what it begins on. The button that says **Follows** has **Lies on**, **In the air** and **On the grid** too, " +
 					"and **Follow Sketched Lines**: tap a line from your sketch, and the brush is laid along it.",
 			},
+			{
+				t: "p",
+				text:
+					"With flags, lanterns, posts and the like, the button beside it says **Straight** or **Follow Line**: " +
+					"they go straight down or up, or turn as the line bends. Each brush remembers which, and so does each sculpture.",
+			},
 			{ t: "h", level: 3, text: "Changing one later" },
 			{
 				t: "p",

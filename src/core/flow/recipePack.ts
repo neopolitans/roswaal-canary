@@ -107,7 +107,9 @@ export const unpackRecipe = (text: string): Held | null =>
 
 /** Known, and not in the newest table, so that what was packed before them reads as it did. */
 const SINCE = ["hung", "seen"];
+/** The same, in a style. A Roswaal from before them keeps them as they are, and draws without them. */
+const SINCE_STYLE = ["follow"];
 
 /** The fields a recipe of the kind `type` is known to have, or its style. */
 export const knownFields = (type: unknown, of?: "s"): ReadonlySet<string> =>
-	new Set([...(of ? [] : SINCE), ...fieldsOfR2(type, of)]);
+	new Set([...(of ? SINCE_STYLE : SINCE), ...fieldsOfR2(type, of)]);

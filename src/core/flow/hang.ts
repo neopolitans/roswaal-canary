@@ -42,6 +42,13 @@ const beside = (a: V): Vec => unit(cross(a, Math.abs(a[1]) < 0.9 ? [0, 1, 0] : [
 export const hangsEach = ({ s }: Pick<PathShape, "s">): boolean =>
 	!!s.hang && !!s.tips && (s.hang.by ?? "each") === "each";
 
+/**
+ * Whether what is upright in `s` may follow its line instead. Not steps, which
+ * are level, nor what hangs on cords of its own: those go straight down.
+ */
+export const mayFollow = (s: PathShape["s"]): boolean =>
+	!hangsEach({ s }) && !s.tips?.rise && [s, ...(s.also ?? [])].some(({ tips }) => tips?.upright);
+
 /** What was found by `head`, by the nearest place that was looked from; null where nothing was. */
 function near(
 	head: Vec,

@@ -359,6 +359,7 @@ export const FESTIVAL = [
 			tip: 0,
 			lie: "free",
 			sag: 0.09,
+			follow: true,
 			hang: hung({ by: "ends", mount: "knot", thick: 0.1, size: 0.3, c: "#e6dcc4", m: IRON }),
 			c1: "#f3ead7",
 			c2: "#f3ead7",

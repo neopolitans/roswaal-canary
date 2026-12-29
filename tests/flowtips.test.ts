@@ -2,8 +2,10 @@
 
 import { describe, expect, it } from "vitest";
 import { drape, groundOf } from "../src/core/flow/drape.js";
-import { tipCopies } from "../src/core/flow/paths.js";
+import { mayFollow } from "../src/core/flow/hang.js";
+import { alsoOf, tipCopies } from "../src/core/flow/paths.js";
 import {
+	HANG_STYLE,
 	PATH_STYLE,
 	type PathPoint,
 	type PathShape,
@@ -132,6 +134,109 @@ describe("copies along a line", () => {
 		// Not told to, they hang square to the line.
 		const loose = tipCopies(line(hanging, { ...tips, upright: undefined }));
 		expect(loose[0].r[1][1]).toBeLessThan(0.95);
+	});
+	describe("that follow the line", () => {
+		const string = (points: V[], follow: boolean, more: object = {}): PathShape =>
+			tidy({
+				type: "path",
+				pts: points.map((p) => ({ p })) as PathPoint[],
+				face: [0, 0, 1],
+				s: {
+					...PATH_STYLE,
+					w0: 0.1,
+					w1: 0.1,
+					w2: 0.1,
+					tip: 0,
+					shape: "round",
+					...(follow ? { follow: true } : {}),
+					also: [
+						{
+							...PATH_STYLE,
+							w0: 1,
+							w1: 1,
+							w2: 1,
+							tip: 0,
+							tips: { list: [lantern], gap: 0.5, at: "head", upright: true },
+						},
+					],
+				},
+				...more,
+			});
+		const hangingOn = (f: PathShape) => alsoOf(f).flatMap(tipCopies);
+		const wave = Array.from({ length: 30 }, (_, i): V => [i, Math.sin(i / 4) * 4, 0]);
+		const round = (way: 1 | -1) =>
+			Array.from({ length: 24 }, (_, i): V => {
+				const a = (way * i * Math.PI) / 12;
+				return [Math.cos(a) * 6, Math.sin(a) * 6, 0];
+			});
+
+		it("hang straight down until they are told to, and then square to it, below it", () => {
+			for (const { r } of hangingOn(string(wave, false))) expect(r[1][1]).toBeCloseTo(1, 5);
+			for (const points of [wave, [...wave].reverse()]) {
+				const copies = hangingOn(string(points, true));
+				expect(copies.length).toBeGreaterThan(10);
+				let least = 1;
+				for (const { o, r } of copies) {
+					// Upright still, as it leans: in the sheet the line was drawn on, on the side it hung.
+					expect(r[1][2]).toBeCloseTo(0, 3);
+					expect(r[1][1]).toBeGreaterThan(0.5);
+					least = Math.min(least, r[1][1]);
+					const [x] = add(o, r[1], 1);
+					const slope = Math.cos(x / 4);
+					const way = [1 / Math.hypot(1, slope), slope / Math.hypot(1, slope), 0];
+					expect(Math.abs(dot(r[1], way))).toBeLessThan(0.12);
+				}
+				expect(least).toBeLessThan(0.8);
+			}
+		});
+		it("keep to one side of it round a curl", () => {
+			const curl = Array.from({ length: 41 }, (_, i): V => {
+				const a = (i / 40) * Math.PI * 2 - Math.PI / 2;
+				return [i * 0.1 + Math.cos(a) * 4, Math.sin(a) * 4, 0];
+			});
+			const copies = hangingOn(string(curl, true));
+			// At the top of the curl what hung below the line at its foot is over it.
+			expect(Math.min(...copies.map(({ r }) => r[1][1]))).toBeLessThan(-0.75);
+			expect(copies[0].r[1][1]).toBeGreaterThan(0.6);
+			copies.slice(1).forEach(({ r }, i) => {
+				expect(dot(r[1], copies[i].r[1])).toBeGreaterThan(0.6);
+			});
+		});
+		it("hang outwards from a loop, whichever way that was drawn", () => {
+			for (const way of [1, -1] as const)
+				for (const { o } of hangingOn(string(round(way), true, { closed: true })))
+					expect(length(o)).toBeGreaterThan(6.5);
+		});
+		it("turn with the shape", () => {
+			const f = string(wave, true);
+			const turned = spinShape(f, [0, 0, 1], 25, [0, 0, 0]);
+			const [a, b] = [hangingOn(f), hangingOn(turned)];
+			expect(b.length).toBe(a.length);
+			b.forEach(({ o }, i) => {
+				expect(length(sub(o, a[i].o))).toBeLessThan(0.02);
+			});
+		});
+		it("are not steps, nor what has cords of its own", () => {
+			const s = (tips: Tips, more: Partial<PathStyle> = {}) => ({ ...PATH_STYLE, ...more, tips });
+			const upright = { list: [lantern], upright: true as const };
+			expect(mayFollow(s(upright))).toBe(true);
+			expect(mayFollow(s({ list: [lantern] }))).toBe(false);
+			expect(mayFollow(s({ ...upright, rise: 0.5 }))).toBe(false);
+			expect(mayFollow(s(upright, { hang: HANG_STYLE }))).toBe(false);
+			expect(mayFollow(string(wave, false).s)).toBe(true);
+			for (const tips of [{ ...upright, rise: 0.5 }]) {
+				const as = (follow?: true) => tipCopies(line(straight, tips, { follow }));
+				expect(as(true)).toEqual(as());
+			}
+		});
+		it("are kept in the recipe and in a place, and only where that was asked for", () => {
+			const [on, off] = [string(wave, true), string(wave, false)];
+			expect(on.s.follow).toBe(true);
+			expect("follow" in off.s).toBe(false);
+			const made = readFlow(flowModel(on, "One"));
+			expect(made).toMatchObject({ same: true, remakes: true, shape: { s: { follow: true } } });
+			expect((made as { unknown?: object }).unknown).toBeUndefined();
+		});
 	});
 	it("end at each corner, so that a fence turns there", () => {
 		const corners: V[] = [

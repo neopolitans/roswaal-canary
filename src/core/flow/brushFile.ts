@@ -109,6 +109,7 @@ const LOOK: readonly (readonly [file: string, key: keyof PathStyle])[] = [
 	["hangs", "sag"],
 	["moved", "shift"],
 	["movedUpright", "upright"],
+	["detailsFollowLine", "follow"],
 	["colours.across", "across"],
 	["colours.clear", "transparency"],
 	["chance", "strays"],

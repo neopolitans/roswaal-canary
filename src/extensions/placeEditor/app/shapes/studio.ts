@@ -91,6 +91,10 @@ const some = (
 	put: ({ [key]: _, ...s }, v) => (v ? { ...s, [key]: v } : s) as PathStyle,
 });
 
+/** `s`, whose flags, posts and the like turn with the line, or go straight down or up. */
+export const following = ({ follow: _, ...s }: PathStyle, on: boolean): PathStyle =>
+	on ? { ...s, follow: true } : s;
+
 /** How far the whole hangs between its ends. */
 export const HANG_ROWS: readonly StyleRow[] = [some("Sag", "sag", [0, 1], span(0, 0.6, 0.01, "%"))];
 

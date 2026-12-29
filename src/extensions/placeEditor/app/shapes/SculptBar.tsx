@@ -15,6 +15,7 @@ import type { IconName } from "../../../../app/icons.jsx";
 import type { MenuSection } from "../../../../app/menuModel.js";
 import { gradientCss } from "../../../../app/sequenceMath.js";
 import type { AnyBrush } from "../../../../core/flow/brushFile.js";
+import { mayFollow } from "../../../../core/flow/hang.js";
 import type { ColourStop } from "../../../../core/flow/recipe.js";
 import { Dyes } from "../rooms/Dyes.jsx";
 import type { ModeParts } from "../rooms/parts.js";
@@ -26,7 +27,7 @@ import { COLOURS } from "../sketches/session.js";
 import { AFTER_USE, type AfterUse } from "../sketches/used.js";
 import { useViewport } from "../Viewport.jsx";
 import type { ViewportController } from "../viewport/controller.js";
-import { useSaidAtHand, useSessionSaid } from "./AtHand.jsx";
+import { sayAtHand, useSaidAtHand, useSessionSaid } from "./AtHand.jsx";
 import { BrushLibrary } from "./BrushLibrary.jsx";
 import { BrushPicture } from "./BrushPicture.jsx";
 import { BrushStudio } from "./BrushStudio.jsx";
@@ -55,6 +56,7 @@ import { SizeNumber, type SizeOf, type TallSize } from "./SizeNumber.jsx";
 import type { ShapesSession, ShapesState } from "./session.js";
 import { colourKeys, colourStops, nameAmong, nameOfShape, withColours } from "./settings.js";
 import { ACROSS, THICKS, WIDTHS } from "./sizes.js";
+import { following } from "./studio.js";
 import { isWater } from "./water.js";
 
 interface Of {
@@ -411,6 +413,31 @@ export function useSculptParts({ session, controller }: Of & { controller: Viewp
 	const [, says, does, liesIcon] = LANDS.find(([id]) => id === follow) ?? LANDS[0];
 	const what = shapes.length === 1 ? "the shape" : `the ${shapes.length} shapes`;
 	const inHand = draws && !looping;
+	const style = f ? (f.type === "path" ? f.s : null) : line ? brush.s : null;
+	/** Whether what is on the line turns with it: of the line picked, else of the brush. */
+	const details: Tool[] =
+		style && mayFollow(style)
+			? [
+					{
+						id: "details",
+						icon: style.follow ? "detailsFollow" : "detailsStraight",
+						label: style.follow ? "Details Follow the Line" : "Details Straight",
+						short: style.follow ? "Follow Line" : "Straight",
+						title: style.follow
+							? "Flags, lanterns and posts turn with the line. Press to have them straight up or down"
+							: "Flags, lanterns and posts go straight up or down. Press to turn them with the line",
+						on: !!style.follow,
+						disabled: making,
+						run: () => {
+							session.restyle((was) =>
+								was.type === "path" ? { ...was, s: following(was.s, !was.s.follow) } : was,
+							);
+							session.settle();
+							sayAtHand({ words: style.follow ? "Straight up and down" : "Turning with the line" });
+						},
+					},
+				]
+			: [];
 	const library = () => session.setOpen(brushing ? null : "brushes");
 	const tools: Tool[] = [
 		{
@@ -500,6 +527,7 @@ export function useSculptParts({ session, controller }: Of & { controller: Viewp
 						more: true,
 						run: opens("snap"),
 					},
+					...(f ? details : []),
 					...(f
 						? ([
 								{
@@ -551,6 +579,7 @@ export function useSculptParts({ session, controller }: Of & { controller: Viewp
 							disabled: making,
 							run: opens("lies"),
 						},
+						...details,
 					],
 		panels: [
 			{

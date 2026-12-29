@@ -12,6 +12,7 @@ import { copyWhenReady } from "../../../../app/placeActions.js";
 import { type Brush, type PenPoint, styleOf } from "../../../../core/flow/brush.js";
 import type { AnyBrush } from "../../../../core/flow/brushFile.js";
 import { brushPicture, pictureOf } from "../../../../core/flow/brushPicture.js";
+import { mayFollow } from "../../../../core/flow/hang.js";
 import {
 	madeAs,
 	OFF,
@@ -35,6 +36,7 @@ import { lean, pressureShaped } from "./strokes.js";
 import {
 	BESIDE_ROWS,
 	type BrushRow,
+	following,
 	GROUPS,
 	type Group,
 	LAYERS_MOST,
@@ -223,6 +225,11 @@ function LineStudio({ session, state }: StudioOf) {
 						})}
 					</>
 				)}
+				{mayFollow(whole.s) &&
+					tick("Details follow the line", !!whole.s.follow, (on) => {
+						wholeTo((was) => following(was, on));
+						end();
+					})}
 				{tick("Close gaps", s.close, (close) => now((was) => ({ ...was, close })))}
 				{numbers(STYLE_ROWS.Pieces)}
 				<Collisions session={session} state={state} />

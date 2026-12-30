@@ -14,7 +14,7 @@ export const RELEASES_1_1: Release[] = [
 		headline:
 			"Release candidate 34: every tool at your hand, wherever you work, and a drafting desk in Sketch.",
 		added: [
-			"**The Tool Plaza.** Tap `Space`, or hold it, and every menu there is stands round your pointer, in rows that never move: tools, brushes as they draw, nodes, effects, views and Settings. Press a word, slide to what you want and let go. Build, Shape, Sketch and Script have a row each, and it stays open as you go from one to the next.",
+			"**The Tool Plaza.** Tap `Space`, or hold it, and every menu there is stands round your pointer, in rows that never move: tools, brushes as they draw, nodes, effects, views and Settings. Press a word, slide to what you want and let go. Build, Shape, Sketch and Script have a row each, and it stays open as you go from one to the next. Its middle does the last thing again, and Search leads back to it.",
 			"**The Tool Ring everywhere**, on `V`: in Build, in graphs and in node maps too. Choose what is at each place of it, for each way of working.",
 			"**Drafting tools** in Sketch: an arm of two rulers, a ruler, a right angle, a protractor and a compass. Lay one in the place and begin a line at its edge: it runs true, in studs. A ring shows where a line will begin, and it joins the ends and corners of others. Grips move, turn and lengthen each tool, and Undo puts it back.",
 			"**Getting Started**, a first card for whoever is new, and in Roswaal's menu: a theme, the hand you draw with, and shortcuts that match your background.",
@@ -38,6 +38,7 @@ export const RELEASES_1_1: Release[] = [
 		fixed: [
 			"A curtain or a string of flags held still at its end fell off its posts, to the wall behind.",
 			"A pen held over the view turned it by shaking, with `Space` down.",
+			"A drag that moves the view crept after zooming in. It goes as far as what is under the hand is.",
 			"The view halted as it was turned by styled water, the more so with many parts standing in it.",
 			"The browser's own menu opened over panels and bars, by a right-click or a resting pen.",
 			"Parts made in Roswaal had no collision group, which Roblox Studio logged as an error for each.",

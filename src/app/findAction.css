@@ -40,6 +40,11 @@
 	height: calc(var(--row-icon) + 2px);
 }
 
+.find-field > .find-back {
+	flex: none;
+	margin-inline: -8px -4px;
+}
+
 .find-field > input {
 	flex: 1;
 	min-width: 0;

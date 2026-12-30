@@ -87,6 +87,9 @@ export function menuGoesOn(mode: RowMode): { x: number; y: number } | null {
 	return was && performance.now() < was.until ? was.at : null;
 }
 
+/** Open again where it stood. */
+const comesBack = (at: { x: number; y: number }): void => askHand({ what: "menu", at });
+
 export function HandMenu({
 	from: opened,
 	keyed = false,
@@ -128,7 +131,6 @@ export function HandMenu({
 		name: "This Menu",
 		icon: "settings",
 		entries: [
-			choice("menu.find", "Search", "search", "Shift Space", () => setFinding(true)),
 			choice("menu.ring", "Tool Ring", "tileRing", "V", () => askHand({ what: "ring" })),
 			choice(
 				"menu.icons",
@@ -148,10 +150,17 @@ export function HandMenu({
 			),
 		],
 	};
+	/** The search, which leads back here. */
+	const find = () => setFinding(true, { name: "Tool Plaza", go: () => comesBack(stands.current) });
+	const search: Word = {
+		name: "Search",
+		icon: "search",
+		entries: [choice("menu.find", "Search", "search", "Shift Space", find)],
+	};
 	const lately: Word = { name: "Recent", icon: "undo", entries: recent() };
 	const shown: Row[] = [
 		...EVERYWHERE,
-		{ name: "The Middle", icon: "star", words: [lately, own] },
+		{ name: "The Middle", icon: "star", words: [lately, search, own] },
 		...(rows === "all" ? MODE_ROWS : [here]),
 	];
 	const wordAt = new Map<string, Word>(
@@ -241,8 +250,8 @@ export function HandMenu({
 		bring(name);
 	};
 
-	const latest = useRef({ choose, change, press, onClose, wordAt, open, setOpen });
-	latest.current = { choose, change, press, onClose, wordAt, open, setOpen };
+	const latest = useRef({ choose, change, press, onClose, wordAt, open, setOpen, find });
+	latest.current = { choose, change, press, onClose, wordAt, open, setOpen, find };
 	useEffect(() => {
 		const opener = document.activeElement as HTMLElement | null;
 		box.current?.focus({ preventScroll: true });
@@ -260,13 +269,13 @@ export function HandMenu({
 			e.preventDefault();
 			e.stopImmediatePropagation();
 			if (e.repeat) return;
-			const { open, setOpen, onClose, change } = latest.current;
+			const { open, setOpen, onClose, change, find } = latest.current;
 			if (e.key === "ArrowRight" || e.key === "ArrowDown") return step(1);
 			if (e.key === "ArrowLeft" || e.key === "ArrowUp") return step(-1);
 			if (e.key === "Escape") return open ? setOpen(null) : onClose();
 			if (e.key === " ") {
 				onClose();
-				if (e.shiftKey) setTimeout(() => setFinding(true));
+				if (e.shiftKey) setTimeout(latest.current.find);
 				return;
 			}
 			if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
@@ -276,7 +285,7 @@ export function HandMenu({
 			if (e.key.toLowerCase() === "v") return void setTimeout(() => askHand({ what: "ring" }));
 			// Any other letter begins a search for what it begins.
 			setTimeout(() => {
-				setFinding(true);
+				find();
 				requestAnimationFrame(() => {
 					if (document.activeElement instanceof HTMLInputElement)
 						document.execCommand("insertText", false, e.key);
@@ -373,6 +382,7 @@ export function HandMenu({
 			</button>
 		);
 	};
+	const again = lately.entries[0];
 	const dropped = open ? wordAt.get(open) : undefined;
 	const headings = new Set(dropped?.entries.flatMap(({ of }) => of ?? [])).size;
 	const hint = dropped?.entries.find(({ id }) => id === told);
@@ -411,13 +421,22 @@ export function HandMenu({
 						role="menuitem"
 						className="hand-hub"
 						disabled={lately.entries.length === 0}
-						title={lately.entries[0] ? `Again: ${lately.entries[0].label}` : undefined}
-						onClick={() => lately.entries[0] && choose(lately.entries[0])}
+						title={again ? `Do it again: ${again.label}` : undefined}
+						onClick={() => again && choose(again)}
 					>
-						<Icon name={here.icon} size={22} />
-						{here.name}
+						<Icon name={again ? "redo" : here.icon} size={22} />
+						{again ? (
+							<span className="hand-again">
+								<small>Again</small>
+								<span>{again.label}</span>
+							</span>
+						) : (
+							here.name
+						)}
 					</button>
-					<div className="hand-row">{wordOf({ ...here, name: "The Middle" }, own)}</div>
+					<div className="hand-row">
+						{[search, own].map((word) => wordOf({ ...here, name: "The Middle" }, word))}
+					</div>
 				</div>
 				{(rows === "all" ? MODE_ROWS : [here]).map((row) => (
 					<div key={row.name} className={cx("hand-row", row.mode === mode && "now")}>

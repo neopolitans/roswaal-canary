@@ -13,7 +13,7 @@ import { type Found, findAll, lately, readAsked, valueOf } from "./actions/find.
 import { insteadOf, keyFor, keysOf } from "./actions/keys.js";
 import { ACTIONS } from "./actions/list.js";
 import { type Given, type Offer, offered } from "./actions/offers.js";
-import { listenFind, setFinding, useFinding } from "./actions/open.js";
+import { cameFrom, listenFind, setFinding, useFinding } from "./actions/open.js";
 import { Caps } from "./Caps.jsx";
 import { cx } from "./cx.js";
 import { Icon } from "./icons.jsx";
@@ -138,6 +138,12 @@ function Finder() {
 		if (was instanceof HTMLElement && was.isConnected && was !== document.body)
 			was.focus({ preventScroll: true });
 	};
+	const [came] = useState(cameFrom);
+	const goBack = () => {
+		shut();
+		// Once the search is gone: what it leads back to hears the page's keys.
+		setTimeout(() => came?.go());
+	};
 	const run = (found: Found, given: Given) => {
 		if (!found.offer) return;
 		remember(found.action.id);
@@ -188,7 +194,19 @@ function Finder() {
 				aria-label="Find an Action"
 			>
 				<div className="find-field">
-					<Icon name="search" size={18} />
+					{came ? (
+						<button
+							type="button"
+							className="tb icon-only find-back"
+							aria-label={`Back to the ${came.name}`}
+							title={`Back to the ${came.name} (Backspace)`}
+							onClick={goBack}
+						>
+							<Icon name="back" size={18} />
+						</button>
+					) : (
+						<Icon name="search" size={18} />
+					)}
 					<input
 						ref={field}
 						value={text}
@@ -215,6 +233,7 @@ function Finder() {
 							if (by && count > 0) setAt((at + by + count) % count);
 							else if (e.key === "Enter") choose(at);
 							else if (e.key === "Escape") shut();
+							else if (e.key === "Backspace" && came && text === "" && !e.repeat) goBack();
 							else if (e.key === "Tab") field.current?.focus();
 							else return;
 							e.preventDefault();

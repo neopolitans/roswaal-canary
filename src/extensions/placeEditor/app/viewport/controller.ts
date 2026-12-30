@@ -154,6 +154,7 @@ import type { ShapesOut } from "../second/shapesTold.js";
 import type { LineUnderWay } from "../second/sketchTold.js";
 import { toldName } from "../second/toldName.js";
 import { sayAtHand } from "../shapes/AtHand.jsx";
+import { handAt } from "../shapes/handAsks.js";
 import { hasSculpture, onKeepRefused, recover, sculptureOf, writeKept } from "../shapes/keeping.js";
 import { listenHands, listenShapeKeys } from "../shapes/listen.js";
 import { type ShapeBack, type ShapesHost, ShapesSession, tipPieces } from "../shapes/session.js";
@@ -226,6 +227,7 @@ import {
 	turnedBy,
 	undone,
 } from "./drag.js";
+import { DRAG_GAP, dragReach } from "./dragReach.js";
 import {
 	axisLetter,
 	type ReadoutAmount,
@@ -6650,14 +6652,41 @@ export class ViewportController {
 	/**
 	 * A drag of one pointer: Speed times as far, as flying is. Close to a thing
 	 * a drag goes no further than that is wide, and the next landmark is out of
-	 * reach. Two fingers and the wheel keep to the hand.
+	 * reach. Two fingers and the wheel keep to the hand. It goes by how far off
+	 * what is under the hand is, as the drag begins: see dragReach.ts.
 	 */
 	private drawAlong(dx: number, dy: number): void {
 		const { speed } = this.state;
-		this.pan(dx * speed, dy * speed);
+		const now = performance.now();
+		if (now - this.along.at > DRAG_GAP) this.along.times = this.reachTimes();
+		this.along.at = now;
+		this.pan(dx * speed, dy * speed, this.along.times);
 	}
-	private pan(dx: number, dy: number): void {
-		const { yaw, pitch, dist } = this.cam;
+	private readonly along = { at: Number.NEGATIVE_INFINITY, times: 1 };
+	/** How many times as far a drag goes that begins now, for what is under the hand, or in the middle of the view where that is the sky. */
+	private reachTimes(): number {
+		const box = this.canvas?.getBoundingClientRect();
+		if (!box || !this.place || this.alone || this.state.ortho) return 1;
+		const hand = handAt();
+		const eye = this.eye();
+		const met = [
+			[hand.x - box.left, hand.y - box.top],
+			[box.width / 2, box.height / 2],
+			[box.width / 2, box.height * 0.8],
+		].map(
+			([x, y]) =>
+				() =>
+					this.metAlong(eye, this.rayAt(x, y, box))?.t,
+		);
+		for (const ask of met) {
+			const t = ask();
+			if (t !== undefined) return dragReach(this.cam.dist, t) / this.cam.dist;
+		}
+		return 1;
+	}
+	private pan(dx: number, dy: number, times = 1): void {
+		const { yaw, pitch } = this.cam;
+		const dist = this.cam.dist * times;
 		const s = (dist * 0.0016 * 1.6) / Math.min(2, devicePixelRatio || 1);
 		const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
 		const up = cameraUp(yaw, pitch);

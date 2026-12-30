@@ -1574,12 +1574,13 @@
 .hand-middle {
 	display: flex;
 	align-items: center;
-	gap: 68px;
+	gap: 40px;
 }
 
+/* As wide whatever it does again, so that nothing beside it moves. */
 .hand-hub {
 	justify-content: center;
-	min-width: 128px;
+	width: 188px;
 	height: 52px;
 	padding: 0 18px;
 	font-size: 16px;
@@ -1587,6 +1588,28 @@
 	color: var(--fg);
 	border: 2px solid var(--accent);
 	border-radius: 11px;
+}
+
+.hand-hub > .icon {
+	flex: none;
+}
+
+.hand-again {
+	display: grid;
+	min-width: 0;
+	line-height: 1.15;
+	text-align: left;
+}
+
+.hand-again > small {
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--fg-muted);
+}
+
+.hand-again > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .hand-word.open {

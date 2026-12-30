@@ -12,10 +12,18 @@ import { asks, keysOf } from "./keys.js";
 import { APP } from "./more.js";
 
 let open = false;
+/** What the search was opened from, which it leads back to. */
+export interface CameFrom {
+	name: string;
+	go: () => void;
+}
+let from: CameFrom | null = null;
+export const cameFrom = (): CameFrom | null => from;
 const heard = new Set<() => void>();
-export function setFinding(to: boolean): void {
+export function setFinding(to: boolean, by: CameFrom | null = null): void {
 	if (to === open) return;
 	open = to;
+	from = to ? by : null;
 	for (const one of heard) one();
 }
 const subscribe = (on: () => void) => {

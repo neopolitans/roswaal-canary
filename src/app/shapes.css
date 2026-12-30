@@ -1666,6 +1666,19 @@
 	touch-action: none;
 }
 
+/* Clear of the ring, over the middle of it. */
+.ring-grip {
+	position: absolute;
+	top: -20px;
+	left: calc(50% - 60px);
+}
+
+@media (max-width: 700px) {
+	.hand-grip {
+		display: none;
+	}
+}
+
 .hand-grip:active {
 	cursor: grabbing;
 }

@@ -91,17 +91,7 @@ export const CATEGORIES: readonly Category[] = [
 				groups: [
 					{
 						title: "Layout",
-						ids: [
-							"nextLayout",
-							"room",
-							"toolNames",
-							"toolRing",
-							"ringMiddle",
-							"handMenu",
-							"sizeShown",
-							"variablesFloat",
-							"barPanelButtons",
-						],
+						ids: ["nextLayout", "room", "toolNames", "variablesFloat", "barPanelButtons"],
 					},
 					{ title: "Size of Rows", ids: ["menuRow", "treeRow"] },
 					{
@@ -117,7 +107,7 @@ export const CATEGORIES: readonly Category[] = [
 		id: "controls",
 		title: "Controls",
 		icon: "keyboard",
-		line: "Keys, mouse, pen and touch",
+		line: "Keys, the ring and the menu, mouse, pen and touch",
 		pages: [
 			{
 				id: "keys",
@@ -130,6 +120,16 @@ export const CATEGORIES: readonly Category[] = [
 					{ title: "Hands", ids: ["keysHands", "keysOneAtATime"] },
 					{ title: "Keyboard", ids: ["keysLayout"] },
 					{ title: "Your Keys", ids: ["keysFile"] },
+				],
+			},
+			{
+				id: "ring",
+				title: "Tool Ring and Menu",
+				kept: "browser",
+				groups: [
+					{ title: "Tool Ring", ids: ["toolRing", "ringArrange", "ringMiddle"] },
+					{ title: "Hand Menu", ids: ["handMenu", "menuIcons", "menuRows"] },
+					{ title: "Sizes", ids: ["sizeShown"] },
 				],
 			},
 			{

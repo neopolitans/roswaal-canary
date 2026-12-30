@@ -26,7 +26,7 @@ import {
 } from "../src/app/settingsList.js";
 import { CATEGORIES, PAGE_NOW, STOOD } from "../src/app/settingsSorting.js";
 
-/** As agreed on the page the author tried and approved (27 Dec 2026): a category, its pages, their groups. */
+/** As agreed on the page the author tried and approved (27 Dec 2026), and the ring and the menu by themselves, where they looked for them (30 Dec): a category, its pages, their groups. */
 const AGREED = `
 General
  Opening and Saving
@@ -41,7 +41,7 @@ Appearance
  Motion
   Motion: lessMotion motionSpeed overshoot
  Layout and Size
-  Layout: nextLayout room toolNames toolRing ringMiddle handMenu sizeShown variablesFloat barPanelButtons
+  Layout: nextLayout room toolNames variablesFloat barPanelButtons
   Size of Rows: menuRow treeRow
   Classes: classIcons nodeClassIcons pickerClassIcons classGroups
   The Docs: docsFont docsPreviewScale
@@ -53,6 +53,10 @@ Controls
   Hands: keysHands keysOneAtATime
   Keyboard: keysLayout
   Your Keys: keysFile
+ Tool Ring and Menu
+  Tool Ring: toolRing ringArrange ringMiddle
+  Hand Menu: handMenu menuIcons menuRows
+  Sizes: sizeShown
  Mouse, Pen and Touch
   Mouse and Trackpad: wheel flipOrbitX flipOrbitY
   Colour Picker: colourWheel colourPencil
@@ -149,7 +153,7 @@ describe("a name from before", () => {
 		expect(stood.filter((id, i) => stood.indexOf(id) !== i)).toEqual([]);
 		for (const id of stood) expect(placed, id).toContain(id);
 		// Those that are new have stood nowhere else.
-		for (const id of placed.filter((one) => !/^(?:exportSketch|pencil|share)/.test(one)))
+		for (const id of placed.filter((one) => !/^(?:exportSketch|pencil|share|ringArrange|menu(?:Icons|Rows)$)/.test(one)))
 			expect(stoodAt(id), id).not.toBe("");
 	});
 

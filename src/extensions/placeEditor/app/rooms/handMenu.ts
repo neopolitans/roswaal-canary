@@ -9,6 +9,14 @@ import type { RowMode } from "./menuRows.js";
 /** Whether its key opens it. */
 export const useHandMenu = kept<"on" | "off">("roswaal.hand.menu", ["on", "off"], () => "on");
 
+/** Whether the words have their icons, and whether the rows of the other ways of working are there. */
+export const useMenuIcons = kept<"on" | "off">("roswaal.hand.menuIcons", ["on", "off"], () => "on");
+export const useMenuRows = kept<"all" | "one">(
+	"roswaal.hand.menuRows",
+	["all", "one"],
+	() => "all",
+);
+
 /** From the place: to another way of working in it, or to its scripts. */
 export const goFrom =
 	(controller: Pick<ViewportController, "goTo">) =>

@@ -5,10 +5,12 @@ import { ROOMS, useRoom, useToolNames } from "../../../app/drawRoom.js";
 import { MENU_TOUCH } from "../../../app/menuRow.js";
 import { useNextLayout } from "../../../app/nextLayout.js";
 import { useMedia, usePhone } from "../../../app/Popout.jsx";
+import { closeSettings } from "../../../app/settingsAsked.js";
 import { noteChanged } from "../../../app/settingsChanged.js";
 import { Row } from "../../../app/settingsParts.jsx";
-import { useHandMenu } from "../app/rooms/handMenu.js";
+import { useHandMenu, useMenuIcons, useMenuRows } from "../app/rooms/handMenu.js";
 import { useToolRing } from "../app/rooms/ownRing.js";
+import { askArrange, canArrange } from "../app/shapes/arrangeAsk.js";
 import { useRingMiddle, useSizeShown } from "../app/shapes/HandTools.jsx";
 import { HANDS, useHand } from "../app/shapes/modeForm.js";
 import { DRAWING } from "./ownWords.js";
@@ -109,6 +111,71 @@ export function RingMiddleRow() {
 	return (
 		<Row label={title} setting="ringMiddle" help={help} words={words}>
 			<Ways label={title} ways={NAMES} now={middle} set={noted("ringMiddle", setMiddle)} />
+		</Row>
+	);
+}
+
+const RINGS = [
+	["build", "Build"],
+	["sculpt", "Sculpt"],
+	["sketch", "Sketch"],
+	["graph", "Graphs"],
+] as const;
+
+export function RingArrangeRow() {
+	if (!useNextLayout()) return null;
+	const { title, help, words } = DRAWING.ringArrange;
+	const can = canArrange();
+	return (
+		<Row
+			label={title}
+			setting="ringArrange"
+			help={can ? help : "Open a project first: the ring is arranged where it is used."}
+			words={words}
+		>
+			<div className="segmented drawing-ways">
+				{RINGS.map(([mode, name]) => (
+					<button
+						key={mode}
+						type="button"
+						disabled={!can}
+						aria-label={`Arrange the ring in ${name}`}
+						onClick={() => {
+							closeSettings();
+							askArrange(mode);
+						}}
+					>
+						{name}
+					</button>
+				))}
+			</div>
+		</Row>
+	);
+}
+
+const ROWS = [
+	["all", "All"],
+	["one", "This One"],
+] as const;
+
+export function MenuIconsRow() {
+	const [icons, setIcons] = useMenuIcons();
+	if (!useNextLayout()) return null;
+	const { title, help, words } = DRAWING.menuIcons;
+	return (
+		<Row label={title} setting="menuIcons" help={help} words={words}>
+			<Ways label={title} ways={NAMES} now={icons} set={noted("menuIcons", setIcons)} />
+		</Row>
+	);
+}
+
+export function MenuRowsRow() {
+	const [rows, setRows] = useMenuRows();
+	if (!useNextLayout()) return null;
+	const { title, help, words } = DRAWING.menuRows;
+	return (
+		<Row label={title} setting="menuRows" help={help} words={words}>
+			<Ways label={title} ways={ROWS} now={rows} set={noted("menuRows", setRows)} />
 		</Row>
 	);
 }

@@ -10,6 +10,7 @@
 import {
 	type CSSProperties,
 	type ReactNode,
+	type PointerEvent as ReactPointerEvent,
 	useEffect,
 	useLayoutEffect,
 	useRef,
@@ -33,6 +34,7 @@ import { inRings } from "../rooms/parts.js";
 import type { Tool } from "../rooms/Tool.jsx";
 import { ArrangeRing } from "./ArrangeRing.jsx";
 import { sayAtHand } from "./AtHand.jsx";
+import { ringIsHere } from "./arrangeAsk.js";
 import { HandMenu, menuGoesOn } from "./HandMenu.jsx";
 import { type HandAsk, handAt, handWas, onHandAsk } from "./handAsks.js";
 import { useHandKey } from "./handKey.js";
@@ -116,6 +118,17 @@ export function HandTools({
 		if (at) setOpen({ what: "menu", at });
 	}, [mode]);
 	const [arranging, setArranging] = useState(false);
+	const goes = useRef(go);
+	goes.current = go;
+	useEffect(
+		() =>
+			ringIsHere({
+				mode,
+				go: (to) => goes.current(to),
+				arrange: () => setArranging(true),
+			}),
+		[mode],
+	);
 	const own = useOwnRing(mode);
 	const [ringOn] = useToolRing();
 	const [menuOn] = useHandMenu();
@@ -194,6 +207,7 @@ export function HandTools({
 				held={held}
 				from={from}
 				onClose={close}
+				onMoved={(at) => setOpen((was) => was && { ...was, at })}
 				onBack={nth > 0 ? () => setOpen({ what: "ring", nth: nth - 1, at: from }) : undefined}
 			/>
 		);
@@ -209,17 +223,24 @@ function ToolRing({
 	held,
 	from,
 	onClose,
+	onMoved,
 	onBack,
 }: {
 	parts: readonly RingPart[];
 	held?: { id: number };
 	from: At;
 	onClose: () => void;
+	/** Taken by its grip: where its middle is now. */
+	onMoved: (at: At) => void;
 	/** To the ring it was opened from, by its More. */
 	onBack?: () => void;
 }) {
 	const [middleOn] = useRingMiddle();
 	const [start] = useState(from);
+	/** Where its grip has taken it. */
+	const [gone, setGone] = useState<At | null>(null);
+	const stands = useRef(from);
+	const gripped = useRef(false);
 	const ring = useRef<HTMLDivElement>(null);
 	const [size, setSize] = useState<RingSize | null>(null);
 	const sized = useRef<RingSize | null>(null);
@@ -273,7 +294,8 @@ function ToolRing({
 		};
 		const move = (e: PointerEvent) => {
 			if (held && e.pointerId !== held.id) return;
-			const [dx, dy] = [e.clientX - start.x, e.clientY - start.y];
+			if (gripped.current) return;
+			const [dx, dy] = [e.clientX - stands.current.x, e.clientY - stands.current.y];
 			const far = Math.hypot(dx, dy);
 			const { r0 = 0, r1 = 0 } = sized.current ?? {};
 			// Opened by a button, the hand is not at it yet: nowhere is towards anything until it is.
@@ -337,10 +359,31 @@ function ToolRing({
 
 	const r = size ? Math.ceil(size.r1) + 1 : 0;
 	// Over the thumb that holds the brush at the foot of the view.
-	const at = ringAt(held ? { x: start.x, y: start.y - r - 40 } : start, r, {
+	const at = ringAt(gone ?? (held ? { x: start.x, y: start.y - r - 40 } : start), r, {
 		width: innerWidth,
 		height: innerHeight,
 	});
+	const grip = (e: ReactPointerEvent<HTMLElement>) => {
+		if (e.button !== 0) return;
+		e.preventDefault();
+		const el = e.currentTarget;
+		const by = { x: e.clientX - at.x, y: e.clientY - at.y };
+		el.setPointerCapture(e.pointerId);
+		gripped.current = true;
+		setWay(-1);
+		const move = ({ clientX, clientY }: PointerEvent) => {
+			stands.current = { x: clientX - by.x, y: clientY - by.y };
+			setGone(stands.current);
+		};
+		const end = () => {
+			el.removeEventListener("pointermove", move);
+			el.removeEventListener("lostpointercapture", end);
+			gripped.current = false;
+			onMoved(stands.current);
+		};
+		el.addEventListener("pointermove", move);
+		el.addEventListener("lostpointercapture", end);
+	};
 	return createPortal(
 		<div
 			className="tool-ring-ground"
@@ -360,9 +403,15 @@ function ToolRing({
 				style={{ left: at.x - r, top: at.y - r, width: 2 * r, height: 2 * r }}
 				// All of the middle does what the button in it does.
 				onClick={(e) => {
-					if (middleOn === "on" && !(e.target as Element).closest("button")) (onBack ?? onClose)();
+					if (middleOn === "on" && !(e.target as Element).closest("button, .hand-grip"))
+						(onBack ?? onClose)();
 				}}
 			>
+				{!held && (
+					<div className="hand-grip ring-grip" title="Move the ring" onPointerDown={grip}>
+						<span />
+					</div>
+				)}
 				{size?.bare && <output className="tool-ring-says">{parts[way]?.label}</output>}
 				{parts.map(({ icon, face, label, on, off, run }, i) => {
 					const path = size && partPath(r, size.r0, size.r1, i);

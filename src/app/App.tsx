@@ -490,10 +490,13 @@ export function App() {
 	useEffect(keepPenMenu, []);
 	useEffect(
 		() =>
-			onSettingsAsked((at) => {
-				setSettingsAt(at);
-				setSettingsOpen(true);
-			}),
+			onSettingsAsked(
+				(at) => {
+					setSettingsAt(at);
+					setSettingsOpen(true);
+				},
+				() => setSettingsOpen(false),
+			),
 		[],
 	);
 	/**

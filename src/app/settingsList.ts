@@ -125,7 +125,9 @@ export function categoriesFor(
 			category.pages.filter(
 				({ id }) =>
 					// With no keyboard there is nothing on it to press.
-					(id !== "keys" || keyboard) && (id !== "account" || scope === "editor"),
+					(id !== "keys" || keyboard) &&
+					// Nor is there a tool in Node Design.
+					(!["account", "ring"].includes(id) || scope === "editor"),
 			),
 		);
 	});

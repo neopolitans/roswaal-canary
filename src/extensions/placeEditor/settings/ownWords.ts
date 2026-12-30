@@ -25,6 +25,15 @@ export const DRAWING = {
 		words: ["pie menu", "radial menu", "quick tools", "arrange the ring", "pen button"],
 		needs: ["nextLayout"],
 	},
+	ringArrange: {
+		title: "What Is in the Ring",
+		help: "Each way of working has a ring of its own. This takes you there.",
+		words: [
+			...["customise", "customize", "arrange the ring", "radial menu", "pie menu", "slots"],
+			...["my tools", "favourites", "favorites", "change the tools"],
+		],
+		needs: ["nextLayout"],
+	},
 	ringMiddle: {
 		title: "Tap Inside the Ring",
 		help: "Puts it away, or goes back from More. Off, only the button in its middle does.",
@@ -34,8 +43,20 @@ export const DRAWING = {
 	handMenu: {
 		title: "Hand Menu",
 		help: "Every menu there is, in rows round the pointer. Off, its key does nothing.",
-		words: ["space", "every tool", "menu at the cursor", "all tools", "letters"],
+		words: ["space", "every tool", "menu at the cursor", "all tools", "tools menu", "big menu"],
 		needs: ["nextLayout", "keyboard"],
+	},
+	menuIcons: {
+		title: "Icons by the Words",
+		help: "In the Hand Menu's rows.",
+		words: ["customise", "customize", "pictures", "text only", "menu"],
+		needs: ["nextLayout"],
+	},
+	menuRows: {
+		title: "Rows in the Hand Menu",
+		help: "Every way of working, or only the one you are in.",
+		words: ["customise", "customize", "simple", "fewer", "modes", "menu"],
+		needs: ["nextLayout"],
 	},
 	sizeShown: {
 		title: "Size Number",

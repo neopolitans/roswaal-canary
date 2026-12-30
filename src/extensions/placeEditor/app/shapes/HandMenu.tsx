@@ -9,9 +9,9 @@ import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState 
 import { createPortal } from "react-dom";
 import { setFinding } from "../../../../app/actions/open.js";
 import { cx } from "../../../../app/cx.js";
-import { kept } from "../../../../app/drawRoom.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { LAYER } from "../../../../app/layers.js";
+import { useMenuIcons, useMenuRows } from "../rooms/handMenu.js";
 import {
 	type Entry,
 	EVERYWHERE,
@@ -25,14 +25,6 @@ import { sayAtHand } from "./AtHand.jsx";
 import { BrushPicture } from "./BrushPicture.jsx";
 import { OWN_SETS } from "./brushHand.js";
 import { askHand } from "./handAsks.js";
-
-/** Whether the words have their icons, and whether the rows of the other ways of working are there. */
-export const useMenuIcons = kept<"on" | "off">("roswaal.hand.menuIcons", ["on", "off"], () => "on");
-export const useMenuRows = kept<"all" | "one">(
-	"roswaal.hand.menuRows",
-	["all", "one"],
-	() => "all",
-);
 
 const RECENT = "roswaal.hand.recent";
 /** So many are remembered, the last first. */

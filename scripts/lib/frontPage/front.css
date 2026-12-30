@@ -151,6 +151,8 @@ h1,h2{margin:0;font-weight:900;line-height:1.02;text-wrap:balance;letter-spacing
 /* the painted stop: the editor's own pictures of the street, over the picture and under the words */
 #paint{position:fixed;z-index:0;inset:0;overflow:hidden;pointer-events:none}#paint img{position:absolute;top:0;left:0;max-width:none;opacity:0;transition:opacity .5s ease}#paint img.shown{opacity:1}
 #painted{position:fixed;z-index:1;left:50%;bottom:54px;transform:translateX(-50%);margin:0;padding:1px 8px;border:1px solid #ffffff8c;border-radius:3px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#eef6f9;background:#06182e80;opacity:0;transition:opacity .5s ease;pointer-events:none}#painted.shown{opacity:1}
-@media (prefers-reduced-motion:reduce){#paint img,#painted{transition:none}}
+/* the label fills as its picture stays: how long it is there still */
+#painted{overflow:hidden}#painted span{position:relative}#painted i{position:absolute;inset:0;background:#2f7fd8;transform:scaleX(0);transform-origin:left;animation:stays 3.1s linear both}@keyframes stays{to{transform:none}}
+@media (prefers-reduced-motion:reduce){#paint img,#painted{transition:none}#painted i{animation:none;transform:none}}
 /* while the live view is being measured the still stays in front: nobody sees it tried */
 .measuring #view{opacity:0!important}.measuring .still{opacity:1!important}.measuring:not(.filmed) .veil{display:none!important}.measuring:not(.filmed) .stop::before{display:block!important}

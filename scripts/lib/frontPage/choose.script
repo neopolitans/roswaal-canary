@@ -168,7 +168,7 @@ function film(F,fromLive){document.body.classList.add('filmed');if(!fromLive)sti
 // from 2.46 view-half-heights left of what the camera looks at to 3.14 right of it (PAINT). Held upright the view is the upper
 // part of the screen, and the cut is of that.
 (()=>{const AT=5,HERE=EXTRA+1,LOOKS=[['ink','Ink and wash'],['watercolour','Watercolour'],['oil','Oil painting'],['painterly','Painterly']],box=document.createElement('div');box.id='paint';box.setAttribute('aria-hidden','true');
- const cap=document.createElement('p');cap.id='painted';cap.setAttribute('role','status');document.querySelector('.dip').before(box);box.after(cap);
+ const cap=document.createElement('p');cap.id='painted';cap.setAttribute('role','status');const said=document.createElement('span'),bar=document.createElement('i');bar.setAttribute('aria-hidden','true');cap.append(bar,said);document.querySelector('.dip').before(box);box.after(cap);
  let imgs=null,state=-1,since=0,held=0,there=0;
  const PAINT=[-2.46,3.14],cut=()=>{const w=view.clientWidth,h=view.clientHeight,a=w/h,x=WAY[AT]?WAY[AT].x:0;return{h,left:(-1-x)*a,right:(1-x)*a}};
  const fits=()=>{if(ARG.has('nopaint')||!WAY.length)return false;const c=cut();return c.left>=PAINT[0]&&c.right<=PAINT[1]};
@@ -178,7 +178,9 @@ function film(F,fromLive){document.body.classList.add('filmed');if(!fromLive)sti
  // from then on, so that the step does not wait for them (not where less data was asked for: there they come on the way to it).
  let early=false;const rested=()=>setTimeout(()=>{early=!(navigator.connection&&navigator.connection.saveData)},3000);if(document.readyState==='complete')rested();else addEventListener('load',rested,{once:true});
  // the new picture comes in over the one that shows, which goes only when the new one is whole: the street never shows through between two
- const set=(k,now)=>{if(k===state)return;const was=state;state=k;since=now;if(imgs){if(k>=0){box.append(imgs[k]);imgs[k].getBoundingClientRect();imgs[k].classList.add('shown');if(was>=0)setTimeout(()=>{if(state!==was)imgs[was].classList.remove('shown')},520)}else imgs.forEach(im=>im.classList.remove('shown'))}cap.textContent=k<0?'':LOOKS[k][1];cap.classList.toggle('shown',k>=0);ROOT.dataset.painted=k<0?'':LOOKS[k][0]};
+ const set=(k,now)=>{if(k===state)return;const was=state;state=k;since=now;if(imgs){if(k>=0){box.append(imgs[k]);imgs[k].getBoundingClientRect();imgs[k].classList.add('shown');if(was>=0)setTimeout(()=>{if(state!==was)imgs[was].classList.remove('shown')},520)}else imgs.forEach(im=>im.classList.remove('shown'))}if(k>=0)said.textContent=LOOKS[k][1];cap.classList.toggle('shown',k>=0);
+  // its label fills for as long as the picture is there: three seconds, or longer where it was pressed for
+  bar.style.animation='none';if(k>=0){void bar.offsetWidth;bar.style.animation='';bar.style.animationDuration=Math.max(3100,held-now)+'ms'}ROOT.dataset.painted=k<0?'':LOOKS[k][0]};
  // here: the page stands at this section, and the street's own picture is whole behind it
  const ready=()=>fits()&&Math.abs(pageAt()-HERE)<.02&&!turn&&!reel&&(filmAt!==null?filmAt===AT:!live||lagging||Math.abs(sNow-AT)<.004&&drawn[AT]>=1)&&imgs&&imgs.every(im=>im.complete&&im.naturalWidth);
  setInterval(()=>{const now=performance.now();if(fits()&&(early||Math.abs(pageAt()-HERE)<1.6))load();

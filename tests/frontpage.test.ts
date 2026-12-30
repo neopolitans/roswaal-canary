@@ -111,6 +111,8 @@ describe("the front page", () => {
 		).toBe(2);
 		// There the street stands quickly, not house by house as at Build Places.
 		expect(FRONT_SCRIPT).toContain("g===5?(atExtra()>.5?1.2:10)");
+		// The label of the painting that is there fills for as long as that stays.
+		expect(FRONT_SCRIPT).toContain("bar.style.animationDuration=Math.max(3100,held-now)+'ms'");
 		// The paintings are fetched once the page rests, wherever it stands.
 		expect(FRONT_SCRIPT).toContain("if(fits()&&(early||Math.abs(pageAt()-HERE)<1.6))load();");
 	});

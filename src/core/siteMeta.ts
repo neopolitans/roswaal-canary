@@ -49,6 +49,8 @@ export interface PageMeta {
 	canonical?: string;
 	/** A front door, drawn large; a docs page, drawn as a thumbnail. */
 	large?: boolean;
+	/** Its link plays the short film of her, where a chat can. */
+	film?: boolean;
 	/** `article` for a docs page; `website` otherwise. */
 	type?: "website" | "article";
 }
@@ -111,6 +113,9 @@ export function siteUrl(build: SiteBuild, path: string): string {
 	return `${origin(build)}/${path.replace(/^\/+/, "")}`;
 }
 
+/** Once round Aemoria, each of the tools rising beside her: silent, 16 seconds, and it begins and ends on the picture. */
+const FILM = "social-aemoria.mp4";
+
 /** The preview picture for a build. */
 export function cardUrl(build: SiteBuild): string {
 	return siteUrl(
@@ -144,6 +149,16 @@ export function metaTags(meta: PageMeta, build: SiteBuild): string {
 			"og:image:alt",
 			"Aemoria, the Goddess of Divine Water, whole on the open sea, water falling from her cupped hands. At the left the Roswaal mark and name, the line The flow of creation, in your palms. and, written by hand: and it's yours!",
 		],
+		// A chat that plays one shows it in the picture's place.
+		...(meta.film
+			? ([
+					["property", "og:video", siteUrl(build, FILM)],
+					["property", "og:video:secure_url", siteUrl(build, FILM)],
+					["property", "og:video:type", "video/mp4"],
+					["property", "og:video:width", "1200"],
+					["property", "og:video:height", "630"],
+				] as [string, string, string][])
+			: []),
 		["name", "twitter:card", meta.large ? "summary_large_image" : "summary"],
 		["name", "twitter:label1", "Price"],
 		["name", "twitter:data1", "Free"],

@@ -5,7 +5,7 @@
  * the tags have to be in the HTML, absolute, and right for the build.
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
@@ -60,6 +60,18 @@ describe("a page's preview tags", () => {
 		);
 		expect(tag(html, "theme-color")).toBe("#1f5f8a");
 		expect(tag(html, "og:image:alt")).toContain("Aemoria, the Goddess of Divine Water");
+	});
+
+	it("plays the short film of her for the front page's link alone, small enough for every chat", () => {
+		const own = { title: "x", description: "x", path: "" };
+		const html = metaTags({ ...own, film: true }, { canary: false });
+		expect(tag(html, "og:video")).toBe("https://roswaal.app/social-aemoria.mp4");
+		expect(tag(html, "og:video:type")).toBe("video/mp4");
+		// Where none is played there is the picture still.
+		expect(tag(html, "og:image")).toBe("https://roswaal.app/social-aemoria.png");
+		expect(metaTags(own, { canary: false })).not.toContain("og:video");
+		const file = new URL("../site/social-aemoria.mp4", import.meta.url);
+		expect(statSync(file).size).toBeLessThan(8e6);
 	});
 
 	it("keeps the older pictures served beside the new ones", () => {

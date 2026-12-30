@@ -125,6 +125,7 @@ ${metaTags(
 		preview: canary ? `${CANARY_LEAD} ${SITE_LINE}` : SITE_LINE,
 		path: "",
 		large: true,
+		film: true,
 	},
 	{ canary, backup },
 )}

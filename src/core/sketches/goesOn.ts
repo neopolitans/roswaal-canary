@@ -5,7 +5,7 @@
  * they're going in one continuous movement uninterrupted").
  */
 
-import { type At, type Edge, into, outOf, type Pose } from "./drafting.js";
+import { type At, angleOn, type Edge, into, outOf, type Pose } from "./drafting.js";
 
 /** A place `s` along an edge, or round it, on the sheet. */
 export const placeOf = (edge: Edge, t: Pose, s: number): At =>
@@ -20,8 +20,9 @@ export const placeOf = (edge: Edge, t: Pose, s: number): At =>
 export function offEdge(edge: Edge, t: Pose, at: At): { s: number; off: number; side: number } {
 	const [x, y] = into(t, at);
 	if ("round" in edge) {
-		const off = Math.abs(Math.hypot(x, y) - edge.round) * t.big;
-		return { s: Math.atan2(y, x), off, side: off };
+		const s = angleOn(edge, x, y);
+		const off = Math.hypot(x - Math.cos(s) * edge.round, y - Math.sin(s) * edge.round);
+		return { s, off: off * t.big, side: Math.abs(Math.hypot(x, y) - edge.round) * t.big };
 	}
 	const { o, d, lo, hi } = edge;
 	const s = Math.max(lo, Math.min(hi, (x - o[0]) * d[0] + (y - o[1]) * d[1]));

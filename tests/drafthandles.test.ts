@@ -162,6 +162,28 @@ describe("a drafting tool by our own handles", () => {
 		own.session.edit("turn");
 		expect(own.session.getState().tool).toBe("edit");
 	});
+	it("with no perspective a step nearer is one of what is seen, and not of the way to a far eye", () => {
+		start("ruler", "move", "facing");
+		const { host } = own.session as unknown as { host: { shot(): { eye: V3; tan: number } } };
+		const { draft } = own.session;
+		const view = own.session["gripView"]();
+		if (!view) throw new Error("no view");
+		const was = draft.place as V3;
+		// The same picture from ten thousand studs behind, as an orthographic view is made.
+		const near = length(sub(was, view.eye));
+		const back = sub(view.eye, was).map((v) => v / near) as unknown as V3;
+		const eye = add(was, back, near + 10_000);
+		const shot = { ...host.shot(), eye, tan: (host.shot().tan * near) / (near + 10_000) };
+		const own_ = draft as unknown as { host: Record<string, unknown> };
+		const kept = own_.host;
+		own_.host = { ...kept, eye: () => eye, view: () => ({ ...view, eye, shot }) };
+		draft.push(0.9);
+		own_.host = kept;
+		const gone = length(sub(draft.place as V3, was));
+		expect(gone).toBeGreaterThan(near * 0.05);
+		expect(gone).toBeLessThan(near * 0.3);
+		expect(draft.seen()?.what.said?.words).toMatch(/studs nearer$/);
+	});
 	it("comes to the view one has now, as long as it was made", async () => {
 		start("ruler", "move", "facing");
 		const { sheet } = seenOf();

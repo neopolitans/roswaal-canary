@@ -6,7 +6,8 @@ import { SKETCH } from "../../../../app/actions/sculpt.js";
 import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { roomChanged, roomLater } from "../../../../app/room.js";
-import type { DraftKind } from "../../../../core/sketches/drafting.js";
+import { StepSlider } from "../../../../app/StepSlider.jsx";
+import { type DraftKind, PLAIN_SIZES } from "../../../../core/sketches/drafting.js";
 import type { Lies } from "../../../../core/sketches/laid.js";
 import { SettingGroup, TickRow } from "../shapes/SettingRow.jsx";
 import type { DraftMode } from "./draftHandles.js";
@@ -33,11 +34,16 @@ export const HANDLED: readonly (readonly [DraftMode, Action, string, IconName, s
 	["turn", SKETCH.turn, "Rotate", "vpRotate", "Round a ring: turned, or leant"],
 	["size", SKETCH.scale, "Scale", "vpScale", "The middle for all of it. An arrow for its length"],
 ];
-const GLASS: readonly (readonly [Glass, string])[] = [
-	["clear", "Clear"],
-	["soft", "Soft"],
-	["full", "Dark"],
+const GLASS: { value: Glass; text: string }[] = [
+	{ value: "clear", text: "Clear" },
+	{ value: "soft", text: "Soft" },
+	{ value: "full", text: "Dark" },
 ];
+/** What a mark may be, and what it is where that is none of those. */
+const marksOf = (size: number): { value: number; text: string }[] =>
+	[...new Set([...PLAIN_SIZES, size])]
+		.sort((a, b) => a - b)
+		.map((value) => ({ value, text: `${studs(value)} studs` }));
 const studs = (v: number): string => `${Math.round(v * 1000) / 1000}`;
 
 const Press = ({
@@ -165,70 +171,54 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 				</Press>
 			</span>
 			{open && (
-				<div className="draft-options" role="group" aria-label="Drafting options">
-					<SettingGroup name="By Steps">
-						{tick("Move on a grid", "move")}
-						{tick("Turn and lean by 15°", "turn")}
-						{tick("Lengths of half a mark", "line")}
-						<p className="draft-said">Shift does it the other way.</p>
-					</SettingGroup>
-					<SettingGroup name="On the Sheet">
+				<div
+					className="draft-options shapes-panel shapes-panel--groups"
+					role="group"
+					aria-label="Drafting options"
+				>
+					<SettingGroup name="Lines">
+						{tick("Go on from edge to edge", "follows")}
 						<TickRow
 							label="Join ends and corners"
 							on={state.joins}
 							set={(on) => session.join(on)}
 						/>
-						{tick("Lines go on from edge to edge", "follows")}
-						{tick("New tools lie as the last one", "beside")}
-						{tick("One tool at a time", "single")}
-						{tick("Undo moves tools too", "undoes")}
+						{tick("Lengths of half a mark", "line")}
 					</SettingGroup>
-					<SettingGroup name="In the Place">
-						<div className="draft-row">
-							<span>Distance</span>
-							<span className="draft-size">
-								<button type="button" aria-label="Nearer" onClick={() => session.draftPush(-2)}>
-									<Icon name="minus" size={16} />
-								</button>
-								<output>Nearer, further</output>
-								<button type="button" aria-label="Further" onClick={() => session.draftPush(2)}>
-									<Icon name="plus" size={16} />
-								</button>
-							</span>
-						</div>
-						<p className="draft-said">Or by its handles, or G and a scroll.</p>
+					<SettingGroup name="Tools">
+						{tick("New ones lie beside the last", "beside")}
+						{tick("One at a time", "single")}
+						{tick("Move on a grid", "move")}
+						{tick("Turn by 15°", "turn")}
+						{tick("Undo moves them too", "undoes")}
 					</SettingGroup>
 					<SettingGroup name="Look">
-						<div className="draft-row">
-							<span>One mark</span>
-							<span className="draft-size">
-								<button type="button" aria-label="Finer" onClick={() => session.draftSize(-1)}>
-									<Icon name="minus" size={16} />
-								</button>
-								<output>{studs(draft.size)} studs</output>
-								<button type="button" aria-label="Coarser" onClick={() => session.draftSize(1)}>
-									<Icon name="plus" size={16} />
-								</button>
-							</span>
+						<div className="shapes-number">
+							<span className="shapes-name">One mark</span>
+							<StepSlider<number>
+								label="Studs to a mark"
+								stops={marksOf(Math.round(draft.size * 1000) / 1000)}
+								value={Math.round(draft.size * 1000) / 1000}
+								onChange={(size) => session.draftMark(size)}
+							/>
 						</div>
-						<div className="draft-row">
-							<span>Glass</span>
-							<span className="draft-ways" role="radiogroup" aria-label="Glass">
-								{GLASS.map(([glass, name]) => (
-									<label key={glass} className={cx(ways.glass === glass && "on")}>
-										<input
-											type="radio"
-											name="draft-glass"
-											checked={ways.glass === glass}
-											onChange={() => session.draftSet({ glass })}
-										/>
-										{name}
-									</label>
-								))}
-							</span>
+						<div className="shapes-number">
+							<span className="shapes-name">Glass</span>
+							<StepSlider<Glass>
+								label="Glass"
+								stops={GLASS}
+								value={ways.glass}
+								onChange={(glass) => session.draftSet({ glass })}
+							/>
 						</div>
-						{tick("Show this bar", "bar")}
-						<p className="draft-said">Off, the Tool Plaza brings it back.</p>
+						<TickRow
+							label="Show this bar"
+							on={ways.bar}
+							set={(bar) => {
+								session.draftSet({ bar });
+								if (!bar) session.say("The Tool Plaza brings it back: Drafting, Show Their Bar");
+							}}
+						/>
 					</SettingGroup>
 				</div>
 			)}

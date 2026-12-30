@@ -1,7 +1,15 @@
 /** One line along several edges with no stop (May, 30 Dec 2026: "select the direction they're going in one continuous movement uninterrupted"). */
 
 import { afterEach, describe, expect, it } from "vitest";
-import { type At, type DraftKind, edges, outOf, POSES } from "../src/core/sketches/drafting.js";
+import {
+	type At,
+	type DraftKind,
+	edges,
+	insideOf,
+	OPENING,
+	outOf,
+	POSES,
+} from "../src/core/sketches/drafting.js";
 import { meeting, offEdge, placeOf } from "../src/core/sketches/goesOn.js";
 import { POINT } from "../src/core/sketches/line.js";
 import {
@@ -192,5 +200,162 @@ describe("a line that goes on", () => {
 		const arm = lying("arm");
 		await draw(own, way(arm.page([8, 0]), arm.page([0.1, 0.1]), arm.page([0.15, 6])));
 		expect(nearest(arm.world([0, 6]))).toBeGreaterThan(arm.sheet.size * 5);
+	});
+});
+
+/** As a hand draws that lies over the drawing: `off` pixels beside where it should be, and never steady. */
+const loose = (
+	stops: readonly (readonly [number, number])[],
+	off: readonly [number, number][],
+	wobble = 6,
+) =>
+	way(...stops.map(([x, y], i) => [x + off[i][0], y + off[i][1]] as [number, number])).map(
+		([x, y], i): [number, number] => [
+			x + Math.sin(i * 1.3) * wobble,
+			y + Math.cos(i * 0.9) * wobble,
+		],
+	);
+
+describe("a hand that cannot see where it is", () => {
+	afterEach(() => {
+		own.session.draftSet({ handles: "move", line: true, follows: true });
+		own.session.draftAway();
+	});
+	/** How far each place of the line is from the nearest of the sides through `corners`, in the tool's measure. */
+	const strays = (kind: DraftKind, corners: readonly At[]): number => {
+		const tool = lying(kind);
+		const at = corners.map((one) => tool.world(one));
+		return (
+			Math.max(
+				...drawn().map((p) =>
+					Math.min(
+						...at.map((a, i) => {
+							const d = sub(at[(i + 1) % at.length], a);
+							const s = Math.max(0, Math.min(1, dot(sub(p, a), d) / dot(d, d)));
+							return length(sub(p, add(a, d, s)));
+						}),
+					),
+				),
+			) / tool.sheet.size
+		);
+	};
+	it("goes round the right angle sixty pixels outside of it, and the line is on it", async () => {
+		start("square");
+		const it = lying("square");
+		const [o, a, b] = [it.page([0, 0]), it.page([9, 0]), it.page([0, 9])];
+		const from = it.page([1, 0]);
+		await draw(own, [
+			from,
+			...loose(
+				[[from[0] + 30, from[1]], a, b, o, from],
+				[
+					[0, 40],
+					[70, 55],
+					[-40, -75],
+					[-65, 45],
+					[20, 60],
+				],
+			),
+		]);
+		expect(linesOf(own)).toHaveLength(1);
+		expect(
+			strays("square", [
+				[0, 0],
+				[9, 0],
+				[0, 9],
+			]),
+		).toBeLessThan(0.06);
+		for (const corner of [
+			[9, 0],
+			[0, 9],
+			[0, 0],
+		] as const)
+			expect(nearest(it.world(corner)), `${corner}`).toBeLessThan(it.sheet.size * 0.1);
+	});
+	it("goes round its opening too, cutting the corners", async () => {
+		start("square");
+		const it = lying("square");
+		const [o, u, v] = insideOf(it.pose);
+		const page = [o, u, v].map((one) => it.page(one));
+		const from = it.page([o[0] + 0.8, o[1]]);
+		const inner: [number, number][] = [
+			[0, -8],
+			[-14, -6],
+			[8, 16],
+			[10, -6],
+			[14, -10],
+		];
+		await draw(own, [from, ...loose([from, page[1], page[2], page[0], from], inner, 2)]);
+		expect(strays("square", [o, u, v])).toBeLessThan(0.06);
+		for (const corner of [u, v])
+			expect(nearest(it.world(corner))).toBeLessThan(it.sheet.size * 0.1);
+	});
+	it("goes round all of a ruler", async () => {
+		start("ruler");
+		const it = lying("ruler");
+		const corners: At[] = [
+			[0, 0],
+			[14, 0],
+			[14, 1.5],
+			[0, 1.5],
+		];
+		const [a, b, c, d] = corners.map((one) => it.page(one));
+		const from = it.page([3, 0]);
+		await draw(own, [
+			from,
+			...loose(
+				[from, b, c, d, a, from],
+				[
+					[0, 20],
+					[50, 35],
+					[50, -40],
+					[-45, -45],
+					[-45, 40],
+					[0, 30],
+				],
+			),
+		]);
+		expect(linesOf(own)).toHaveLength(1);
+		expect(strays("ruler", corners)).toBeLessThan(0.06);
+		for (const corner of corners)
+			expect(nearest(it.world(corner)), `${corner}`).toBeLessThan(it.sheet.size * 0.1);
+	});
+	it("goes round a ruler it hurries round the end of", async () => {
+		start("ruler");
+		const it = lying("ruler");
+		const [a, b] = [it.page([3, 0]), it.page([14, 1.5])];
+		await draw(own, way(a, [b[0] - 6, a[1] + 12], [b[0] + 8, b[1]], [a[0], b[1] - 14]));
+		expect(nearest(it.world([14, 1.5]))).toBeLessThan(it.sheet.size * 0.1);
+		expect(nearest(it.world([5, 1.5]))).toBeLessThan(it.sheet.size * 0.1);
+	});
+	it("goes along the protractor's opening, its arc and its straight", async () => {
+		start("protractor");
+		const it = lying("protractor");
+		const { r, x, y } = OPENING;
+		const over = [0.6, 0.9, 1.2, 1.5, 1.8, 2.1, 2.4, 2.6].map((a) =>
+			it.page([Math.cos(a) * r, Math.sin(a) * r]),
+		);
+		const [left, right] = [it.page([-x, y]), it.page([x, y])];
+		await draw(own, way(...over, left, [left[0] + 20, left[1] - 6], [right[0] - 10, right[1] - 5]));
+		expect(linesOf(own)).toHaveLength(1);
+		for (const p of drawn()) {
+			const d = sub(p, it.world([0, 0]));
+			const [u, v] = [dot(d, it.sheet.x) / it.sheet.size, dot(d, it.sheet.y) / it.sheet.size];
+			expect(Math.min(Math.abs(Math.hypot(u, v) - r), Math.abs(v - y))).toBeLessThan(0.06);
+		}
+		expect(nearest(it.world([-x, y]))).toBeLessThan(it.sheet.size * 0.1);
+		expect(nearest(it.world([0, y]))).toBeLessThan(it.sheet.size * 0.05);
+	});
+	it("stays on its edge a hundred pixels off, as long as it goes that way", async () => {
+		start("ruler");
+		const it = lying("ruler");
+		const [a, b] = [it.page([1, 1.5]), it.page([13, 1.5])];
+		const [m, n] = [a[0] + (b[0] - a[0]) * 0.3, a[0] + (b[0] - a[0]) * 0.6];
+		await draw(own, way(a, [m, a[1] - 45], [n, a[1] - 100], [b[0], b[1] - 60]));
+		for (const p of drawn())
+			expect(Math.abs(dot(sub(p, it.world([0, 1.5])), it.sheet.y))).toBeLessThan(
+				it.sheet.size * 0.02,
+			);
+		expect(nearest(it.world([12, 1.5]))).toBeLessThan(it.sheet.size * 0.1);
 	});
 });

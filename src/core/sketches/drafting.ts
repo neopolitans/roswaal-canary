@@ -57,6 +57,11 @@ export const RULER = { wide: 1.5 };
 /** The shortest and the longest a ruler is pulled to. */
 export const LENGTHS = { least: 4, most: 80 };
 export const ROUND = { r: 5, hand: 7.6 };
+/** The opening in the protractor: an arc from one angle to its other side, and the straight between its ends. */
+export const OPENING = {
+	...{ r: ROUND.r * 0.52, from: 0.5 },
+	...{ x: Math.cos(0.5) * ROUND.r * 0.52, y: Math.sin(0.5) * ROUND.r * 0.52 },
+};
 export const squareSides = ({ slim }: Pose): At =>
 	slim ? [12, 12 * Math.tan(Math.PI / 6)] : [9, 9];
 /** How much larger than at first a tool is pulled at most, and how much smaller. */
@@ -78,14 +83,22 @@ const far = (a: At, b: At): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
 export const whole = (a: number): number => ((a % TURN) + TURN) % TURN;
 
 /** What a pencil runs along: from `lo` to `hi` along `d` from `o`, in the tool's own measure; or round its middle. */
-export type Edge = { o: At; d: At; lo: number; hi: number } | { round: number };
+export type Edge =
+	| { o: At; d: At; lo: number; hi: number }
+	/** From one angle to another; without them, all round. */
+	| { round: number; lo?: number; hi?: number };
 export function edges(kind: DraftKind, t: Pose): Edge[] {
 	const line = (o: At, d: At, lo: number, hi: number): Edge => ({ o, d, lo, hi });
 	switch (kind) {
 		case "arm":
 			return [line([0, 0], [1, 0], 0, t.long), line([0, 0], [0, 1], 0, t.high)];
 		case "ruler":
-			return [line([0, 0], [1, 0], 0, t.long), line([0, RULER.wide], [1, 0], 0, t.long)];
+			return [
+				line([0, 0], [1, 0], 0, t.long),
+				line([0, RULER.wide], [1, 0], 0, t.long),
+				line([0, 0], [0, 1], 0, RULER.wide),
+				line([t.long, 0], [0, 1], 0, RULER.wide),
+			];
 		case "square": {
 			const [a, b] = squareSides(t);
 			const l = Math.hypot(a, b);
@@ -101,7 +114,10 @@ export function edges(kind: DraftKind, t: Pose): Edge[] {
 			return [
 				line([0, 0], [1, 0], -ROUND.r, ROUND.r),
 				line([0, 0], [Math.cos(t.ray), Math.sin(t.ray)], 0, ROUND.hand - 0.6),
-				{ round: ROUND.r },
+				{ round: ROUND.r, lo: 0, hi: Math.PI },
+				// And its opening.
+				{ round: OPENING.r, lo: OPENING.from, hi: Math.PI - OPENING.from },
+				line([-OPENING.x, OPENING.y], [1, 0], 0, OPENING.x * 2),
 			];
 		default:
 			return [];
@@ -202,7 +218,12 @@ function inside(kind: DraftKind, t: Pose, [x, y]: At): boolean {
 			return !(x > o[0] && y > o[1] && (x - o[0]) / (u[0] - o[0]) + (y - o[1]) / (v[1] - o[1]) < 1);
 		}
 		default:
-			return kind === "protractor" && y > 0 && Math.hypot(x, y) < ROUND.r;
+			return (
+				kind === "protractor" &&
+				y > 0 &&
+				Math.hypot(x, y) < ROUND.r &&
+				!(y > OPENING.y && Math.hypot(x, y) < OPENING.r)
+			);
 	}
 }
 
@@ -240,6 +261,13 @@ export const edgeAt = (
 	reach: number,
 ): { edge: Edge; s: number } | null => edgesAt(kind, t, at, reach)[0] ?? null;
 
+/** The angle at which a place is nearest to a round edge. */
+export function angleOn({ lo, hi }: { lo?: number; hi?: number }, x: number, y: number): number {
+	const a = Math.atan2(y, x);
+	if (lo === undefined || hi === undefined) return a;
+	// Below it, it is nearest to the end on that side.
+	return Math.max(lo, Math.min(hi, a < -Math.PI / 2 ? a + TURN : a));
+}
 /** All the edges within `reach` of it, the nearest first. */
 function edgesAt(
 	kind: DraftKind,
@@ -253,9 +281,8 @@ function edgesAt(
 	for (const edge of edges(kind, t)) {
 		let [s, off] = [0, 0];
 		if ("round" in edge) {
-			s = Math.atan2(y, x);
-			if (s < -0.03) continue;
-			off = Math.abs(Math.hypot(x, y) - edge.round);
+			s = angleOn(edge, x, y);
+			off = Math.hypot(x - Math.cos(s) * edge.round, y - Math.sin(s) * edge.round);
 		} else {
 			const { o, d, lo, hi } = edge;
 			s = Math.max(lo, Math.min(hi, (x - o[0]) * d[0] + (y - o[1]) * d[1]));
@@ -491,8 +518,9 @@ export function runTo(
 		);
 	}
 	if ("round" in edge) {
-		const a = y < 0 ? (x < 0 ? Math.PI : 0) : Math.atan2(y, x);
-		return { ...run, to: markOn(edge, t, a, marks, reach) ?? turnOf(a, snap) };
+		const a = angleOn(edge, x, y);
+		const to = markOn(edge, t, a, marks, reach) ?? turnOf(a, snap);
+		return { ...run, to: Math.max(edge.lo ?? to, Math.min(edge.hi ?? to, to)) };
 	}
 	const { o, d, lo, hi } = edge;
 	const s = (x - o[0]) * d[0] + (y - o[1]) * d[1];
@@ -537,6 +565,10 @@ export function holdSaid(hold: Hold | "big", t: Pose, size: number): string {
 
 /** What a measure may be, in studs, or ten or a tenth of it: each says plain numbers on a ruler. */
 const SIZES = [1, 2, 2.5, 4, 5, 10];
+/** All there are to choose from, studs, from a tenth to a thousand. */
+export const PLAIN_SIZES: readonly number[] = [0.1, 1, 10, 100].flatMap((ten) =>
+	SIZES.slice(0, -1).map((one) => Math.round(one * ten * 1000) / 1000),
+);
 /** The next smaller measure, or larger. */
 export function sizeBy(size: number, by: 1 | -1): number {
 	const ten = 10 ** Math.floor(Math.log10(size) + 1e-9);
@@ -557,8 +589,11 @@ export function bigOf(big: number, size: number, snap: boolean): number {
 	return (ten * GROWS.reduce((best, one) => (off(one) < off(best) ? one : best))) / size;
 }
 /** A tool with finer marks, or coarser: its rulers and its circle as long as they were, as far as they may be. */
-export function remarked(t: Pose, size: number, by: 1 | -1): Pose {
-	const big = Math.max(BIG.least, Math.min(BIG.most, sizeBy(size * t.big, by) / size));
+export const remarked = (t: Pose, size: number, by: 1 | -1): Pose =>
+	markedAs(t, size, sizeBy(size * t.big, by));
+/** The same with a mark of `to` studs. */
+export function markedAs(t: Pose, size: number, to: number): Pose {
+	const big = Math.max(BIG.least, Math.min(BIG.most, to / size));
 	const times = t.big / big;
 	const long = (v: number) =>
 		Math.max(LENGTHS.least, Math.min(LENGTHS.most, Math.round(v * times * 2) / 2));

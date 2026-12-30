@@ -1062,10 +1062,10 @@ export class SketchSession {
 		this.draft.set(ways);
 		this.changed();
 	}
-	/** Finer numbers, or coarser. */
-	draftSize(by: 1 | -1): void {
+	/** A mark of so many studs. */
+	draftMark(studs: number): void {
 		const was = this.draft.step();
-		this.draft.resize(by);
+		this.draft.markAs(studs);
 		this.draftStepped(was);
 		this.changed();
 	}

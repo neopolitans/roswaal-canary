@@ -18,6 +18,7 @@ import {
 	keysOf,
 	type Marks,
 	markAt,
+	markedAs,
 	outOf,
 	POSES,
 	type Pose,
@@ -104,11 +105,22 @@ export interface DraftStep {
 /** How near an edge a pencil is on it, and a finger, in pixels. */
 const REACH = { pen: 15, touch: 26, handle: 13 };
 /**
- * A line that goes on, in pixels: off its edge by so much the hand is turning
- * off; so near another the line is on that; so far off to the side it has left,
- * and is the hand's own. And edges meet no further from the hand than so.
+ * A line that goes on, in pixels of the hand's way. Which edge it is on is said
+ * by the way the hand goes, and little by how near it is: the hand is over the
+ * drawing, and cannot be seen past (May, 30 Dec 2026). `heads`: the way is told
+ * from so much of it. `far`: so far off an edge counts as much as going square
+ * to it does `turn` times. `stays`: so much more it takes to leave the one it is
+ * on, for `after`. `on`: on another tool only so near. `left`: past this, and
+ * going away, it is the hand's own. `meets`: edges meet no further off than so.
  */
-const GOES = { off: 8, on: 12, left: 44, meets: 110 };
+const GOES = {
+	...{ heads: 26, far: 100, turn: 1.5, stays: 0.35, after: 9 },
+	...{ on: 14, off: 20, left: 150, meets: 320 },
+};
+/** Going along an edge, or away from it: how much of the way is along. */
+const ALONG = 0.8;
+/** The compass, by its pencil, goes over to an edge as it always did: near its circle. */
+const ROUND_ON = { off: 8, on: 12, meets: 110 };
 const ALL_ROUND = Math.PI * 2;
 /** How near a corner a line that goes round it has a place, in the tool's measure. */
 const CORNER = 0.05;
@@ -118,6 +130,8 @@ const EDGE_ON = 0.08;
 const STAYS = 1100;
 /** A mark is on the sheet where it is no further off it than this, in measures. */
 const ON_SHEET = 0.35;
+/** Half of what is seen at a stud's distance, as the view is at first. */
+const SEEN = Math.tan((35 * Math.PI) / 180);
 /** How near a tool comes to the eye, and how far off it goes, studs. */
 const [NEAREST, FURTHEST] = [0.5, 20000];
 /** More marks than this are not looked through at each move of the hand. */
@@ -174,6 +188,9 @@ export class Draft {
 		turns: { to: number; trail: V3[] } | null;
 		/** Between edges. */
 		free: V3[] | null;
+		/** Where on the page the hand was of late, and the edge it seems to go along now, for so far. */
+		hand: (readonly [number, number])[];
+		leans: { at: number; gone: number } | null;
 	} | null = null;
 	private over: { kind: DraftKind; lit: Edge | null; grip: Hold | null } | null = null;
 	private start: At | null = null;
@@ -331,6 +348,13 @@ export class Draft {
 		this.poses[kind] = remarked(this.pose, sheet.size, by);
 		this.clear();
 	}
+	/** A mark of the one in hand is so many studs, and it as long as it was. */
+	markAs(studs: number): void {
+		const { sheet, kind } = this;
+		if (!sheet || !kind) return;
+		this.poses[kind] = markedAs(this.pose, sheet.size, studs);
+		this.clear();
+	}
 	/** Studs to a mark of the one in hand. */
 	get mark(): number {
 		return this.isOut ? (this.sheet?.size ?? 1) * this.pose.big : 1;
@@ -340,17 +364,27 @@ export class Draft {
 		const { place } = this;
 		return place ? Math.hypot(...sub(place, this.host.eye())) : 0;
 	}
-	/** The one in hand so many times as far off, along the way one looks at it. */
+	/**
+	 * The one in hand so many times as far off, along the way one looks at it.
+	 * With no perspective the eye is far behind all there is: how far off a
+	 * thing is, is then by how much of the place is seen round it.
+	 */
 	push(times: number): void {
 		const { sheet, place } = this;
 		if (!sheet || !place) return;
-		const eye = this.host.eye();
-		const way = sub(place, eye);
-		const now = Math.hypot(...way);
+		const way = sub(place, this.host.eye());
+		const deep = Math.hypot(...way);
+		const tan = this.host.view?.()?.shot.tan ?? SEEN;
+		const isFlat = tan < SEEN / 8;
+		const now = isFlat ? (deep * tan) / SEEN : deep;
 		const to = Math.max(NEAREST, Math.min(FURTHEST, now * times));
-		this.sheet = { ...sheet, o: add(sheet.o, way, to / now - 1) };
+		this.sheet = { ...sheet, o: add(sheet.o, way, (to - now) / deep) };
 		this.start = this.startOff = null;
-		this.say([this.pose.x, this.pose.y], `${Math.round(to * 10) / 10} studs away`);
+		const round = (v: number) => Math.round(v * 10) / 10;
+		const words = isFlat
+			? `${round(Math.abs(to - now))} studs ${to < now ? "nearer" : "further"}`
+			: `${round(to)} studs away`;
+		this.say([this.pose.x, this.pose.y], words);
 	}
 
 	/** All of it as it is now; and back to how it was. */
@@ -487,7 +521,10 @@ export class Draft {
 			if (!run) continue;
 			this.kind = kind;
 			this.run = run;
-			this.way = { first: sheet, touch, at: 0, done: [], turns: null, free: null };
+			this.way = {
+				...{ first: sheet, touch, at: 0, done: [], turns: null, free: null },
+				...{ hand: [[x, y]], leans: null },
+			};
 			return "run";
 		}
 		const here = this.under(x, y, touch);
@@ -665,69 +702,160 @@ export class Draft {
 		return places.map((p) => onPlane(host.eye(), host.ray(...host.page(p)), o, n) ?? p);
 	}
 	/** The edge nearest to the hand but for the one it is on, near enough to be meant. */
-	private nextEdge(x: number, y: number, most: number): NextEdge | null {
+	private nextEdge(x: number, y: number, most: number, others = false): NextEdge | null {
 		const { way, run } = this;
 		if (!way) return null;
 		let best: NextEdge | null = null;
 		for (const kind of this.all) {
+			if (others && kind === this.kind) continue;
 			const here = this.under(x, y, way.touch, kind);
 			if (!here) continue;
 			const pixel = here.reach / (way.touch ? REACH.touch : REACH.pen);
 			for (const [at, edge] of this.edgesOf(kind).entries()) {
 				if (run && kind === this.kind && at === way.at) continue;
 				const { s, off } = offEdge(edge, this.poses[kind], here.at);
-				// A protractor is half a circle.
-				if (kind === "protractor" && "round" in edge && s < -0.03) continue;
 				if (off / pixel < Math.min(most, best?.off ?? most))
 					best = { kind, at, edge, s, off: off / pixel, pixel };
 			}
 		}
 		return best;
 	}
+	/** The way the hand goes on the page, 1 long, and how far it went just now; no way until it has gone a little. */
+	private heads(x: number, y: number): { way: At | null; gone: number } {
+		const { hand } = this.way ?? { hand: [] as (readonly [number, number])[] };
+		const last = hand.at(-1) ?? [x, y];
+		const gone = Math.hypot(x - last[0], y - last[1]);
+		if (gone > 0) hand.push([x, y]);
+		let from = hand.length - 1;
+		const far = (i: number) => Math.hypot(x - hand[i][0], y - hand[i][1]);
+		while (from > 0 && far(from) < GOES.heads) from--;
+		hand.splice(0, Math.max(0, from));
+		const long = far(0);
+		return {
+			way: long < GOES.heads * 0.8 ? null : [(x - hand[0][0]) / long, (y - hand[0][1]) / long],
+			gone,
+		};
+	}
+	/** How much of a way over the page is along an edge of the one in hand, there: 1 for all of it. */
+	private isAlong(edge: Edge, t: Pose, s: number, way: At): number {
+		const by = "round" in edge ? 0.02 : 0.1;
+		const [a, b] = [s - by, s + by].map((one) => this.host.page(this.world(placeOf(edge, t, one))));
+		const long = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+		return Math.abs(((b[0] - a[0]) * way[0] + (b[1] - a[1]) * way[1]) / long);
+	}
 	/** The hand is at a place of the page: the line is still on its edge, or goes over to another, or is the hand's own. */
 	private goOn(x: number, y: number): void {
 		const { way, run, kind, host } = this;
 		if (!way || !kind || !this.ways.follows || run?.or) return;
-		if (run) way.at = this.edgesOf(kind).findIndex((one) => sameEdge(one, run.edge));
-		const more = way.touch ? 1.6 : 1;
-		const here = (): V3 | null =>
-			onPlane(host.eye(), host.ray(x, y), way.first.o, way.first.n) ?? null;
+		if (kind === "compass" && run) return this.goOnRound(x, y, run);
+		const more = way.touch ? 1.4 : 1;
+		const here = onPlane(host.eye(), host.ray(x, y), way.first.o, way.first.n);
+		const { way: goes, gone } = this.heads(x, y);
 		if (!run) {
-			const p = here();
-			if (p) way.free?.push(p);
+			if (here) way.free?.push(here);
 			const next = this.nextEdge(x, y, GOES.on * more);
 			if (!next) return;
 			way.done.push(...(way.free ?? []));
-			this.goOver(next, next.s);
-			return;
+			return this.goOver(next, next.s);
 		}
 		const at = this.under(x, y, way.touch);
-		if (!at) return;
+		if (!at || !goes) return;
+		way.at = this.edgesOf(kind).findIndex((one) => sameEdge(one, run.edge));
 		const pixel = at.reach / (way.touch ? REACH.touch : REACH.pen);
-		const { off, side } = offEdge(run.edge, run.t, at.at);
-		if (off / pixel < GOES.off * more) {
+		const { s, off, side } = offEdge(run.edge, run.t, at.at);
+		const along = this.isAlong(run.edge, run.t, s, goes);
+		if (
+			this.turnsTo(
+				at.at,
+				pixel,
+				goes,
+				gone,
+				off / pixel / (GOES.far * more) + GOES.turn * (1 - along),
+			)
+		)
+			return;
+		// Onto another tool only where the hand is right there, and goes along it.
+		if (off / pixel > GOES.off * more) {
+			const next = this.nextEdge(x, y, GOES.on * more, true);
+			if (next) {
+				const met = this.meets(run, next, GOES.meets);
+				this.endAt(met ? met.s : (way.turns?.to ?? run.to));
+				if (!met) way.done.push(...(way.turns?.trail ?? []));
+				return this.goOver(next, met ? met.other : next.s);
+			}
+		}
+		// However far off, it is on the edge as long as it goes the edge's way.
+		if (along > ALONG || off / pixel < GOES.off) {
 			way.turns = null;
 			return;
 		}
 		way.turns ??= { to: run.to, trail: [] };
-		const p = here();
-		if (p) way.turns.trail.push(p);
-		const next = this.nextEdge(x, y, Math.min(GOES.on * more, (off / pixel) * 0.8));
-		if (next) {
-			const met = this.meets(run, next);
-			// The compass goes round by the hand's angle alone, however near that is: it goes over only where its circle does.
-			if (!met && kind === "compass") return;
-			this.endAt(met ? met.s : way.turns.to);
-			if (!met) way.done.push(...way.turns.trail);
-			return this.goOver(next, met ? met.other : next.s);
-		}
-		if (kind === "compass" || side / pixel < GOES.left * more) return;
+		if (here) way.turns.trail.push(here);
+		if (side / pixel < GOES.left * more) return;
 		this.endAt(way.turns.to);
 		way.free = way.turns.trail;
-		way.turns = this.run = null;
+		way.turns = way.leans = this.run = null;
+	}
+	/** Whether the hand has turned to go along another edge of the same tool, that meets the one the line is on: it is on that, then, from where they meet. `now`: how ill the way it goes fits the one it is on. */
+	private turnsTo(at: At, pixel: number, goes: At, gone: number, now: number): boolean {
+		const { way, run, kind } = this;
+		if (!way || !run || !kind) return false;
+		const more = way.touch ? 1.4 : 1;
+		const t = this.poses[kind];
+		let best: { i: number; edge: Edge; s: number; ill: number } | null = null;
+		for (const [i, edge] of this.edgesOf(kind).entries()) {
+			if (i === way.at) continue;
+			const { s, off } = offEdge(edge, t, at);
+			const ill =
+				off / pixel / (GOES.far * more) + GOES.turn * (1 - this.isAlong(edge, t, s, goes));
+			if (ill < now - GOES.stays && ill < (best?.ill ?? 9)) best = { i, edge, s, ill };
+		}
+		if (!best) {
+			way.leans = null;
+			return false;
+		}
+		const next: NextEdge = { kind, at: best.i, edge: best.edge, s: best.s, off: 0, pixel };
+		const met = this.meets(run, next, GOES.meets * more) ?? this.roundEnd(run, next);
+		if (!met) return false;
+		way.leans = { at: best.i, gone: (way.leans?.at === best.i ? way.leans.gone : 0) + gone };
+		if (way.leans.gone < GOES.after) return true;
+		this.endAt(met.s);
+		if (met.by) way.done.push(...this.laidFlat(met.by.map((p) => this.world(p))));
+		this.goOver(next, met.other);
+		return true;
+	}
+	/** From one side of a ruler to its other, round the end the hand is at, however quickly it went round that. */
+	private roundEnd(run: Run, next: NextEdge): { s: number; other: number; by: At[] } | null {
+		const { edge } = next;
+		if (this.kind !== "ruler" || "round" in edge || "round" in run.edge) return null;
+		const { long } = run.t;
+		const end = run.to > long / 2 ? long : 0;
+		const isSide = (one: Edge) => !("round" in one) && one.d[0] === 1;
+		if (!isSide(run.edge) || !isSide(edge) || Math.abs(run.to - end) > 1.2) return null;
+		return { s: end, other: end, by: [placeOf(run.edge, run.t, end), placeOf(edge, run.t, end)] };
+	}
+	/** The same for the compass by its pencil. */
+	private goOnRound(x: number, y: number, run: Run): void {
+		const { way } = this;
+		const at = way && this.under(x, y, way.touch);
+		if (!way || !at) return;
+		way.at = 0;
+		const more = way.touch ? 1.6 : 1;
+		const off =
+			(offEdge(run.edge, run.t, at.at).off / at.reach) * (way.touch ? REACH.touch : REACH.pen);
+		if (off < ROUND_ON.off * more) return;
+		const next = this.nextEdge(x, y, Math.min(ROUND_ON.on * more, off * 0.8));
+		const met = next && this.meets(run, next, ROUND_ON.meets);
+		if (!next || !met) return;
+		this.endAt(met.s);
+		this.goOver(next, met.other);
 	}
 	/** Where the edge the line is on is met by the next, near the hand. */
-	private meets(run: Run, next: NextEdge): { s: number; other: number } | null {
+	private meets(
+		run: Run,
+		next: NextEdge,
+		most: number,
+	): { s: number; other: number; by?: At[] } | null {
 		const { kind, host } = this;
 		const { edge } = next;
 		const t = this.poses[next.kind];
@@ -735,9 +863,7 @@ export class Draft {
 		if (!kind || !on) return null;
 		const [lo, hi] =
 			"round" in edge
-				? next.kind === "protractor"
-					? [0, Math.PI]
-					: [next.s - Math.PI, next.s + Math.PI]
+				? [edge.lo ?? next.s - Math.PI, edge.hi ?? next.s + Math.PI]
 				: [edge.lo, edge.hi];
 		const isSame = on === this.sheet;
 		const there = (s: number): At | null => {
@@ -747,7 +873,7 @@ export class Draft {
 		const met = meeting(run.edge, run.t, { lo, hi, on: there }, next.s, next.pixel * 3);
 		if (!met) return null;
 		const [a, b] = [met.other, next.s].map((s) => host.page(this.world(placeOf(edge, t, s), on)));
-		if (Math.hypot(a[0] - b[0], a[1] - b[1]) > GOES.meets) return null;
+		if (Math.hypot(a[0] - b[0], a[1] - b[1]) > most) return null;
 		// The compass counts round from where it was begun, and further than once.
 		if (kind !== "compass") return met;
 		const by = met.s - run.to;
@@ -776,7 +902,7 @@ export class Draft {
 		this.kind = kind;
 		const t = { ...this.poses[kind] };
 		this.run = { edge, t, from, to: from, last: t.a + from, sum: from };
-		Object.assign(way, { at, turns: null, free: null });
+		Object.assign(way, { at, turns: null, free: null, leans: null });
 	}
 
 	/** Whether the line along it has gone anywhere. */

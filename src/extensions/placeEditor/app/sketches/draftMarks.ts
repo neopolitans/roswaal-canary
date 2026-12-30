@@ -10,6 +10,7 @@ import {
 	hinge,
 	insideOf,
 	knob,
+	OPENING,
 	outOf,
 	type Pose,
 	ROUND,
@@ -233,7 +234,10 @@ export function drawDraft(
 	}
 	if (kind === "protractor" && turner) {
 		const { r: rim, hand } = ROUND;
-		glass(ring([0, 0], rim, 0, Math.PI), ring([0, 0], rim * 0.52, 0.5, Math.PI - 0.5));
+		glass(
+			ring([0, 0], rim, 0, Math.PI),
+			ring([0, 0], OPENING.r, OPENING.from, Math.PI - OPENING.from),
+		);
 		ink();
 		for (let i = 0; i <= 36; i++) {
 			const a = i * 5 * DEGREE;
@@ -284,7 +288,7 @@ export function drawDraft(
 		pen.lineWidth = 3;
 		pen.lineCap = "round";
 		if ("round" in lit) {
-			if (path(ring([0, 0], lit.round, 0, Math.PI))) pen.stroke();
+			if (path(ring([0, 0], lit.round, lit.lo ?? 0, lit.hi ?? Math.PI))) pen.stroke();
 		} else
 			line(
 				[lit.o[0] + lit.d[0] * lit.lo, lit.o[1] + lit.d[1] * lit.lo],

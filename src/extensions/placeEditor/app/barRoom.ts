@@ -89,6 +89,8 @@ interface Kept {
 	size: string;
 	shift: number;
 	stood: WeakMap<Element, Stood>;
+	/** What a column was fitted to, and how it came out: see `fitted`. */
+	fit: WeakMap<Element, { room: number; many: number; tall: number }>;
 }
 
 /** Everything of a view in its place, once. */
@@ -238,6 +240,12 @@ class Placing {
 	 */
 	private fitted(el: HTMLElement, room: number): number {
 		const inside = el.firstElementChild as HTMLElement;
+		// Tried out it is laid out several times over, and this is asked at every
+		// frame as the view turns: with the same room and the same in it, it stands.
+		const many = el.getElementsByTagName("*").length;
+		const was = this.kept.fit.get(el);
+		if (was?.room === room && was.many === many && was.tall === inside.offsetHeight)
+			return Math.min(was.tall, room);
 		const long = (px: number) => el.style.setProperty("--long", `${Math.round(px)}px`);
 		// Two sliders beside each other give way together.
 		const tops = new Set(
@@ -254,7 +262,9 @@ class Placing {
 			long(Math.max(SHORT, left));
 			if (left >= (fit < 2 ? LONG_ENOUGH : fit < 3 ? LOW : SHORT)) break;
 		}
-		return Math.min(inside.offsetHeight, room);
+		const tall = inside.offsetHeight;
+		this.kept.fit.set(el, { room, many, tall });
+		return Math.min(tall, room);
 	}
 
 	/** The ball, the columns at the sides, a mode's cards beside them, and what hangs at the top. */
@@ -351,7 +361,7 @@ export function useBarRoom(dock: RefObject<HTMLElement | null>, fits: boolean): 
 	const [few, setFew] = useState(false);
 	/** How wide the whole bar was, the last time it did not fit. */
 	const whole = useRef(0);
-	const kept = useRef<Kept>({ size: "", shift: 0, stood: new WeakMap() });
+	const kept = useRef<Kept>({ size: "", shift: 0, stood: new WeakMap(), fit: new WeakMap() });
 	const settle = useRef<() => void>(() => undefined);
 	const watched = useRef<Watching | null>(null);
 	useLayoutEffect(() => {

@@ -53,9 +53,9 @@ Controls
   Hands: keysHands keysOneAtATime
   Keyboard: keysLayout
   Your Keys: keysFile
- Tool Ring and Menu
+ Tool Ring and Plaza
   Tool Ring: toolRing ringArrange ringMiddle
-  Hand Menu: handMenu menuIcons menuRows
+  Tool Plaza: handMenu menuIcons menuRows
   Sizes: sizeShown
  Mouse, Pen and Touch
   Mouse and Trackpad: wheel flipOrbitX flipOrbitY
@@ -153,7 +153,9 @@ describe("a name from before", () => {
 		expect(stood.filter((id, i) => stood.indexOf(id) !== i)).toEqual([]);
 		for (const id of stood) expect(placed, id).toContain(id);
 		// Those that are new have stood nowhere else.
-		for (const id of placed.filter((one) => !/^(?:exportSketch|pencil|share|ringArrange|menu(?:Icons|Rows)$)/.test(one)))
+		for (const id of placed.filter(
+			(one) => !/^(?:exportSketch|pencil|share|ringArrange|menu(?:Icons|Rows)$)/.test(one),
+		))
 			expect(stoodAt(id), id).not.toBe("");
 	});
 

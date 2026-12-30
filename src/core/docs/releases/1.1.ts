@@ -14,7 +14,7 @@ export const RELEASES_1_1: Release[] = [
 		headline:
 			"Release candidate 34: every tool at your hand, wherever you work, and a drafting desk in Sketch.",
 		added: [
-			"**The Hand Menu.** Tap `Space`, or hold it, and every menu there is stands round your pointer, in rows that never move: tools, brushes as they draw, nodes, effects, views and Settings. Press a word, slide to what you want and let go. Build, Sculpt, Sketch and Script have a row each, and it stays open as you go from one to the next.",
+			"**The Tool Plaza.** Tap `Space`, or hold it, and every menu there is stands round your pointer, in rows that never move: tools, brushes as they draw, nodes, effects, views and Settings. Press a word, slide to what you want and let go. Build, Sculpt, Sketch and Script have a row each, and it stays open as you go from one to the next.",
 			"**The Tool Ring everywhere**, on `V`: in Build, in graphs and in node maps too. Choose what is at each place of it, for each way of working.",
 			"**Drafting tools** in Sketch: an arm of two rulers, a ruler, a right angle, a protractor and a compass. Lay one in the place and begin a line at its edge: it runs true, in studs.",
 			"**Getting Started**, a first card for whoever is new, and in Roswaal's menu: a theme, the hand you draw with, and shortcuts that match your background.",
@@ -29,7 +29,7 @@ export const RELEASES_1_1: Release[] = [
 		changed: [
 			"A ring drawn round something in a note is as far off as what is in it.",
 			"A wire connects to a pin near where you let go of it.",
-			"The Tool Ring and the Hand Menu have a page of their own: Settings › Controls › Tool Ring and Menu.",
+			"The Tool Ring and the Tool Plaza have a page of their own: Settings › Controls › Tool Ring and Plaza.",
 			"In Sketch and Sculpt, Layers and DataModel stand under the view's own buttons, and Pen is **Pen Setup**.",
 			"**Match System** and **Match Classic System** are the new names of the two themes that go with your device.",
 			"In a note only what is surely a shape is made clean. Large handwriting stays as you wrote it.",

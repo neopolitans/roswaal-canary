@@ -107,7 +107,7 @@ export const CATEGORIES: readonly Category[] = [
 		id: "controls",
 		title: "Controls",
 		icon: "keyboard",
-		line: "Keys, the ring and the menu, mouse, pen and touch",
+		line: "Keys, the Tool Ring and Plaza, mouse, pen and touch",
 		pages: [
 			{
 				id: "keys",
@@ -124,11 +124,11 @@ export const CATEGORIES: readonly Category[] = [
 			},
 			{
 				id: "ring",
-				title: "Tool Ring and Menu",
+				title: "Tool Ring and Plaza",
 				kept: "browser",
 				groups: [
 					{ title: "Tool Ring", ids: ["toolRing", "ringArrange", "ringMiddle"] },
-					{ title: "Hand Menu", ids: ["handMenu", "menuIcons", "menuRows"] },
+					{ title: "Tool Plaza", ids: ["handMenu", "menuIcons", "menuRows"] },
 					{ title: "Sizes", ids: ["sizeShown"] },
 				],
 			},

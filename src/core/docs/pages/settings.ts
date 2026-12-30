@@ -58,8 +58,8 @@ export function settingsPage(): DocPage {
 					],
 					[
 						"",
-						"Tool Ring and Menu",
-						"What is in the ring, what the Hand Menu shows, and where a size's number stands",
+						"Tool Ring and Plaza",
+						"What is in the ring, what the Tool Plaza shows, and where a size's number stands",
 					],
 					[
 						"",
@@ -385,7 +385,7 @@ export function settingsPage(): DocPage {
 					["Your keys", "**Save** them as a file, **Open** one, or **Reset all**."],
 				],
 			},
-			{ t: "h", level: 3, text: "Tool Ring and Menu" },
+			{ t: "h", level: 3, text: "Tool Ring and Plaza" },
 			{
 				t: "table",
 				head: ["Setting", "What it does"],
@@ -399,9 +399,12 @@ export function settingsPage(): DocPage {
 						"Tap Inside the Ring",
 						"On by default: the middle puts it away, or goes back from More. Off, only its button does.",
 					],
-					["Hand Menu", "On by default. Off, its key does nothing."],
+					["Tool Plaza", "On by default. Off, its key does nothing."],
 					["Icons by the Words", "On by default."],
-					["Rows in the Hand Menu", "**All** ways of working, the default, or **This One** alone."],
+					[
+						"Rows in the Tool Plaza",
+						"**All** ways of working, the default, or **This One** alone.",
+					],
 					[
 						"Size Number",
 						"Where it stands as a size follows your hand: **At the Pointer**, the default, **In the Middle** or **Hidden**.",

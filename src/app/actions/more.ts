@@ -119,9 +119,9 @@ export const PLACE_MORE = actions("place", {
 	/** A tap: held, it is the view's (`heldView.ts`). */
 	hand: {
 		also: ["sculpt", "sketch", "graph", "map"],
-		name: "Hand Menu",
+		name: "Tool Plaza",
 		icon: "vpBox",
-		words: ["every tool", "at the pointer", "all tools", "quick menu"],
+		words: ["every tool", "at the pointer", "all tools", "quick menu", "hand menu"],
 		keys: ["Space"],
 	},
 	ring: {

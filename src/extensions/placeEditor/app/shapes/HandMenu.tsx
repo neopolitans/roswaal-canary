@@ -391,11 +391,11 @@ export function HandMenu({
 				ref={box}
 				className={cx("hand-menu", !at && "measured")}
 				role="menu"
-				aria-label="Hand Menu"
+				aria-label="Tool Plaza"
 				tabIndex={-1}
 				style={at ?? undefined}
 			>
-				<div className="hand-grip" title="Move the menu" onPointerDown={grip}>
+				<div className="hand-grip" title="Move the Tool Plaza" onPointerDown={grip}>
 					<span />
 				</div>
 				{EVERYWHERE.map((row) => (

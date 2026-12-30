@@ -27,6 +27,7 @@ import { SettingGroup, TickRow } from "../shapes/SettingRow.jsx";
 import { PenSettings } from "../shapes/ShapesPanel.jsx";
 import type { SizeOf } from "../shapes/SizeNumber.jsx";
 import { useDataModelTool } from "./besideTool.js";
+import { DraftTray } from "./DraftTray.jsx";
 import { sketchKeyFor } from "./gestures.js";
 import { Layers } from "./Layers.jsx";
 import { Papers, PencilColour, SHEETS, TOOLS } from "./SketchParts.jsx";
@@ -293,7 +294,18 @@ export function useSketchParts({ session }: Of) {
 							},
 						]
 					: [],
-		lies: [],
+		lies: [
+			{
+				id: "draft",
+				icon: "draftRuler",
+				label: "Drafting",
+				title: state.draft
+					? "Put the drafting tool away"
+					: "A ruler, a right angle, a compass and more",
+				on: state.draft !== null,
+				run: () => (state.draft ? session.draftAway() : session.draftWith("arm")),
+			},
+		],
 		panels: [
 			{
 				...PEN_SETUP,
@@ -451,7 +463,8 @@ export function SketchOver({ session }: Of) {
 					)}
 				</ModePanel>
 			)}
-			{on === "air" && flat && (
+			<DraftTray session={session} state={state} />
+			{on === "air" && flat && !state.draft && (
 				<FlatChip
 					name={flat.name}
 					far={flat.far}

@@ -15,7 +15,7 @@ export const RELEASES_1_1: Release[] = [
 			"Release candidate 33: draw in 3D with Sketch, make with Sculpt, and look from every device you own.",
 		added: [
 			"**Sketch**, beside Build at the top: write notes and draw in the 3D view itself, in the air, on surfaces and on papers, with layers. It is kept beside your place, and is never part of it unless you ask for that.",
-			"**Sculpt**: draw a line, and a brush lays parts along it. 175 brushes in 14 sets, from rope, cloth and hair to fences, walls and trees. What you make can be changed again later, by its line.",
+			"**Sculpt**: draw a line, and a brush lays parts along it. 177 brushes in 14 sets, from rope, cloth and hair to fences, walls and trees. What you make can be changed again later, by its line.",
 			"**Waves, foam, falls and streams** in Sculpt: 42 water brushes, made of parts.",
 			"**Stabiliser** in Sketch, under Size and Strength: Off, 1 to 15, then S1 to S5, in a list that shows each one drawing. The line comes after your hand and is evener for it. A ring at your hand and one at the line's end show the brush's size, with a thread between them.",
 			"**Share View (experimental), in the installed Roswaal.** Tablets, phones and other computers in your home network look at the open place from cameras of their own, each by a code and a press on your computer, and draw in its sketch where you let them. While its window is open your computer can be reached from your home network; closing the window closes it. It is only ever your choice: Roswaal never turns it on, opens it or lets a device in by itself. Switch it on in Settings › Place Editor › Editing › Share View.",

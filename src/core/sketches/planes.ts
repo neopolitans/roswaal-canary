@@ -530,6 +530,10 @@ export class Planes {
 			again: true,
 		};
 	}
+	/** The flat a drafting tool lies on, for lines along it: through `o`, facing `n`. */
+	draftFlat(o: Vec, n: V3): Plane {
+		return this.at(o, n, { held: true, chosen: true, from: this.view });
+	}
 	/** A line begins. `reach`: how many pixels round the hand it touches a thing; `at`: when. */
 	begin(reach: number, at?: number, note = false): AirLine {
 		const { plane } = this;

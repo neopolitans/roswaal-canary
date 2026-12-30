@@ -516,6 +516,12 @@ export const MODE_ROWS: readonly (Row & { mode: RowMode })[] = [
 				...[SKETCH.note, SKETCH.on, SKETCH.flat, SKETCH.join].map((one) => k(one)),
 			),
 			word(
+				"Drafting",
+				"draftRuler",
+				...[SKETCH.arm, SKETCH.ruler, SKETCH.angle, SKETCH.protractor].map((one) => k(one)),
+				...[SKETCH.compass, SKETCH.draftSnap].map((one) => k(one)),
+			),
+			word(
 				"Line",
 				"sizeWidth",
 				...[

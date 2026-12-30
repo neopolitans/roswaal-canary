@@ -3,7 +3,7 @@
 import type { DocPage } from "../site.js";
 
 /** How many brushes Sculpt comes with, and in how many sets its library has them: `docs.test.ts` holds both to the library itself. */
-export const DOCS_BRUSHES = { count: 175, sets: 14, water: 42 };
+export const DOCS_BRUSHES = { count: 177, sets: 14, water: 42 };
 
 export function sketchAndSculptPage(): DocPage {
 	return {
@@ -73,6 +73,7 @@ export function sketchAndSculptPage(): DocPage {
 					"**A clean shape**: keep still at the end of a line, and it becomes the line, circle or other shape you meant. **As drawn** gives yours back.",
 					"**Going on**: begin on or near a line, and yours joins it there. A ring shows where.{{ `J` turns that off and on.}}",
 					"**Layers** has the layers of what you draw on: name, hide, lock, order and strength. **Fade the scene** pales the place behind your drawing.",
+					"**Drafting** lays a tool in the place: an arm of two rulers, a ruler, a right angle, a protractor or a compass. Begin a line at its edge and it runs true along it, in studs; begin anywhere else and it is your own hand. Slide it by its middle and turn it by its round end. It is never part of the drawing.",
 					"**Go to Sketch View**, in Layers and in a note's menu, takes you to where you drew it, to go on with it. **Go Back** returns you.",
 				],
 			},

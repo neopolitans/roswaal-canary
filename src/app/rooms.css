@@ -1306,3 +1306,73 @@
 	right: 0;
 	left: auto;
 }
+
+/* The drafting tools beside each other, over the view, while one lies in it. */
+.draft-tray {
+	position: absolute;
+	top: calc(var(--chrome-top) + 2px);
+	left: 50%;
+	z-index: 4;
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	padding: 4px;
+	color: var(--fg);
+	background: var(--bg-panel);
+	border: 1px solid var(--border-strong);
+	border-radius: 10px;
+	box-shadow: 0 5px 16px rgb(0 0 0 / 0.28);
+	pointer-events: auto;
+	transform: translateX(-50%);
+}
+
+.draft-tray > button {
+	display: grid;
+	place-items: center;
+	min-width: 40px;
+	height: 40px;
+	font: inherit;
+	color: inherit;
+	white-space: nowrap;
+	background: none;
+	border: 0;
+	border-radius: 7px;
+	cursor: pointer;
+}
+
+.draft-tray > .draft-word {
+	padding: 0 12px;
+}
+
+.draft-tray > button.on {
+	background: color-mix(in srgb, var(--accent) 30%, var(--bg-panel));
+}
+
+.draft-tray > button:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -2px;
+}
+
+.draft-line {
+	width: 1px;
+	height: 24px;
+	margin: 0 4px;
+	background: var(--border-strong);
+}
+
+@media (hover: hover) {
+	.draft-tray > button:not(.on):hover {
+		background: color-mix(in srgb, var(--accent) 16%, transparent);
+	}
+}
+
+@media (max-width: 760px) {
+	.draft-tray {
+		max-width: calc(100% - 16px);
+		overflow-x: auto;
+	}
+
+	.draft-tray > .draft-word {
+		padding: 0 9px;
+	}
+}

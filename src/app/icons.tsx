@@ -242,6 +242,14 @@ export const ICONS = {
 		"M80-480C200-660 330-740 480-740S760-660 880-480C760-300 630-220 480-220S200-300 80-480M480-360A120 120 0 1 0 480-600A120 120 0 1 0 480-360M160-160L800-800",
 	/** Sketch: a pencil over a sheet. */
 	/** A sheet with a corner turned up, written on. */
+	// The drafting desk's: drawn here, by nobody else.
+	draftArm: "M120 -120V-600M120 -120H840M260 -120V-600M120 -260H840",
+	draftRuler:
+		"M120 -320L640 -840L840 -640L320 -120ZM280 -480L360 -400M400 -600L500 -500M520 -720L600 -640",
+	draftSquare: "M160 -840V-160H840ZM320 -440V-300H460",
+	draftProtractor: "M100 -240A380 380 0 0 1 860 -240ZM480 -240L680 -500M480 -620V-540",
+	draftCompass:
+		"M480 -840V-720M480 -720L240 -120M480 -720L720 -120M340 -360A280 280 0 0 0 620 -360",
 	note: "M160-800H800V-370L590-160H160ZM800-370H590V-160M300-620H660M300-460H500",
 	sketch:
 		"M520-840H180V-120H700V-400M380-330L410-460L770-820L860-730L500-370ZM700-750L790-660M280-220H560",
@@ -379,6 +387,11 @@ export function Icon({ name, size = 16, className, rotate, title }: IconProps) {
 export const STROKED: Partial<Record<string, number>> = {
 	function: 80,
 	instance: 64,
+	draftArm: 60,
+	draftRuler: 60,
+	draftSquare: 60,
+	draftProtractor: 60,
+	draftCompass: 60,
 	graph: 64,
 	recoverGraph: 64,
 	plus: 72,

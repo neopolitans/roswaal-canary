@@ -163,6 +163,42 @@ export const SKETCH = actions(
 			keys: ["G"],
 		},
 		flat: { name: "Next Plane, in 3D", icon: "tileGrid", words: ["plane"], keys: ["P"] },
+		arm: {
+			name: "Drafting Arm",
+			icon: "draftArm",
+			words: ["ruler", "straight line", "right angle", "protractor", "drafting tools", "t-square"],
+			keys: [],
+		},
+		ruler: {
+			name: "Ruler",
+			icon: "draftRuler",
+			words: ["straight edge", "measure", "studs", "drafting tools"],
+			keys: [],
+		},
+		angle: {
+			name: "Right Angle",
+			icon: "draftSquare",
+			words: ["set square", "triangle", "90 degrees", "30 60", "drafting tools"],
+			keys: [],
+		},
+		protractor: {
+			name: "Protractor",
+			icon: "draftProtractor",
+			words: ["angle", "degrees", "drafting tools"],
+			keys: [],
+		},
+		compass: {
+			name: "Compass",
+			icon: "draftCompass",
+			words: ["circle", "arc", "round", "radius", "drafting tools"],
+			keys: [],
+		},
+		draftSnap: {
+			name: "Drafting Tools Snap",
+			icon: "vpSnap",
+			words: ["half studs", "15 degrees", "free"],
+			keys: [],
+		},
 		join: {
 			name: "Join Lines",
 			icon: "sketch",

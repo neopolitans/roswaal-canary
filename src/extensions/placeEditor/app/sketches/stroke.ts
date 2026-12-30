@@ -256,6 +256,8 @@ export class SketchStroke {
 		if (pen.hold) this.still = new Rest(pen.wait * 1000);
 		if (isPen && pen.press && pen.firmStart) this.start = new Start();
 	}
+	/** Drawn along a tool: as wide where it begins and ends as anywhere. */
+	crisp = false;
 	private readonly start: Start | null = null;
 	/** All there is of it so far, which is where the pen rested, is pressed `least` at the least. */
 	begun(least: number): void {
@@ -614,7 +616,7 @@ export class SketchStroke {
 	/** The hand's points, steadied: a run for each thing it is on. */
 	private runs(): Float64Array[] {
 		const { pen, isPen } = this;
-		const ends = EASED[this.pencil.kind];
+		const ends = (this.crisp ? undefined : EASED[this.pencil.kind]);
 		const raw = this.air ? this.laid : this.raw;
 		const heard = this.tells;
 		for (const q of raw) q.press = this.pressOf(q, heard);

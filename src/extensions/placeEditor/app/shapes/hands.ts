@@ -68,6 +68,8 @@ export interface HandsHost {
 	/** The next tap ties a loop. */
 	looping(): boolean;
 	/** Fingers draw though a pen has been seen. */
+	/** There is something there that a finger takes hold of, whoever draws. */
+	grips?(x: number, y: number): boolean;
 	fingersDraw(): boolean;
 	/** Takes hold of the grip at the press, where there is one. */
 	take(e: HandEvent): boolean;
@@ -297,7 +299,9 @@ export class Hands {
 		const looks =
 			side ||
 			alt ||
-			(tool !== "edit" && (host.looping() || (touch && this.pen && !host.fingersDraw())));
+			(tool !== "edit" &&
+				(host.looping() ||
+					(touch && this.pen && !host.fingersDraw() && !host.grips?.(e.clientX, e.clientY))));
 		const press: Press = {
 			id: e.pointerId,
 			x: e.clientX,

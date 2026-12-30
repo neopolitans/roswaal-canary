@@ -1,0 +1,243 @@
+/** A drafting tool as it is seen: clear, with its edges and numbers, on the sheet it lies on. */
+
+import {
+	ARM,
+	type At,
+	DEGREE,
+	foot,
+	hinge,
+	knob,
+	outOf,
+	type Pose,
+	ROUND,
+	RULER,
+	squareSides,
+	whole,
+} from "../../../../core/sketches/drafting.js";
+import type { DraftSeen } from "./draft.js";
+
+const [GLASS, RIM, INK] = ["#a8def03d", "#c9ecf7", "#eaf7fc"];
+const [WARM, KNOB, BLUE] = ["#ffd479", "#173a55", "#6cc4dc"];
+
+/** Draws `seen` with `pen`. `put`: where a place of the sheet is in the picture; null behind the camera. */
+export function drawDraft(
+	pen: CanvasRenderingContext2D,
+	{ kind, pose: t, sheet, lit, said }: DraftSeen,
+	put: (at: At) => readonly [number, number] | null,
+	saidAt: readonly [number, number] | null,
+): void {
+	const base = pen.getTransform();
+	/** The way through places in the tool's own measure; false where any of it is behind the camera. */
+	const path = (places: readonly At[], shut = false, own: Pose = t, anew = true): boolean => {
+		if (anew) pen.beginPath();
+		for (const [i, p] of places.entries()) {
+			const at = put(outOf(own, p));
+			if (!at) return false;
+			if (i === 0) pen.moveTo(at[0], at[1]);
+			else pen.lineTo(at[0], at[1]);
+		}
+		if (shut) pen.closePath();
+		return true;
+	};
+	const line = (a: At, b: At, own = t) => path([a, b], false, own) && pen.stroke();
+	const ring = ([x, y]: At, r: number, from = 0, to = Math.PI * 2): At[] =>
+		Array.from({ length: 49 }, (_, i) => {
+			const a = from + ((to - from) * i) / 48;
+			return [x + Math.cos(a) * r, y + Math.sin(a) * r];
+		});
+	const ink = () => {
+		pen.strokeStyle = pen.fillStyle = INK;
+		pen.lineCap = "butt";
+	};
+	const glass = (shape: readonly At[], hole?: readonly At[]) => {
+		if (!path(shape, true)) return;
+		if (hole) path(hole, true, t, false);
+		pen.fillStyle = GLASS;
+		pen.fill("evenodd");
+		pen.strokeStyle = RIM;
+		pen.lineWidth = 1.4;
+		pen.stroke();
+	};
+	/** Words that lie on the sheet, `turn` from the tool's own way, and never upside down. */
+	const word = (text: string, at: At, turn: number, size: number, own = t) => {
+		let a = own.a + turn;
+		const p = outOf(own, at);
+		const [o, q0] = [put(p), put([p[0] + Math.cos(a) * 0.1, p[1] + Math.sin(a) * 0.1])];
+		if (!o || !q0) return;
+		if (q0[0] < o[0] - 0.01) a += Math.PI;
+		const q = put([p[0] + Math.cos(a) * 0.1, p[1] + Math.sin(a) * 0.1]);
+		const r = put([p[0] + Math.sin(a) * 0.1, p[1] - Math.cos(a) * 0.1]);
+		if (!q || !r) return;
+		const [ax, ay, bx, by] = [q[0] - o[0], q[1] - o[1], r[0] - o[0], r[1] - o[1]];
+		// Too small to be read, it is only in the way.
+		if (Math.hypot(bx, by) * 10 * size < 6) return;
+		pen.save();
+		pen.setTransform(base);
+		pen.transform(ax / 10, ay / 10, bx / 10, by / 10, o[0], o[1]);
+		pen.font = `600 ${size * 100}px system-ui, sans-serif`;
+		pen.textAlign = "center";
+		pen.textBaseline = "middle";
+		pen.fillText(text, 0, 0);
+		pen.restore();
+	};
+	const studs = (v: number) => (Math.round(v * sheet.size * 1000) / 1000).toString();
+	const ticks = (o: At, d: At, n: At, many: number, long = 0.62) => {
+		for (let i = 0; i <= many * 2; i++) {
+			const s = i / 2;
+			const l = i % 2 ? 0.28 : i % 4 ? 0.42 : long;
+			const p: At = [o[0] + d[0] * s, o[1] + d[1] * s];
+			pen.lineWidth = i % 2 ? 0.9 : 1.3;
+			line(p, [p[0] + n[0] * l, p[1] + n[1] * l]);
+			if (i && i % 4 === 0 && s < many - 0.2) {
+				const off = long + 0.3;
+				word(studs(s), [p[0] + n[0] * off, p[1] + n[1] * off], Math.atan2(d[1], d[0]), 0.44);
+			}
+		}
+	};
+	const round = (at: At, r: number, text: string, size: number, own = t) => {
+		if (!path(ring(at, r), true, own)) return;
+		pen.fillStyle = KNOB;
+		pen.fill();
+		pen.strokeStyle = BLUE;
+		pen.lineWidth = 2;
+		pen.stroke();
+		pen.fillStyle = "#fff";
+		word(text, at, -own.a, size, own);
+	};
+	const angle = (a: number) => `${Math.round(whole(a) / DEGREE) % 360}°`;
+	const turner = knob(kind, t);
+
+	if (kind === "arm" && turner) {
+		const w = -ARM.wide;
+		glass([
+			...([
+				[ARM.long, 0],
+				[0, 0],
+				[0, ARM.high],
+			] as const),
+			...([
+				[w, ARM.high],
+				[w, w],
+				[ARM.long, w],
+			] as const),
+		]);
+		ink();
+		ticks([0, 0], [1, 0], [0, -1], ARM.long);
+		ticks([0, 0], [0, 1], [-1, 0], ARM.high);
+		round(turner.at, turner.r, angle(t.a), 0.85);
+		// Its head stands still, and says how far the arm is turned.
+		const [x, y] = outOf(t, turner.at);
+		const head: Pose = { ...t, x, y, a: 0 };
+		ink();
+		for (let i = 0; i < 24; i++) {
+			const a = i * 15 * DEGREE;
+			const l = i % 6 ? 1.38 : 1.22;
+			pen.lineWidth = 1.2;
+			line([Math.cos(a) * l, Math.sin(a) * l], [Math.cos(a) * 1.52, Math.sin(a) * 1.52], head);
+		}
+		pen.strokeStyle = WARM;
+		pen.lineWidth = 3.5;
+		const [c, s] = [Math.cos(t.a), Math.sin(t.a)];
+		line([c * 1.15, s * 1.15], [c * 1.58, s * 1.58], head);
+	}
+	if (kind === "ruler" && turner) {
+		glass([
+			[0, 0],
+			[RULER.long, 0],
+			[RULER.long, RULER.wide],
+			[0, RULER.wide],
+		]);
+		ink();
+		ticks([0, 0], [1, 0], [0, 1], 12, 0.5);
+		round(turner.at, turner.r, angle(t.a), 0.4);
+	}
+	if (kind === "square" && turner) {
+		const [a, b] = squareSides(t);
+		const [w, l] = [1.5, Math.hypot(a, b)];
+		glass(
+			[
+				[0, 0],
+				[a, 0],
+				[0, b],
+			],
+			[
+				[w, w],
+				[a - (w * a) / b - (w * l) / b, w],
+				[w, b - (w * b) / a - (w * l) / a],
+			],
+		);
+		ink();
+		ticks([0, 0], [1, 0], [0, 1], t.slim ? 8 : 6, 0.42);
+		ticks([0, 0], [0, 1], [1, 0], Math.floor(b * 0.3) * 2, 0.42);
+		round(turner.at, turner.r, angle(t.a), 0.38);
+	}
+	if (kind === "protractor" && turner) {
+		glass(ring([0, 0], ROUND.r, 0, Math.PI), ring([0, 0], 2.6, 0.5, Math.PI - 0.5));
+		ink();
+		for (let i = 0; i <= 36; i++) {
+			const a = i * 5 * DEGREE;
+			const [c, s, l] = [Math.cos(a), Math.sin(a), i % 3 ? 4.75 : 4.5];
+			pen.lineWidth = i % 3 ? 0.9 : 1.4;
+			line([c * l, s * l], [c * ROUND.r, s * ROUND.r]);
+			if (i % 6 === 0 && i && i < 36) word(`${i * 5}`, [c * 4.1, s * 4.1], a - Math.PI / 2, 0.42);
+		}
+		const [c, s] = [Math.cos(t.ray), Math.sin(t.ray)];
+		pen.strokeStyle = WARM;
+		pen.lineWidth = 2.5;
+		line([0, 0], [c * (ROUND.hand - 0.6), s * (ROUND.hand - 0.6)]);
+		round([c * ROUND.hand, s * ROUND.hand], 0.6, angle(t.ray), 0.42);
+		round(turner.at, turner.r, angle(t.a), 0.34);
+	}
+	if (kind === "compass") {
+		const own: Pose = { ...t, x: 0, y: 0, a: 0 };
+		const [h, f, needle] = [hinge(t), foot(t), [t.x, t.y] as At];
+		pen.setLineDash([4, 6]);
+		pen.strokeStyle = "#c9ecf799";
+		pen.lineWidth = 1.2;
+		if (path(ring(needle, t.r), true, own)) pen.stroke();
+		pen.setLineDash([]);
+		pen.lineCap = "round";
+		for (const [end, dye] of [
+			[needle, RIM],
+			[f, WARM],
+		] as const)
+			for (const [wide, colour] of [
+				[9, "#0b1d2e99"],
+				[5, dye],
+			] as const) {
+				pen.lineWidth = wide;
+				pen.strokeStyle = colour;
+				line(h, end, own);
+			}
+		round(h, 0.8, studs(t.r), 0.6, own);
+		for (const end of [needle, f])
+			if (path(ring(end, 0.22), true, own)) {
+				pen.fillStyle = "#fff";
+				pen.fill();
+			}
+	}
+
+	if (lit) {
+		pen.strokeStyle = WARM;
+		pen.lineWidth = 3;
+		pen.lineCap = "round";
+		if ("round" in lit) {
+			if (path(ring([0, 0], lit.round, 0, Math.PI))) pen.stroke();
+		} else
+			line(
+				[lit.o[0] + lit.d[0] * lit.lo, lit.o[1] + lit.d[1] * lit.lo],
+				[lit.o[0] + lit.d[0] * lit.hi, lit.o[1] + lit.d[1] * lit.hi],
+			);
+	}
+	if (said && saidAt) {
+		pen.font = "600 14px system-ui, sans-serif";
+		pen.textAlign = "left";
+		pen.textBaseline = "alphabetic";
+		pen.lineWidth = 4;
+		pen.lineJoin = "round";
+		pen.strokeStyle = "#0b1d2ee6";
+		pen.fillStyle = "#fff";
+		pen.strokeText(said.words, saidAt[0] + 16, saidAt[1] - 18);
+		pen.fillText(said.words, saidAt[0] + 16, saidAt[1] - 18);
+	}
+}

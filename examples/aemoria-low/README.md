@@ -1,7 +1,7 @@
 # Aemoria (Low Detail)
 
 A low detail technical demo for phones, tablets and older computers: the
-figure of the example Aemoria in 31,563 parts instead of 205,683, in the same
+figure of the example Aemoria in 31,563 parts instead of 207,409, in the same
 sea and light.
 
 The land has only what can be seen from her sea; behind the hills it is open.

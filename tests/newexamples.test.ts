@@ -70,7 +70,7 @@ describe.each(["aemoria", "aemoria-low", "cliffside-haven-sketches"])("the place
 });
 
 describe.each([
-	["aemoria", 205_683, undefined],
+	["aemoria", 207_409, undefined],
 	["aemoria-low", 31_563, "Low detail"],
 ])("%s", (dir, count, detail) => {
 	it(

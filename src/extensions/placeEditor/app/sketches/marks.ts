@@ -9,8 +9,8 @@ import { drawDraft } from "./draftMarks.js";
 import type { EditSeen } from "./lineEdit.js";
 
 export interface SketchMarked {
-	/** The drafting tool that lies in the place. */
-	draft?: DraftSeen | null;
+	/** The drafting tools that lie in the place, the one in hand last. */
+	drafts?: readonly DraftSeen[];
 	/** Round the hand, where it is on the page and on the flat, and how much of that shows, 0 to 1. */
 	guide: SheetSeen | null;
 	/** Under a pen or a mouse with nothing pressed: where, and how large what it draws is, in pixels; and a little of it in its colour, the way the hand goes. */
@@ -42,13 +42,14 @@ const TWO = 8;
 
 export class SketchMarks extends Overlay {
 	draw(view: HTMLElement | null, shot: ViewShot | null, what: SketchMarked): void {
-		const { guide, hover, still, flash, rub, lit, edit, trail, draft } = what;
-		const some = draft || guide || hover || still || flash || rub || lit.length || edit || trail;
+		const { guide, hover, still, flash, rub, lit, edit, trail, drafts = [] } = what;
+		const some =
+			drafts.length || guide || hover || still || flash || rub || lit.length || edit || trail;
 		if (!view || !shot || !some) return this.clear();
 		const pen = this.over(view, shot);
 		if (!pen) return;
 		if (guide) this.drawSheet(pen, shot, guide);
-		if (draft) {
+		for (const draft of drafts) {
 			const { o, x, y, size } = draft.sheet;
 			const seen = (p: V3) => (this.put(p) ? ([this.spot[0], this.spot[1]] as const) : null);
 			drawDraft(

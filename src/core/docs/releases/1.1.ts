@@ -16,7 +16,7 @@ export const RELEASES_1_1: Release[] = [
 		added: [
 			"**The Tool Plaza.** Tap `Space`, or hold it, and every menu there is stands round your pointer, in rows that never move: tools, brushes as they draw, nodes, effects, views and Settings. Press a word, slide to what you want and let go. Build, Shape, Sketch and Script have a row each, and it stays open as you go from one to the next.",
 			"**The Tool Ring everywhere**, on `V`: in Build, in graphs and in node maps too. Choose what is at each place of it, for each way of working.",
-			"**Drafting tools** in Sketch: an arm of two rulers, a ruler, a right angle, a protractor and a compass. Lay one in the place and begin a line at its edge: it runs true, in studs.",
+			"**Drafting tools** in Sketch: an arm of two rulers, a ruler, a right angle, a protractor and a compass. Lay one in the place and begin a line at its edge: it runs true, in studs. A ring shows where a line will begin, and it joins the ends and corners of others. Grips move, turn and lengthen each tool, and Undo puts it back.",
 			"**Getting Started**, a first card for whoever is new, and in Roswaal's menu: a theme, the hand you draw with, and shortcuts that match your background.",
 			"**Shortcuts that match your background**: five sets of keys and mouse buttons. In Settings › Controls › Keys.",
 			"**A script in DataModel opens as a graph** with a double tap.",

@@ -9,7 +9,7 @@
  */
 
 import { beforeSaid, type PlaceSteps, placeStepSaid } from "../../../../app/placeHistory.js";
-import { ASK_WAITS, StepAsk } from "../../../../app/stepOrder.js";
+import { ASK_WAITS, StepAsk, stepped, steppedAt, undoneSince } from "../../../../app/stepOrder.js";
 import type { Vec } from "../../../../core/flow/recipe.js";
 import type { CleanShape } from "../../../../core/flow/tidy/shapes.js";
 import { perfected } from "../../../../core/flow/tidy/shapes.js";
@@ -17,6 +17,7 @@ import { Built, type BuiltBlock } from "../../../../core/sketches/built.js";
 import type { DraftKind } from "../../../../core/sketches/drafting.js";
 import { layerAt, withLayer, withLinesOf } from "../../../../core/sketches/layers.js";
 import { JOINT } from "../../../../core/sketches/line.js";
+import { lineMarks } from "../../../../core/sketches/lineMarks.js";
 import {
 	ownGroup,
 	type PlaceView,
@@ -97,7 +98,8 @@ import type { HandleBuilder } from "../viewport/handles.js";
 import type { ViewShot } from "../viewport/marquee.js";
 import { LineRows, type PencilLook, type PencilPage } from "../viewport/pencil.js";
 import type { SketchBook } from "./book.js";
-import { Draft } from "./draft.js";
+import { Draft, type DraftStep } from "./draft.js";
+import type { DraftWays } from "./draftWays.js";
 import { type EditMode, LineEdit } from "./lineEdit.js";
 import { type SketchMarked, SketchMarks } from "./marks.js";
 import {
@@ -200,7 +202,8 @@ export type SketchOpen = "papers" | "layers" | "colour" | "pen" | null;
 
 export interface SketchState {
 	/** The drafting tool that lies in the place, null for none; and whether it snaps. */
-	draft: { kind: DraftKind; snap: boolean } | null;
+	/** The drafting tool in hand, all that are out, and how they behave; `size`: studs to a mark. */
+	draft: { kind: DraftKind; out: readonly DraftKind[]; ways: DraftWays; size: number } | null;
 	on: DrawnOn;
 	tool: SketchTool;
 	/** Edit is in hand: what a drag does, whether a line is picked, and a point of it. */
@@ -280,6 +283,29 @@ const PEEK = 50;
 /** How much nearer a new paper is than what is seen, and how much before the paper one looks square at is seen, studs. */
 const BEFORE = 0.95;
 const CUT_BEFORE = 0.3;
+/** So many moves of the drafting tools are gone back over. */
+const DRAFT_STEPS = 60;
+const NO_MARKS: readonly V3[] = [];
+const lineMarked = new WeakMap<SketchLine, { paper: Paper | null; at: readonly V3[] }>();
+/** The places of a line that another is drawn to, found once for each where it lies. */
+function marksOfLine(line: SketchLine, paper: Paper | null): readonly V3[] {
+	const was = lineMarked.get(line);
+	if (was?.paper === paper) return was.at;
+	const at = lineMarks(placesOf(line, paper));
+	lineMarked.set(line, { paper, at });
+	return at;
+}
+/** What is heard of a hand, as an object of its own: an event's are not. */
+const heard = (e: HandEvent): HandEvent => {
+	const { type, pointerId, pointerType, clientX, clientY, button, buttons } = e;
+	const { ctrlKey, metaKey, shiftKey, altKey, pressure, tiltX, tiltY, timeStamp } = e;
+	return {
+		...{ type, pointerId, pointerType, clientX, clientY, button, buttons },
+		...{ ctrlKey, metaKey, shiftKey, altKey, pressure, tiltX, tiltY, timeStamp },
+		altitudeAngle: e.altitudeAngle,
+	};
+};
+
 const seenBy = (eye: V3, back: V3): string => [...eye, ...back].join();
 /** How many pixels round a pen, and round a finger, a line in the air touches a thing. */
 const REACH = { pen: 17, finger: 24 };
@@ -448,9 +474,9 @@ export class SketchSession {
 
 	private stateNow(): SketchState {
 		const { book, hands, pen } = this;
-		const { kind, snap } = this.draft;
+		const { kind, out, ways, plane } = this.draft;
 		return {
-			draft: kind && { kind, snap },
+			draft: kind && { kind, out, ways, size: plane?.size ?? 1 },
 			on: this.on,
 			tool: this.tool,
 			edit:
@@ -606,7 +632,7 @@ export class SketchSession {
 				? this.guide()
 				: null;
 		this.marks.draw(host.canvas(), host.shot(), {
-			draft: drafted?.what,
+			drafts: drafted ? [...drafted.beside, drafted.what] : [],
 			guide,
 			hover:
 				shown && hovered && !stroke && !this.placing && !this.hands.look && draws(this.tool)
@@ -638,12 +664,20 @@ export class SketchSession {
 		this.tidied = null;
 		if (book.hidden) book.hide(false);
 		if (this.tool === "rub") return this.rubFrom(e);
-		const draft = this.draft.press(e.clientX, e.clientY, e.pointerType === "touch");
+		this.draftWas = this.draft.step();
+		const draft = this.draft.press(
+			...([e.clientX, e.clientY, e.pointerType === "touch", this.isOther(e)] as const),
+		);
 		if (draft === "held") {
 			this.host.redrawLine();
+			// Which of them it is, the bar says.
+			this.untold = true;
 			return true;
 		}
 		const ruled = draft === "run" ? this.draft.plane : null;
+		// One that begins on a mark is there exactly, and on the sheet that is on.
+		const begins = draft === "mark" ? this.draft.begins : null;
+		const flat = ruled ?? (begins && this.on !== "paper" ? this.draft.plane : null);
 		if (lineCount(book.sketch) >= SKETCH_MOST.lines) {
 			this.say(`${SKETCH_MOST.lines.toLocaleString("en-GB")} lines is the most.`);
 			return true;
@@ -653,7 +687,7 @@ export class SketchSession {
 		const sheet = paper ? this.sheetFor(e, eye) : null;
 		// Along a tool that lies beside every paper, a line is in the place itself.
 		const page = paper && (sheet || !ruled) ? sheet : this.loosePage();
-		const inAir = isAir(this.on) || (ruled !== null && !page?.paper);
+		const inAir = isAir(this.on) || (flat !== null && !page?.paper);
 		if (!page) return false;
 		const shot = host.shot();
 		if (!shot) return false;
@@ -718,6 +752,10 @@ export class SketchSession {
 		// With no stabiliser its places are the hand's own, as they come.
 		const steady = !along && this.pen.steady > 0 ? new SteadiedStroke(...asked) : null;
 		const line = along ? along.make() : (steady ?? new SketchStroke(...asked));
+		if (begins && flat && line.air) {
+			line.air.chosen = this.planes.draftFlat(add(flat.o, flat.n, 0), flat.n);
+			line.air.start = line.air.from = null;
+		}
 		this.live.only([], this.pencil);
 		const own = {
 			paper: page.paper && { ...page.paper, picked: true },
@@ -736,8 +774,15 @@ export class SketchSession {
 		this.wide = e.pointerType === "touch";
 		this.show();
 		this.untold = true;
-		this.draw([e]);
+		if (begins) {
+			const [clientX, clientY] = this.pageOf(begins);
+			this.draw([{ ...heard(e), clientX, clientY }]);
+		} else this.draw([e]);
 		return true;
+	}
+	/** Shift, or a finger laid beside the pen: a tool goes by steps where it goes freely, and freely where it goes by steps. */
+	private isOther(e: HandEvent): boolean {
+		return e.shiftKey || this.beside;
 	}
 
 	/** Where a place is on the page. */
@@ -785,7 +830,7 @@ export class SketchSession {
 		if (this.rub) return this.rubOn(samples);
 		const last = samples[samples.length - 1];
 		if (this.draft.isHeld) {
-			this.draft.drag(last.clientX, last.clientY);
+			this.draft.drag(last.clientX, last.clientY, this.isOther(last));
 			return this.host.redrawLine();
 		}
 		const { stroke } = this;
@@ -812,7 +857,7 @@ export class SketchSession {
 		done = false,
 	): void {
 		const { along } = stroke;
-		const places = along && this.draft.along(e.clientX, e.clientY);
+		const places = along && this.draft.along(e.clientX, e.clientY, this.isOther(e));
 		if (!along || !places) return;
 		const { firm } = along;
 		const pressure = firm.reduce((sum, one) => sum + one, 0) / Math.max(1, firm.length) || 0.5;
@@ -840,14 +885,65 @@ export class SketchSession {
 		eye: () => this.host.look().eye,
 		ray: (x, y) => this.host.ray(x, y) as V3,
 		page: (p) => this.pageOf(p),
+		marks: () => (this.planes.joins && !this.book.hidden ? this.marksThere() : NO_MARKS),
 	});
+	/** The ends and corners of all that is shown, found once for each sketch there is. */
+	private marksThere(): readonly V3[] {
+		const { sketch } = this.book;
+		if (this.marksOf?.of === sketch) return this.marksOf.at;
+		const at: V3[] = [];
+		for (const page of sketch.pages) {
+			if (page.hidden) continue;
+			for (const { hidden, lines } of page.layers)
+				if (!hidden) for (const line of lines) at.push(...marksOfLine(line, page.paper));
+		}
+		this.marksOf = { of: sketch, at };
+		return at;
+	}
+	private marksOf: { of: Sketch; at: readonly V3[] } | null = null;
+	/** How the tools lay before the hand took one; and before each time it did, with what was undone of that. */
+	private draftWas: DraftStep | null = null;
+	private draftPast: DraftStep[] = [];
+	private draftBack: DraftStep[] = [];
+	private draftStepped(was: DraftStep | null): void {
+		if (!was || !this.draft.ways.undoes || !this.draft.isMoved(was)) return;
+		this.draftPast = [...this.draftPast.slice(1 - DRAFT_STEPS), stepped(was)];
+		this.draftBack = [];
+	}
+	/** Undo or Redo for the tools, where one of theirs was done last. `after`: when the last of all else was. */
+	private stepDraft(which: "undo" | "redo", after: number): boolean {
+		this.draftBack = undoneSince(this.draftBack, this.book.worked);
+		const [from, to] =
+			which === "undo" ? [this.draftPast, this.draftBack] : [this.draftBack, this.draftPast];
+		const step = from.at(-1);
+		if (!step || steppedAt(step) < after) return false;
+		from.pop();
+		to.push(stepped(this.draft.step()));
+		this.draft.goTo(step);
+		this.changed();
+		this.say(which === "undo" ? "Tool put back" : "Tool moved again", STEP_SAID);
+		return true;
+	}
+	/** Where the middle of the view is on the sheet that is there, if one can work on that from here. */
+	private draftMiddle(): readonly [number, number] | null {
+		const box = this.host.canvas()?.getBoundingClientRect();
+		const shot = this.host.shot();
+		if (!box || !shot) return null;
+		return this.draft.middleOf(box.left + shot.width / 2, box.top + shot.height / 2);
+	}
 	/** A tool laid where one looks: on the paper drawn on, on what is seen there, or facing one. The one that lies there again takes it away, but the right angle, which has two. */
 	draftWith(kind: DraftKind): void {
 		this.land();
 		const { draft } = this;
 		if (!draws(this.tool)) this.take(this.kind);
-		if (draft.kind === kind && kind !== "square") return this.draftAway();
-		if (draft.isOut) draft.change(kind);
+		if (draft.kind === kind && kind !== "square") {
+			if (draft.out.length < 2) return this.draftAway();
+			draft.away(kind);
+			return this.changed();
+		}
+		const middle = draft.isOut ? this.draftMiddle() : null;
+		// The sheet it would lie on is behind one, far off or right in one's face: it is laid anew.
+		if (middle) draft.change(kind, middle);
 		else {
 			const flat = this.draftFlat();
 			const shot = this.host.shot();
@@ -867,16 +963,34 @@ export class SketchSession {
 	}
 	draftAway(): void {
 		this.draft.away();
+		// What is not there is not put back.
+		this.draftPast = [];
+		this.draftBack = [];
 		// What is drawn next is the hand's own again.
 		this.planes.free();
 		this.changed();
 	}
+	/** All steps off, or all on. */
 	draftSnap(): void {
-		this.draft.snap = !this.draft.snap;
+		const on = !this.draft.snap;
+		this.draftSet({ move: on, turn: on, line: on });
+		this.say(on ? "Drafting tools snap" : "Drafting tools go freely", STEP_SAID);
+	}
+	draftSet(ways: Partial<DraftWays>): void {
+		this.draft.set(ways);
+		this.changed();
+	}
+	/** Finer numbers, or coarser. */
+	draftSize(by: 1 | -1): void {
+		const was = this.draft.step();
+		this.draft.resize(by);
+		this.draftStepped(was);
 		this.changed();
 	}
 	private draftLetGo(): void {
 		this.draft.letGo();
+		this.draftStepped(this.draftWas);
+		this.draftWas = null;
 		this.host.redrawLine();
 	}
 	/** What a tool put down now lies on, in the middle of the view. */
@@ -1009,7 +1123,11 @@ export class SketchSession {
 	}
 
 	private drop(): void {
-		if (this.draft.isHeld) return this.draftLetGo();
+		if (this.draft.isHeld && this.draftWas) {
+			this.draft.goTo(this.draftWas);
+			this.draftWas = null;
+			return this.changed();
+		}
 		this.draft.letGo();
 		if (this.editing.isHeld) {
 			this.editing.drop();
@@ -2128,6 +2246,7 @@ export class SketchSession {
 		const next = host.place?.next(which);
 		const own = book.steppedAt(which);
 		const place = !!next && next.at > own;
+		if (this.stepDraft(which, Math.max(own, next?.at ?? -1))) return;
 		if (which === "undo" && (place || own >= 0)) {
 			const { asks } = this;
 			// What leaving Sculpt put in the place is this visit's too.
@@ -2198,6 +2317,7 @@ export class SketchSession {
 		else if (this.hands.look) this.look(false);
 		else if (this.open) this.setOpen(null);
 		else if (this.square) this.lookSquare();
+		else if (this.draft.isOut && draws(this.tool)) this.draftAway();
 		else if (this.tool === "edit" && this.editing.line) {
 			this.editSettled();
 			this.editing.pick(null);

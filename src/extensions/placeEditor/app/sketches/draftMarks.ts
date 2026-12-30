@@ -5,7 +5,10 @@ import {
 	type At,
 	DEGREE,
 	foot,
+	grips,
+	type Hold,
 	hinge,
+	insideOf,
 	knob,
 	outOf,
 	type Pose,
@@ -16,13 +19,15 @@ import {
 } from "../../../../core/sketches/drafting.js";
 import type { DraftSeen } from "./draft.js";
 
-const [GLASS, RIM, INK] = ["#a8def03d", "#c9ecf7", "#eaf7fc"];
+const [RIM, INK] = ["#c9ecf7", "#f2fbff"];
+/** Dark, so that its numbers can be read before the sky as well as before a cliff: how much so is one's own to say. */
+const GLASS = { clear: "#12344d47", soft: "#12344d85", full: "#12344dd1" } as const;
 const [WARM, KNOB, BLUE] = ["#ffd479", "#173a55", "#6cc4dc"];
 
 /** Draws `seen` with `pen`. `put`: where a place of the sheet is in the picture; null behind the camera. */
 export function drawDraft(
 	pen: CanvasRenderingContext2D,
-	{ kind, pose: t, sheet, lit, said }: DraftSeen,
+	{ kind, pose: t, sheet, lit, grip, start, glass: how, said }: DraftSeen,
 	put: (at: At) => readonly [number, number] | null,
 	saidAt: readonly [number, number] | null,
 ): void {
@@ -52,7 +57,7 @@ export function drawDraft(
 	const glass = (shape: readonly At[], hole?: readonly At[]) => {
 		if (!path(shape, true)) return;
 		if (hole) path(hole, true, t, false);
-		pen.fillStyle = GLASS;
+		pen.fillStyle = GLASS[how];
 		pen.fill("evenodd");
 		pen.strokeStyle = RIM;
 		pen.lineWidth = 1.4;
@@ -111,19 +116,19 @@ export function drawDraft(
 		const w = -ARM.wide;
 		glass([
 			...([
-				[ARM.long, 0],
+				[t.long, 0],
 				[0, 0],
-				[0, ARM.high],
+				[0, t.high],
 			] as const),
 			...([
-				[w, ARM.high],
+				[w, t.high],
 				[w, w],
-				[ARM.long, w],
+				[t.long, w],
 			] as const),
 		]);
 		ink();
-		ticks([0, 0], [1, 0], [0, -1], ARM.long);
-		ticks([0, 0], [0, 1], [-1, 0], ARM.high);
+		ticks([0, 0], [1, 0], [0, -1], t.long);
+		ticks([0, 0], [0, 1], [-1, 0], t.high);
 		round(turner.at, turner.r, angle(t.a), 0.85);
 		// Its head stands still, and says how far the arm is turned.
 		const [x, y] = outOf(t, turner.at);
@@ -143,28 +148,23 @@ export function drawDraft(
 	if (kind === "ruler" && turner) {
 		glass([
 			[0, 0],
-			[RULER.long, 0],
-			[RULER.long, RULER.wide],
+			[t.long, 0],
+			[t.long, RULER.wide],
 			[0, RULER.wide],
 		]);
 		ink();
-		ticks([0, 0], [1, 0], [0, 1], 12, 0.5);
+		ticks([0, 0], [1, 0], [0, 1], t.long - 2, 0.5);
 		round(turner.at, turner.r, angle(t.a), 0.4);
 	}
 	if (kind === "square" && turner) {
 		const [a, b] = squareSides(t);
-		const [w, l] = [1.5, Math.hypot(a, b)];
 		glass(
 			[
 				[0, 0],
 				[a, 0],
 				[0, b],
 			],
-			[
-				[w, w],
-				[a - (w * a) / b - (w * l) / b, w],
-				[w, b - (w * b) / a - (w * l) / a],
-			],
+			insideOf(t),
 		);
 		ink();
 		ticks([0, 0], [1, 0], [0, 1], t.slim ? 8 : 6, 0.42);
@@ -229,15 +229,118 @@ export function drawDraft(
 				[lit.o[0] + lit.d[0] * lit.hi, lit.o[1] + lit.d[1] * lit.hi],
 			);
 	}
-	if (said && saidAt) {
-		pen.font = "600 14px system-ui, sans-serif";
-		pen.textAlign = "left";
-		pen.textBaseline = "alphabetic";
-		pen.lineWidth = 4;
-		pen.lineJoin = "round";
-		pen.strokeStyle = "#0b1d2ee6";
-		pen.fillStyle = "#fff";
-		pen.strokeText(said.words, saidAt[0] + 16, saidAt[1] - 18);
-		pen.fillText(said.words, saidAt[0] + 16, saidAt[1] - 18);
+	for (const { hold, at } of grips(kind, t)) {
+		const own = put(outOf(t, at));
+		// The round ends say how they are turned: a mark by them says that they turn.
+		if (own && hold !== "turn" && hold !== "ray" && hold !== "open")
+			drawGrip(pen, own, hold, ways(put, t, at), grip === hold);
+		else if (own && grip === hold) {
+			pen.strokeStyle = WARM;
+			pen.lineWidth = 3;
+			pen.beginPath();
+			pen.arc(own[0], own[1], 17, 0, Math.PI * 2);
+			pen.stroke();
+		}
 	}
+	const from = start && put(start);
+	if (from) drawStart(pen, from);
+	const name = grip && !said ? GRIP_SAID[grip] : null;
+	const by = name ? grips(kind, t).find(({ hold }) => hold === grip) : null;
+	const beside = by && put(outOf(t, by.at));
+	if (name && beside) write(pen, name, beside);
+	if (said && saidAt) write(pen, said.words, saidAt);
+}
+
+type Put = (at: At) => readonly [number, number] | null;
+type Spot = readonly [number, number];
+const GRIP_SAID: Readonly<Record<Hold, string>> = {
+	move: "Move",
+	turn: "Turn",
+	ray: "Angle",
+	open: "Open",
+	long: "Length",
+	high: "Length",
+};
+/** The tool's own ways to the right and up at a place of it, on the page, 1 long. */
+function ways(put: Put, t: Pose, at: At): readonly [Spot, Spot] {
+	const o = put(outOf(t, at));
+	const way = ([x, y]: At, first: Spot): Spot => {
+		const p = put(outOf(t, [at[0] + x, at[1] + y]));
+		const [dx, dy] = o && p ? [p[0] - o[0], p[1] - o[1]] : first;
+		const l = Math.hypot(dx, dy);
+		return l > 1e-3 ? [dx / l, dy / l] : first;
+	};
+	return [way([0.2, 0], [1, 0]), way([0, 0.2], [0, -1])];
+}
+/** A grip: as large however far off the tool lies, as it is the hand's and not the tool's. */
+function drawGrip(
+	pen: CanvasRenderingContext2D,
+	[x, y]: Spot,
+	hold: Hold,
+	[right, up]: readonly [Spot, Spot],
+	on: boolean,
+): void {
+	pen.beginPath();
+	pen.arc(x, y, on ? 14 : 12, 0, Math.PI * 2);
+	pen.fillStyle = on ? WARM : KNOB;
+	pen.fill();
+	pen.lineWidth = 2;
+	pen.strokeStyle = on ? "#fff" : BLUE;
+	pen.stroke();
+	pen.strokeStyle = on ? "#10222f" : "#fff";
+	pen.lineCap = pen.lineJoin = "round";
+	const arrow = ([dx, dy]: Spot) => {
+		const [ex, ey] = [x + dx * 8, y + dy * 8];
+		pen.beginPath();
+		pen.moveTo(x, y);
+		pen.lineTo(ex, ey);
+		pen.moveTo(ex - dx * 3 - dy * 3, ey - dy * 3 + dx * 3);
+		pen.lineTo(ex, ey);
+		pen.lineTo(ex - dx * 3 + dy * 3, ey - dy * 3 - dx * 3);
+		pen.stroke();
+	};
+	const both = ([dx, dy]: Spot) => {
+		arrow([dx, dy]);
+		arrow([-dx, -dy]);
+	};
+	if (hold !== "high") both(right);
+	if (hold !== "long") both(up);
+}
+/** Where a line begun now would begin. */
+function drawStart(pen: CanvasRenderingContext2D, [x, y]: Spot): void {
+	pen.lineCap = "round";
+	for (const [wide, colour] of [
+		[5, "#0b1d2ecc"],
+		[2.4, WARM],
+	] as const) {
+		pen.lineWidth = wide;
+		pen.strokeStyle = colour;
+		pen.beginPath();
+		pen.arc(x, y, 7, 0, Math.PI * 2);
+		for (const [dx, dy] of [
+			[1, 0],
+			[-1, 0],
+			[0, 1],
+			[0, -1],
+		] as const) {
+			pen.moveTo(x + dx * 7, y + dy * 7);
+			pen.lineTo(x + dx * 13, y + dy * 13);
+		}
+		pen.stroke();
+	}
+	pen.beginPath();
+	pen.arc(x, y, 2, 0, Math.PI * 2);
+	pen.fillStyle = WARM;
+	pen.fill();
+}
+function write(pen: CanvasRenderingContext2D, words: string, [x, y]: Spot): void {
+	pen.font = "600 14px system-ui, sans-serif";
+	pen.textAlign = "left";
+	pen.textBaseline = "alphabetic";
+	pen.lineWidth = 4;
+	pen.lineJoin = "round";
+	pen.strokeStyle = "#0b1d2ee6";
+	pen.fillStyle = "#fff";
+	pen.strokeText(words, x + 16, y - 18);
+	pen.fillText(words, x + 16, y - 18);
 }

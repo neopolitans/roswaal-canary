@@ -1,6 +1,6 @@
 /**
- * A drafting tool laid in the place: the sheet it lies on, the hand that moves
- * it, and the line that runs along it. What each tool is stands in
+ * The drafting tools laid in the place: the sheet they lie on, the hand that
+ * moves one, and the line that runs along it. What each tool is stands in
  * `core/sketches/drafting.ts`. It is never part of the sketch, nor of a
  * picture or an export.
  */
@@ -13,18 +13,24 @@ import {
 	edgeAt,
 	type Hold,
 	holdSaid,
+	type Marks,
+	markAt,
 	outOf,
 	POSES,
 	type Pose,
 	pieceAt,
 	type Run,
+	rescaled,
 	runFrom,
 	runPlaces,
 	runSaid,
 	runTo,
+	sizeBy,
 	sizeFor,
+	startOf,
 } from "../../../../core/sketches/drafting.js";
 import { add, cross, dot, onPlane, sub, unit, type V3 } from "../shapes/strokes.js";
+import { type DraftWays, type Glass, keepWays, keptWays } from "./draftWays.js";
 
 /** A flat in the place: a place on it, the ways to the right and up, as one looks at it, and out of it to the eye. */
 export interface DraftSheet {
@@ -35,13 +41,18 @@ export interface DraftSheet {
 	/** Studs to a measure of the tool's. */
 	size: number;
 }
-/** What is drawn of it over the view. */
+/** What is drawn of one over the view. */
 export interface DraftSeen {
 	kind: DraftKind;
 	pose: Pose;
 	sheet: DraftSheet;
 	/** The edge a line begun here would run along. */
 	lit: Edge | null;
+	/** The grip the hand is on. */
+	grip: Hold | null;
+	/** Where on the sheet a line begun here would begin. */
+	start: At | null;
+	glass: Glass;
 	said: { at: V3; words: string } | null;
 }
 export interface DraftHost {
@@ -49,6 +60,15 @@ export interface DraftHost {
 	ray(x: number, y: number): V3;
 	/** Where a place is on the page. */
 	page(p: V3): readonly [number, number];
+	/** The ends and corners of what is drawn, which tools and lines are drawn to: none, where lines are not to join. */
+	marks?(): readonly V3[];
+}
+/** All of them as they lie, to go back to. */
+export interface DraftStep {
+	kind: DraftKind | null;
+	out: readonly DraftKind[];
+	sheet: DraftSheet | null;
+	poses: Readonly<Record<DraftKind, Pose>>;
 }
 
 /** How near an edge a pencil is on it, and a finger, in pixels. */
@@ -57,16 +77,29 @@ const REACH = { pen: 15, touch: 26 };
 const EDGE_ON = 0.08;
 /** How long its number stays once the hand has let go, in milliseconds. */
 const STAYS = 1100;
+/** A measure is so many pixels wide where a tool can be worked with: less, and it is a speck; more, and it is in one's face. */
+const WORKED = { least: 9, most: 150 };
+/** A mark is on the sheet where it is no further off it than this, in measures. */
+const ON_SHEET = 0.35;
+/** So far from the middle of the view, in measures, a tool that is taken again is brought there. */
+const NEAR_BY = 14;
 
 export class Draft {
+	/** The one in hand: of those that are out, the one touched last. */
 	kind: DraftKind | null = null;
-	snap = true;
+	out: DraftKind[] = [];
+	ways: DraftWays = keptWays();
 	private sheet: DraftSheet | null = null;
 	private readonly poses: Record<DraftKind, Pose> = { ...POSES };
+	/** Those that have had a place on this sheet. */
+	private readonly laid = new Set<DraftKind>();
 	private held: { hold: Hold; was: Pose; from: At } | null = null;
 	private run: Run | null = null;
-	private lit: Edge | null = null;
+	private over: { kind: DraftKind; lit: Edge | null; grip: Hold | null } | null = null;
+	private start: At | null = null;
 	private said: { at: V3; words: string; until: number } | null = null;
+	/** The marks that are on the sheet, and of what they were found. */
+	private marked: { of: readonly V3[]; on: DraftSheet; at: Marks } | null = null;
 
 	constructor(private readonly host: DraftHost) {}
 
@@ -80,6 +113,15 @@ export class Draft {
 	get plane(): DraftSheet | null {
 		return this.sheet;
 	}
+	/** Whether any of it goes by steps. */
+	get snap(): boolean {
+		const { move, turn, line } = this.ways;
+		return move || turn || line;
+	}
+	set(ways: Partial<DraftWays>): void {
+		this.ways = { ...this.ways, ...ways };
+		keepWays(this.ways);
+	}
 
 	/** Lays `kind` on the flat through `o` that faces `n`, `high` studs of it in the view; its up is as near the view's `up` as can be. */
 	lay(kind: DraftKind, flat: { o: V3; n: V3 }, up: V3, high: number): void {
@@ -89,23 +131,78 @@ export class Draft {
 		const x = unit(cross(y, n));
 		this.sheet = { o: [...flat.o] as unknown as V3, x, y, n, size: sizeFor(high) };
 		this.kind = kind;
-		this.poses[kind] = { ...POSES[kind], slim: this.poses[kind].slim };
-		this.lit = this.said = null;
+		this.out = [kind];
+		this.laid.clear();
+		this.put(kind, [0, 0]);
+		this.clear();
 	}
-	/** Another tool on the sheet that is there: in the middle of where the last one was. */
-	change(kind: DraftKind): void {
+	/** One as it is at first, about a place of the sheet. */
+	private put(kind: DraftKind, [x, y]: At): void {
+		const first = POSES[kind];
+		const by = (v: number) => Math.round(v * 2) / 2;
+		const { slim } = this.poses[kind];
+		this.poses[kind] = { ...first, slim, x: first.x + by(x), y: first.y + by(y) };
+		this.laid.add(kind);
+	}
+	private clear(): void {
+		this.over = this.start = this.said = null;
+	}
+	/** Another tool on the sheet that is there: where it lay, or by `middle`, the middle of the view, where that is far from there. Those that are out stay beside it, if they are to. */
+	change(kind: DraftKind, middle: At | null = null): void {
 		if (kind === "square" && this.kind === kind)
 			this.poses.square = { ...this.poses.square, slim: !this.poses.square.slim };
+		else {
+			const { x, y } = this.poses[kind];
+			const off = middle ? Math.hypot(x - middle[0], y - middle[1]) : 0;
+			if (!this.out.includes(kind) && (!this.laid.has(kind) || off > NEAR_BY))
+				this.put(kind, middle ?? [0, 0]);
+		}
 		this.kind = kind;
-		this.lit = this.said = null;
+		this.out = this.ways.keeps ? [...this.out.filter((one) => one !== kind), kind] : [kind];
+		this.clear();
 	}
-	away(): void {
-		this.kind = null;
-		this.held = this.run = this.lit = this.said = null;
+	/** One is put away, and those beside it stay; without one, all of them. */
+	away(kind?: DraftKind): void {
+		this.out = kind ? this.out.filter((one) => one !== kind) : [];
+		this.kind = this.out.at(-1) ?? null;
+		this.held = this.run = null;
+		this.clear();
+	}
+	/** Finer numbers on it, or coarser. */
+	resize(by: 1 | -1): void {
+		const { sheet } = this;
+		if (!sheet) return;
+		const size = sizeBy(sheet.size, by);
+		for (const kind of Object.keys(this.poses) as DraftKind[])
+			this.poses[kind] = rescaled(this.poses[kind], sheet.size, size);
+		this.sheet = { ...sheet, size };
+		this.clear();
+	}
+
+	/** All of it as it is now; and back to how it was. */
+	step(): DraftStep {
+		const { kind, out, sheet, poses } = this;
+		return { kind, out: [...out], sheet, poses: { ...poses } };
+	}
+	goTo({ kind, out, sheet, poses }: DraftStep): void {
+		this.held = this.run = null;
+		this.kind = kind;
+		this.out = [...out];
+		this.sheet = sheet;
+		Object.assign(this.poses, poses);
+		this.clear();
+	}
+	/** Whether it lies otherwise than it did at `step`. */
+	isMoved(step: DraftStep): boolean {
+		return this.sheet !== step.sheet || this.out.some((one) => this.poses[one] !== step.poses[one]);
 	}
 
 	private get pose(): Pose {
 		return this.poses[this.kind as DraftKind];
+	}
+	/** Those that are out, the one in hand first. */
+	private get all(): DraftKind[] {
+		return this.kind ? [this.kind, ...this.out.filter((one) => one !== this.kind)] : [];
 	}
 	/** Where a place of the page is on the sheet, and how far the hand reaches there; null off it. */
 	private under(x: number, y: number, touch: boolean): { at: At; reach: number } | null {
@@ -127,6 +224,13 @@ export class Draft {
 		);
 		return { at, reach: (touch ? REACH.touch : REACH.pen) / Math.max(1e-3, wide) };
 	}
+	/** Where the middle of the page is on the sheet, where the sheet can be worked on as it is seen now. */
+	middleOf(x: number, y: number): At | null {
+		const here = this.under(x, y, false);
+		if (!here) return null;
+		const wide = REACH.pen / here.reach;
+		return wide > WORKED.least && wide < WORKED.most ? here.at : null;
+	}
 	private world([u, v]: At): V3 {
 		const { o, x, y, size } = this.sheet as DraftSheet;
 		return add(add(o, x, u * size), y, v * size);
@@ -134,45 +238,78 @@ export class Draft {
 	private say(at: At, words: string): void {
 		this.said = words ? { at: this.world(at), words, until: Number.POSITIVE_INFINITY } : null;
 	}
-
-	/** A press there: "held" by a piece of the tool, "run" for a line along it, or null for neither. */
-	press(x: number, y: number, touch: boolean): "held" | "run" | null {
-		const { kind } = this;
-		const here = kind && this.under(x, y, touch);
-		if (!kind || !here) return null;
-		const { at, reach } = here;
-		const piece = pieceAt(kind, this.pose, at, reach);
-		this.lit = null;
-		if (piece && piece !== "draw") {
-			this.held = { hold: piece, was: this.pose, from: at };
-			return "held";
+	/** The marks there are on the sheet. */
+	private get marks(): Marks {
+		const { sheet, marked } = this;
+		const of = this.host.marks?.() ?? [];
+		if (!sheet || of.length === 0) return [];
+		if (marked?.of === of && marked.on === sheet) return marked.at;
+		const at: At[] = [];
+		for (const p of of) {
+			const d = sub(p, sheet.o);
+			if (Math.abs(dot(d, sheet.n)) < ON_SHEET * sheet.size)
+				at.push([dot(d, sheet.x) / sheet.size, dot(d, sheet.y) / sheet.size]);
 		}
-		this.run = runFrom(kind, this.pose, at, reach, this.snap);
-		return this.run && "run";
+		this.marked = { of, on: sheet, at };
+		return at;
 	}
-	/** Whether a press there would take hold of it: a finger's drag moves the view anywhere else. */
+
+	/** A press there: "held" by a piece of a tool, "run" for a line along one, "mark" for one of the hand's own that begins on a mark, or null for none of them. `other`: by steps where it goes freely, and freely where it goes by steps. */
+	press(x: number, y: number, touch: boolean, other = false): "held" | "run" | "mark" | null {
+		const here = this.under(x, y, touch);
+		if (!here) return null;
+		const { at, reach } = here;
+		this.over = this.start = null;
+		for (const kind of this.all) {
+			const piece = pieceAt(kind, this.poses[kind], at, reach);
+			if (piece && piece !== "draw") {
+				this.kind = kind;
+				this.held = { hold: piece, was: this.pose, from: at };
+				return "held";
+			}
+			const run = runFrom(kind, this.poses[kind], at, reach, this.ways.line !== other, this.marks);
+			if (!run) continue;
+			this.kind = kind;
+			this.run = run;
+			return "run";
+		}
+		this.start = markAt(this.marks, at, reach);
+		return this.start && "mark";
+	}
+	/** Where a line begins that begins on a mark. */
+	get begins(): V3 | null {
+		return this.start && this.world(this.start);
+	}
+	/** Whether a press there would take hold of one: a finger's drag moves the view anywhere else. */
 	takes(x: number, y: number): boolean {
-		const { kind } = this;
-		const here = kind && this.under(x, y, true);
-		const piece = here && pieceAt(kind, this.pose, here.at, here.reach);
-		return !!piece && piece !== "draw";
+		const here = this.under(x, y, true);
+		if (!here) return false;
+		return this.all.some((kind) => {
+			const piece = pieceAt(kind, this.poses[kind], here.at, here.reach);
+			return !!piece && piece !== "draw";
+		});
 	}
 
 	/** The hand that holds it goes to a place of the page. */
-	drag(x: number, y: number): void {
-		const { kind, held, sheet } = this;
+	drag(x: number, y: number, other = false): void {
+		const { kind, held, sheet, ways } = this;
 		const here = kind && held && sheet && this.under(x, y, false);
 		if (!here) return;
-		const pose = dragged(held.was, held.hold, held.from, here.at, this.snap);
+		const snap = (held.hold === "move" ? ways.move : held.hold === "open" || ways.turn) !== other;
+		const to = { kind, marks: this.marks, reach: here.reach };
+		const pose = dragged(held.was, held.hold, held.from, here.at, snap, to);
 		this.poses[kind] = pose;
 		this.say(here.at, holdSaid(held.hold, pose, sheet.size));
 	}
 	/** The line along it with the hand there now: its places in the world. */
-	along(x: number, y: number): V3[] | null {
+	along(x: number, y: number, other = false): V3[] | null {
 		const { kind, sheet } = this;
 		const here = kind && this.run && sheet && this.under(x, y, false);
 		if (here && this.run) {
-			this.run = runTo(kind, this.run, here.at, this.snap);
+			this.run = runTo(
+				...([kind, this.run, here.at, this.ways.line !== other] as const),
+				...([this.marks, here.reach] as const),
+			);
 			// Its legs go round with it.
 			if (kind === "compass") this.poses.compass = { ...this.run.t, a: this.run.t.a + this.run.to };
 		}
@@ -187,25 +324,49 @@ export class Draft {
 	}
 	/** The hand let go. */
 	letGo(now = performance.now()): void {
-		this.held = this.run = null;
+		this.held = this.run = this.start = null;
 		if (this.said) this.said.until = now + STAYS;
 	}
-	/** The pointer is over it, with nothing pressed. */
+	/** The pointer is over it, with nothing pressed: what a press would take hold of, or where a line would begin. */
 	hover(x: number, y: number): void {
-		const { kind } = this;
-		const here = kind && this.under(x, y, false);
-		this.lit = null;
-		if (!kind || !here || pieceAt(kind, this.pose, here.at, here.reach)) return;
-		this.lit = edgeAt(kind, this.pose, here.at, here.reach)?.edge ?? null;
+		const here = this.under(x, y, false);
+		this.over = this.start = null;
+		if (!here) return;
+		const { at, reach } = here;
+		for (const kind of this.all) {
+			const pose = this.poses[kind];
+			const piece = pieceAt(kind, pose, at, reach);
+			if (piece) {
+				this.over = { kind, lit: null, grip: piece === "draw" ? null : piece };
+				return;
+			}
+			const run = runFrom(kind, pose, at, reach, this.ways.line, this.marks);
+			if (!run) continue;
+			this.over = { kind, lit: edgeAt(kind, pose, at, reach)?.edge ?? null, grip: null };
+			this.start = startOf(run);
+			return;
+		}
+		this.start = markAt(this.marks, at, reach);
 	}
 
-	/** What there is to draw of it now, and whether its number is still to go. */
-	seen(now = performance.now()): { what: DraftSeen; goes: boolean } | null {
-		const { kind, sheet, said, lit } = this;
-		if (!kind || !sheet) return null;
+	/** What there is to draw of them now, the one in hand and those beside it, and whether its number is still to go. */
+	seen(now = performance.now()): { what: DraftSeen; beside: DraftSeen[]; goes: boolean } | null {
+		const { kind: own, sheet, said, over, held, start } = this;
+		if (!own || !sheet) return null;
 		if (said && now > said.until) this.said = null;
+		const one = (kind: DraftKind): DraftSeen => ({
+			kind,
+			pose: this.poses[kind],
+			sheet,
+			lit: over?.kind === kind ? over.lit : null,
+			grip: held && kind === own ? held.hold : over?.kind === kind ? over.grip : null,
+			start: kind === own && !held && !this.run ? start : null,
+			glass: this.ways.glass,
+			said: kind === own ? this.said : null,
+		});
 		return {
-			what: { kind, pose: this.pose, sheet, lit, said: this.said },
+			what: one(own),
+			beside: this.all.slice(1).map(one),
 			goes: this.said !== null && this.said.until !== Number.POSITIVE_INFINITY,
 		};
 	}

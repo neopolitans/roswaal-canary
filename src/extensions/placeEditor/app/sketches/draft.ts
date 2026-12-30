@@ -5,6 +5,7 @@
  * picture or an export.
  */
 
+import { orientationOf, rotationOf } from "../../../../core/rbx/edit.js";
 import {
 	type At,
 	type DraftKind,
@@ -15,6 +16,7 @@ import {
 	freePlace,
 	type Hold,
 	holdSaid,
+	isAround,
 	keysOf,
 	type Marks,
 	markAt,
@@ -48,7 +50,7 @@ import type { Target } from "../shapes/picking.js";
 import { add, cross, dot, onPlane, sub, unit, type V3 } from "../shapes/strokes.js";
 import { handleReach } from "../viewport/handleDrag.js";
 import type { HandleBuilder } from "../viewport/handles.js";
-import { type DraftMode, draftGone, draftProbe, draftTarget } from "./draftHandles.js";
+import { type DraftMode, draftGone, draftProbe, draftTarget, draftTurned } from "./draftHandles.js";
 import { type DraftWays, type Glass, keepWays, keptWays } from "./draftWays.js";
 
 /** A flat in the place: a place on it, the ways to the right and up, as one looks at it, and out of it to the eye. */
@@ -233,8 +235,8 @@ export class Draft {
 	/** The one in hand laid there anew, as long and as far open as it is. */
 	bring(flat: { o: V3; n: V3 }, up: V3, high: number): void {
 		if (!this.kind) return;
-		const { long, high: tall, r, ray } = this.pose;
-		this.lay(this.kind, flat, up, high, { long, high: tall, r, ray });
+		const { long, high: tall, r, ray, swing } = this.pose;
+		this.lay(this.kind, flat, up, high, { long, high: tall, r, ray, swing });
 	}
 	private sheetOf(flat: { o: V3; n: V3 }, up: V3, size: number): DraftSheet {
 		const toEye = sub(this.host.eye(), flat.o);
@@ -269,8 +271,8 @@ export class Draft {
 	private put(kind: DraftKind, [x, y]: At, as?: Partial<Pose>): void {
 		const first = POSES[kind];
 		const by = (v: number) => Math.round(v * 2) / 2;
-		const { slim } = this.poses[kind];
-		const own = { ...first, slim, ...as, x: first.x + by(x), y: first.y + by(y) };
+		const { slim, full } = this.poses[kind];
+		const own = { ...first, slim, full, ...as, x: first.x + by(x), y: first.y + by(y) };
 		// On none of those that are out.
 		const there = this.out.filter((one) => one !== kind).flatMap((one) => this.roomOn(kind, one));
 		this.poses[kind] = freePlace(kind, own, there, this.viewed(), this.sheet?.size);
@@ -327,19 +329,57 @@ export class Draft {
 	}
 	/** One is put away, and those beside it stay; without one, all of them. */
 	away(kind?: DraftKind): void {
+		// Each is its first form when it is next taken.
+		for (const one of kind ? [kind] : this.out)
+			this.poses[one] = { ...this.poses[one], slim: false, full: false };
 		this.out = kind ? this.out.filter((one) => one !== kind) : [];
 		this.kind = this.out.at(-1) ?? null;
 		this.held = this.run = this.way = null;
 		this.clear();
 	}
-	get isSlim(): boolean {
-		return this.poses.square.slim;
+	/** Whether one that has a second form has that: the right angle of 30 and 60 degrees, the protractor all the way round. */
+	isSecond(kind: DraftKind): boolean {
+		const { slim, full } = this.poses[kind];
+		return kind === "square" ? slim : kind === "protractor" ? full : true;
 	}
-	/** The right angle that is out is the other one. */
-	flip(): void {
-		this.poses.square = { ...this.poses.square, slim: !this.poses.square.slim };
-		this.kind = "square";
+	/** One that is out is its other form. */
+	flip(kind: DraftKind): void {
+		const pose = this.poses[kind];
+		const ray = pose.full && pose.ray > Math.PI ? pose.ray - Math.PI : pose.ray;
+		this.poses[kind] =
+			kind === "square" ? { ...pose, slim: !pose.slim } : { ...pose, full: !pose.full, ray };
+		this.kind = kind;
 		this.clear();
+	}
+	/** The one in hand's own turn in the place, in degrees about X, Y and Z, as a part's Orientation is. */
+	get turned(): readonly [number, number, number] | null {
+		const { target } = this;
+		if (!target) return null;
+		const [x, y, n] = target.own;
+		const at = orientationOf([x[0], y[0], n[0], x[1], y[1], n[1], x[2], y[2], n[2]]);
+		return at.map((v) => Math.round(v * 100) / 100 + 0) as [number, number, number];
+	}
+	/** Turned so, about where its handles are. Within its sheet it is its own degrees that change. */
+	turnTo(to: readonly [number, number, number]): void {
+		const { kind, target, sheet } = this;
+		if (!kind || !target || !sheet) return;
+		const r = rotationOf(to);
+		const own = [0, 1, 2].map((i): V3 => [r[i], r[3 + i], r[6 + i]]);
+		const turn = { target, grip: { kind: "ring", axis: this.isLevelWith(own[2]) ? 2 : 0 } as Grip };
+		const gone = draftTurned(kind, { pose: this.pose, sheet }, turn, own);
+		this.poses[kind] = gone.pose;
+		this.sheet = gone.sheet;
+	}
+	private isLevelWith(n: V3): boolean {
+		return !!this.sheet && dot(this.sheet.n, n) > 1 - 1e-9;
+	}
+	/** The arm's rulers at an angle to each other, in degrees: the second goes, and the first stays. */
+	swingTo(degrees: number): void {
+		const swing = (Math.max(0, Math.min(180, degrees)) * Math.PI) / 180;
+		this.poses.arm = { ...this.poses.arm, swing };
+	}
+	get swing(): number {
+		return Math.round((this.poses.arm.swing * 180) / Math.PI);
 	}
 	/** Finer numbers on the one in hand, or coarser. */
 	resize(by: 1 | -1): void {
@@ -875,7 +915,7 @@ export class Draft {
 		const [a, b] = [met.other, next.s].map((s) => host.page(this.world(placeOf(edge, t, s), on)));
 		if (Math.hypot(a[0] - b[0], a[1] - b[1]) > most) return null;
 		// The compass counts round from where it was begun, and further than once.
-		if (kind !== "compass") return met;
+		if (!isAround(run.edge)) return met;
 		const by = met.s - run.to;
 		return { ...met, s: run.to + by - Math.round(by / ALL_ROUND) * ALL_ROUND };
 	}

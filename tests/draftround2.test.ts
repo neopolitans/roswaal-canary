@@ -254,9 +254,9 @@ describe("on the sheet", () => {
 	it("the right angle is the other one at a second press, and is away at the third", () => {
 		const own = open(null, "air");
 		own.session.draftWith("square");
-		expect(own.session.draft.isSlim).toBe(false);
+		expect(own.session.draft.isSecond("square")).toBe(false);
 		own.session.draftWith("square");
-		expect(own.session.draft.isSlim).toBe(true);
+		expect(own.session.draft.isSecond("square")).toBe(true);
 		own.session.draftWith("square");
 		expect(own.session.getState().draft).toBeNull();
 	});

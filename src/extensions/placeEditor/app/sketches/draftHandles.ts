@@ -12,6 +12,7 @@ import {
 	bigOf,
 	type DraftKind,
 	holdSaid,
+	knob,
 	LENGTHS,
 	outOf,
 	type Pose,
@@ -29,10 +30,10 @@ export type DraftMode = "move" | "turn" | "size";
 export const DRAFT_MODES: readonly DraftMode[] = ["move", "turn", "size"];
 
 /** Where they stand, in the tool's own measure: beside its edges, so that no arrow lies where a line is drawn. */
-function standsAt(kind: DraftKind): At {
+function standsAt(kind: DraftKind, pose: Pose): At {
 	switch (kind) {
 		case "arm":
-			return [-1.75, -1.75];
+			return knob(kind, pose)?.at ?? [0, 0];
 		case "ruler":
 			return [-1.5, RULER.wide / 2];
 		case "square":
@@ -65,7 +66,7 @@ export function draftTarget(kind: DraftKind, pose: Pose, sheet: DraftSheet): Tar
 	const all = [true, true, true];
 	return {
 		...{ level: "shape", picked: null, flat: false },
-		at: placeOn(sheet, outOf(pose, standsAt(kind))),
+		at: placeOn(sheet, outOf(pose, standsAt(kind, pose))),
 		...{ axes, own: axes, moves: all, turns: all },
 		sizes: [0, 1, 2].map((i) => i < LONGER[kind].length),
 	};
@@ -83,6 +84,36 @@ export function draftProbe({ at, own }: Target): PathShape {
 	return { type: "path", pts, face: [0, 1, 0], s: PATH_STYLE, o, r: [x, y, z], piv: [0, 0, 0] };
 }
 
+/** Its corner turned about its handles by `a`, and `by` times as far from them. */
+function about(kind: DraftKind, pose: Pose, a: number, by: number): { x: number; y: number } {
+	const middle = outOf(pose, standsAt(kind, pose));
+	const [u, v] = [(pose.x - middle[0]) * by, (pose.y - middle[1]) * by];
+	const [c, s] = [Math.cos(a), Math.sin(a)];
+	return { x: middle[0] + u * c - v * s, y: middle[1] + u * s + v * c };
+}
+/**
+ * How it lies once its own ways are `ways`, about its handles. By the ring
+ * that lies in its sheet it is its own degrees that change; else the sheet
+ * leans, and it lies there as it did.
+ */
+export function draftTurned(
+	kind: DraftKind,
+	{ pose, sheet }: { pose: Pose; sheet: DraftSheet },
+	{ target, grip }: { target: Target; grip: Grip },
+	ways: readonly V3[],
+): { pose: Pose; sheet: DraftSheet } {
+	const { x, y, n } = sheet;
+	if (grip.kind === "ring" && grip.axis === 2) {
+		const a = Math.atan2(dot(ways[0], y), dot(ways[0], x));
+		return { pose: { ...pose, ...about(kind, pose, a - pose.a, 1), a: whole(a) }, sheet };
+	}
+	const turned = (d: V3): V3 =>
+		target.own.reduce<V3>((sum, axis, i) => add(sum, ways[i], dot(d, axis)), [0, 0, 0]);
+	const o = add(target.at, turned(sub(sheet.o, target.at)));
+	const next = { x: unit(turned(x)), y: unit(turned(y)), n: unit(turned(n)) };
+	return { pose, sheet: { ...sheet, ...next, o } };
+}
+
 /** How it lies once a handle has gone `to`, from how it lay when that was taken. `snap`: its marks and its lengths stay plain numbers. */
 export function draftGone(
 	kind: DraftKind,
@@ -96,13 +127,6 @@ export function draftGone(
 	const ways = ends.map((p) => sub(p, o));
 	const { pose, sheet } = was;
 	const { x, y, n, size } = sheet;
-	const middle = outOf(pose, standsAt(kind));
-	/** Its corner turned about the handles by `a`, and `by` times as far from them. */
-	const about = (a: number, by: number): { x: number; y: number } => {
-		const [u, v] = [(pose.x - middle[0]) * by, (pose.y - middle[1]) * by];
-		const [c, s] = [Math.cos(a), Math.sin(a)];
-		return { x: middle[0] + u * c - v * s, y: middle[1] + u * s + v * c };
-	};
 	if (mode === "move") {
 		const by = sub(o, target.at);
 		const out = dot(by, n);
@@ -113,16 +137,9 @@ export function draftGone(
 		};
 	}
 	if (mode === "turn") {
-		if (grip.kind === "ring" && grip.axis === 2) {
-			const a = Math.atan2(dot(ways[0], y), dot(ways[0], x));
-			const turned = { ...pose, ...about(a - pose.a, 1), a: whole(a) };
-			return { pose: turned, sheet, said: holdSaid("turn", turned, size) };
-		}
-		const turned = (d: V3): V3 =>
-			target.own.reduce<V3>((sum, axis, i) => add(sum, ways[i], dot(d, axis)), [0, 0, 0]);
-		const o2 = add(target.at, turned(sub(sheet.o, target.at)));
-		const next = { x: unit(turned(x)), y: unit(turned(y)), n: unit(turned(n)) };
-		return { pose, sheet: { ...sheet, ...next, o: o2 }, said: to.said };
+		const gone = draftTurned(kind, was, { target, grip }, ways);
+		const isOwn = grip.kind === "ring" && grip.axis === 2;
+		return { ...gone, said: isOwn ? holdSaid("turn", gone.pose, size) : to.said };
 	}
 	const axis = grip.kind === "arrow" ? grip.axis : -1;
 	const longer = axis < 0 ? null : LONGER[kind][axis];
@@ -135,6 +152,6 @@ export function draftGone(
 		return { pose: next, sheet, said: holdSaid(longer === "r" ? "open" : longer, next, size) };
 	}
 	const big = bigOf(pose.big * times, size, snap);
-	const next = { ...pose, ...about(0, big / pose.big), big };
+	const next = { ...pose, ...about(kind, pose, 0, big / pose.big), big };
 	return { pose: next, sheet, said: holdSaid("big", next, size) };
 }

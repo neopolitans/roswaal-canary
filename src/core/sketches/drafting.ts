@@ -33,6 +33,10 @@ export interface Pose {
 	r: number;
 	/** The right angle with two sides alike, or the one of 30 and 60 degrees. */
 	slim: boolean;
+	/** The angle between the arm's two rulers, from shut to one straight line. */
+	swing: number;
+	/** The protractor all the way round, and not half of it. */
+	full: boolean;
 	/** How long the ruler is, or the arm's two are. */
 	long: number;
 	high: number;
@@ -48,12 +52,25 @@ export const POSES: Readonly<Record<DraftKind, Pose>> = {
 	compass: { ...pose(0, 0), a: Math.PI / 9 },
 };
 function pose(x: number, y: number): Pose {
-	return { x, y, a: 0, ray: 0, r: 4, slim: false, long: LONG, high: HIGH, big: 1 };
+	const own = { swing: Math.PI / 2, full: false, slim: false };
+	return { x, y, a: 0, ray: 0, r: 4, ...own, long: LONG, high: HIGH, big: 1 };
 }
 
 /** How wide the arm's rulers are, and the ruler. */
 export const ARM = { wide: 1.4 };
 export const RULER = { wide: 1.5 };
+/** The arm's second ruler: the way it goes from the corner, and the way out to its outer side. */
+export function secondOf({ swing }: Pose): { along: At; out: At } {
+	const [c, s] = [Math.cos(swing), Math.sin(swing)];
+	// To the last digit where it is square.
+	const [x, y] = [Math.abs(c) < 1e-12 ? 0 : c, Math.abs(s) < 1e-12 ? 0 : s];
+	return { along: [x, y], out: [-y || 0, x] };
+}
+/** A place of the second ruler: so far along it, and so far out. */
+export function onSecond(t: Pose, s: number, off: number): At {
+	const { along, out } = secondOf(t);
+	return [along[0] * s + out[0] * off, along[1] * s + out[1] * off];
+}
 /** The shortest and the longest a ruler is pulled to. */
 export const LENGTHS = { least: 4, most: 80 };
 export const ROUND = { r: 5, hand: 7.6 };
@@ -91,7 +108,7 @@ export function edges(kind: DraftKind, t: Pose): Edge[] {
 	const line = (o: At, d: At, lo: number, hi: number): Edge => ({ o, d, lo, hi });
 	switch (kind) {
 		case "arm":
-			return [line([0, 0], [1, 0], 0, t.long), line([0, 0], [0, 1], 0, t.high)];
+			return [line([0, 0], [1, 0], 0, t.long), line([0, 0], secondOf(t).along, 0, t.high)];
 		case "ruler":
 			return [
 				line([0, 0], [1, 0], 0, t.long),
@@ -111,6 +128,12 @@ export function edges(kind: DraftKind, t: Pose): Edge[] {
 			];
 		}
 		case "protractor":
+			if (t.full)
+				return [
+					line([0, 0], [Math.cos(t.ray), Math.sin(t.ray)], 0, ROUND.hand - 0.6),
+					{ round: ROUND.r },
+					{ round: OPENING.r },
+				];
 			return [
 				line([0, 0], [1, 0], -ROUND.r, ROUND.r),
 				line([0, 0], [Math.cos(t.ray), Math.sin(t.ray)], 0, ROUND.hand - 0.6),
@@ -148,12 +171,20 @@ export function hinge(t: Pose): At {
 	return outOf(t, [t.r / 2, h]);
 }
 export const foot = (t: Pose): At => outOf(t, [t.r, 0]);
+/** How far its round head is from the arm's corner. */
+const HEAD = 1.75 * Math.SQRT2;
 /** The round end one turns it by, in its own measure, and how large that is. */
 export function knob(kind: DraftKind, t: Pose): { at: At; r: number } | null {
-	if (kind === "arm") return { at: [-1.75, -1.75], r: 1.6 };
+	if (kind === "arm") {
+		// Out of the corner, midway between its rulers.
+		const a = t.swing / 2 + Math.PI;
+		return { at: [Math.cos(a) * HEAD, Math.sin(a) * HEAD], r: 1.6 };
+	}
 	if (kind === "ruler") return { at: [t.long - 0.9, RULER.wide / 2], r: 0.62 };
 	if (kind === "square") return { at: [squareSides(t)[0] * 0.68, 0.75], r: 0.55 };
-	return kind === "protractor" ? { at: [1.1 - ROUND.r, 0.75], r: 0.55 } : null;
+	if (kind !== "protractor") return null;
+	// Clear of its numbers.
+	return { at: t.full ? [-3.1, 0.83] : [1.1 - ROUND.r, 0.75], r: 0.55 };
 }
 
 /**
@@ -169,7 +200,9 @@ export function grips(kind: DraftKind, t: Pose): { hold: Hold; at: At }[] {
 		case "arm":
 			own.push({ hold: "move", at: [1, -ARM.wide / 2] });
 			own.push({ hold: "long", at: [t.long + 0.7, -ARM.wide / 2] });
-			own.push({ hold: "high", at: [-ARM.wide / 2, t.high + 0.7] });
+			own.push({ hold: "high", at: onSecond(t, t.high + 0.7, ARM.wide / 2) });
+			own.push({ hold: "swingA", at: [t.long - 0.9, -ARM.wide / 2] });
+			own.push({ hold: "swingB", at: onSecond(t, t.high - 0.9, ARM.wide / 2) });
 			break;
 		case "ruler":
 			own.push({ hold: "move", at: [1, RULER.wide / 2] });
@@ -204,11 +237,16 @@ export function keysOf(kind: DraftKind, t: Pose): At[] {
 
 function inside(kind: DraftKind, t: Pose, [x, y]: At): boolean {
 	switch (kind) {
-		case "arm":
+		case "arm": {
+			const { along, out } = secondOf(t);
+			const [s, off] = [x * along[0] + y * along[1], x * out[0] + y * out[1]];
 			return (
-				(x > -ARM.wide && x < t.long && y < 0 && y > -ARM.wide) ||
-				(y > -ARM.wide && y < t.high && x < 0 && x > -ARM.wide)
+				(x > 0 && x < t.long && y < 0 && y > -ARM.wide) ||
+				(s > 0 && s < t.high && off > 0 && off < ARM.wide) ||
+				// Round their corner.
+				(Math.hypot(x, y) < ARM.wide && y < 0 && s < 0)
 			);
+		}
 		case "ruler":
 			return x > 0 && x < t.long && y > 0 && y < RULER.wide;
 		case "square": {
@@ -220,9 +258,9 @@ function inside(kind: DraftKind, t: Pose, [x, y]: At): boolean {
 		default:
 			return (
 				kind === "protractor" &&
-				y > 0 &&
+				(t.full || y > 0) &&
 				Math.hypot(x, y) < ROUND.r &&
-				!(y > OPENING.y && Math.hypot(x, y) < OPENING.r)
+				!((t.full || y > OPENING.y) && Math.hypot(x, y) < OPENING.r)
 			);
 	}
 }
@@ -261,6 +299,8 @@ export const edgeAt = (
 	reach: number,
 ): { edge: Edge; s: number } | null => edgesAt(kind, t, at, reach)[0] ?? null;
 
+/** One that goes all the way round, and round again. */
+export const isAround = (edge: Edge): boolean => "round" in edge && edge.lo === undefined;
 /** The angle at which a place is nearest to a round edge. */
 export function angleOn({ lo, hi }: { lo?: number; hi?: number }, x: number, y: number): number {
 	const a = Math.atan2(y, x);
@@ -326,7 +366,7 @@ function markOn(edge: Edge, t: Pose, s: number, marks: Marks, reach: number): nu
 	return best;
 }
 
-export type Hold = "move" | "turn" | "ray" | "open" | "long" | "high";
+export type Hold = "move" | "turn" | "ray" | "open" | "long" | "high" | "swingA" | "swingB";
 /** The grip nearest to a place, near enough to be meant. */
 export function gripAt(kind: DraftKind, t: Pose, at: At, reach: number): Hold | null {
 	const own = into(t, at);
@@ -388,12 +428,25 @@ export function dragged(
 			return { ...was, a: whole(met ?? turnOf(a, snap)) };
 		}
 		case "ray": {
+			if (was.full) return { ...was, ray: whole(turnOf(Math.atan2(y, x), snap)) };
 			const a = y < 0 ? (x < 0 ? Math.PI : 0) : Math.atan2(y, x);
 			return { ...was, ray: Math.max(0, Math.min(Math.PI, turnOf(a, snap))) };
 		}
+		// One ruler goes round the corner, and the other stays where it is.
+		case "swingA":
+		case "swingB": {
+			const by = angle(at) - angle(from);
+			const turn = by - Math.round(by / TURN) * TURN;
+			const second = was.a + was.swing;
+			const to = hold === "swingB" ? was.swing + turn : was.swing - turn;
+			const swing = Math.max(0, Math.min(Math.PI, turnOf(to, snap)));
+			return hold === "swingB" ? { ...was, swing } : { ...was, swing, a: whole(second - swing) };
+		}
 		case "long":
 		case "high": {
-			const [now, off] = hold === "long" ? [x, into(was, from)[0]] : [y, into(was, from)[1]];
+			const { along } = secondOf(was);
+			const far = ([u, v]: At) => (hold === "long" ? u : u * along[0] + v * along[1]);
+			const [now, off] = [far([x, y]), far(into(was, from))];
 			const long = stepOf(was[hold] + now - off, true);
 			return { ...was, [hold]: Math.max(LENGTHS.least, Math.min(LENGTHS.most, long)) };
 		}
@@ -437,7 +490,7 @@ function laidOn(kind: DraftKind, t: Pose, marks: Marks, reach: number): Pose | n
 }
 /** The angle at which an edge that goes out from its corner is through a mark, near the one it has. */
 function turnedTo(kind: DraftKind, t: Pose, marks: Marks, reach: number): number | null {
-	const ways = kind === "arm" || kind === "square" ? [0, Math.PI / 2] : [0];
+	const ways = kind === "arm" ? [0, t.swing] : kind === "square" ? [0, Math.PI / 2] : [0];
 	let best: number | null = null;
 	let least = (reach / t.big) * 0.6;
 	for (const one of marks) {
@@ -473,7 +526,8 @@ export function runFrom(
 	}));
 	if (near.length === 0) return null;
 	const [{ edge, s }] = near;
-	const run: Run = { edge, t: { ...t }, from: s, to: s, last: 0, sum: 0 };
+	// Round and round is counted by the hand's own angle.
+	const run: Run = { edge, t: { ...t }, from: s, to: s, last: t.a + s, sum: s };
 	return near.length > 1 ? { ...run, or: near, reach } : run;
 }
 /** Where on the sheet it begins. */
@@ -488,10 +542,11 @@ export function runTo(
 	reach = 0,
 ): Run {
 	const { edge, t } = run;
-	if (kind === "compass") {
+	if (!run.or && isAround(edge)) {
 		const a = Math.atan2(at[1] - t.y, at[0] - t.x);
 		const by = a - run.last;
-		const sum = Math.max(-TURN, Math.min(TURN, run.sum + by - Math.round(by / TURN) * TURN));
+		const all = run.sum + by - Math.round(by / TURN) * TURN;
+		const sum = Math.max(run.from - TURN, Math.min(run.from + TURN, all));
 		return { ...run, last: a, sum, to: turnOf(sum, snap) };
 	}
 	const [x, y] = into(t, at);
@@ -510,7 +565,7 @@ export function runTo(
 		const { or: _, ...one } = run;
 		return runTo(
 			kind,
-			{ ...one, edge: best.edge, from: best.s, to: best.s },
+			{ ...one, edge: best.edge, from: best.s, to: best.s, last: t.a + best.s, sum: best.s },
 			at,
 			snap,
 			marks,
@@ -560,6 +615,7 @@ export function holdSaid(hold: Hold | "big", t: Pose, size: number): string {
 	if (hold === "open") return `${number(t.r * own)} studs`;
 	if (hold === "long" || hold === "high") return `${number(t[hold] * own)} studs`;
 	if (hold === "big") return `${number(own)} studs a mark`;
+	if (hold === "swingA" || hold === "swingB") return `${Math.round(t.swing / DEGREE)}° between`;
 	return hold === "ray" ? `${degrees(t.ray)}°` : hold === "turn" ? `${degrees(t.a)}°` : "";
 }
 
@@ -612,11 +668,15 @@ export function roomOf(kind: DraftKind, t: Pose): Room[] {
 	const own: Record<DraftKind, readonly Room[]> = {
 		arm: [
 			[-5, -4, t.long + 1.4, 0.2],
-			[-1.7, -4, 0.2, t.high + 1.4],
+			boundsOf([-2.5, t.high + 1.4].flatMap((s) => [-0.2, 1.7].map((off) => onSecond(t, s, off)))),
 		],
 		ruler: [[-1.6, -1.4, t.long + 1.4, 2.8]],
 		square: [[-1.6, -1.5, a + 0.4, b + 0.4]],
-		protractor: [[-ROUND.r - 0.4, -1.7, ROUND.r + 0.4, ROUND.hand + 0.7]],
+		protractor: [
+			t.full
+				? [-ROUND.r - 0.4, -ROUND.r - 0.4, ROUND.r + 0.4, ROUND.hand + 0.7]
+				: [-ROUND.r - 0.4, -1.7, ROUND.r + 0.4, ROUND.hand + 0.7],
+		],
 		compass: [[-2.1, -3.2, t.r + 1.8, 6.4]],
 	};
 	return own[kind].map(([x0, y0, x1, y1]): Room => {
@@ -626,9 +686,12 @@ export function roomOf(kind: DraftKind, t: Pose): Room[] {
 			[x1, y1],
 			[x0, y1],
 		].map(([x, y]) => outOf(t, [x, y]));
-		const [us, vs] = [at.map(([u]) => u), at.map(([, v]) => v)];
-		return [Math.min(...us), Math.min(...vs), Math.max(...us), Math.max(...vs)];
+		return boundsOf(at);
 	});
+}
+function boundsOf(at: readonly At[]): Room {
+	const [us, vs] = [at.map(([u]) => u), at.map(([, v]) => v)];
+	return [Math.min(...us), Math.min(...vs), Math.max(...us), Math.max(...vs)];
 }
 /** As large as at first where there is room, and else so many times as large. */
 const LESS = [1, 0.75, 0.6, 0.45, 0.33];

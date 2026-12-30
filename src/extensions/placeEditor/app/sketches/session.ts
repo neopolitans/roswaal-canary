@@ -209,7 +209,15 @@ export type SketchOpen = "papers" | "layers" | "colour" | "pen" | null;
 export interface SketchState {
 	/** The drafting tool that lies in the place, null for none; and whether it snaps. */
 	/** The drafting tool in hand, all that are out, and how they behave; `size`: studs to a mark. */
-	draft: { kind: DraftKind; out: readonly DraftKind[]; ways: DraftWays; size: number } | null;
+	draft: {
+		kind: DraftKind;
+		out: readonly DraftKind[];
+		ways: DraftWays;
+		size: number;
+		/** How it is turned in the place, in degrees about X, Y and Z, and the angle between the arm's rulers. */
+		turned: readonly [number, number, number] | null;
+		swing: number;
+	} | null;
 	on: DrawnOn;
 	tool: SketchTool;
 	/** Edit is in hand: what a drag does, whether a line is picked, and a point of it. */
@@ -503,7 +511,14 @@ export class SketchSession {
 		const { book, hands, pen } = this;
 		const { kind, out, ways, mark } = this.draft;
 		return {
-			draft: kind && { kind, out, ways, size: mark },
+			draft: kind && {
+				kind,
+				out,
+				ways,
+				size: mark,
+				turned: this.draft.turned,
+				swing: this.draft.swing,
+			},
 			on: this.on,
 			tool: this.tool,
 			edit:
@@ -984,13 +999,13 @@ export class SketchSession {
 		if (!draws(this.tool)) this.take(this.kind);
 		if (this.open) this.setOpen(null);
 		// One that is out is put away; the right angle is the other one first.
-		if (draft.out.includes(kind) && (kind !== "square" || draft.isSlim)) {
+		if (draft.out.includes(kind) && draft.isSecond(kind)) {
 			if (draft.out.length < 2) return this.draftAway();
 			draft.away(kind);
 			return this.changed();
 		}
-		if (kind === "square" && draft.out.includes(kind)) {
-			draft.flip();
+		if (draft.out.includes(kind)) {
+			draft.flip(kind);
 			return this.changed();
 		}
 		// As one looks now, and not as another lies that has been turned since; but where that is asked for.
@@ -1062,6 +1077,23 @@ export class SketchSession {
 		this.draft.set(ways);
 		this.changed();
 	}
+	/** The tool in hand turned to `to`, in degrees about X, Y and Z; and the arm's rulers at an angle. One step until the hand is off it. */
+	draftTurn(to: readonly [number, number, number]): void {
+		this.draftWas ??= this.draft.step();
+		this.draft.turnTo(to);
+		this.draftHandles();
+		this.tell();
+	}
+	draftSwing(degrees: number): void {
+		this.draftWas ??= this.draft.step();
+		this.draft.swingTo(degrees);
+		this.draftHandles();
+		this.tell();
+	}
+	draftTurned(): void {
+		this.draftLetGo();
+		this.changed();
+	}
 	/** A mark of so many studs. */
 	draftMark(studs: number): void {
 		const was = this.draft.step();
@@ -1075,6 +1107,9 @@ export class SketchSession {
 		this.draftStepped(this.draftWas);
 		this.draftWas = null;
 		this.draftHandles();
+		// Its numbers are others now.
+		this.untold = true;
+		this.host.redrawLine();
 	}
 	/** The view one had of each tool as it was put where it is. */
 	private readonly draftFrom = new Map<DraftKind, DrawnFrom>();

@@ -9,16 +9,16 @@ import { roomChanged, roomLater } from "../../../../app/room.js";
 import { StepSlider } from "../../../../app/StepSlider.jsx";
 import { type DraftKind, PLAIN_SIZES } from "../../../../core/sketches/drafting.js";
 import type { Lies } from "../../../../core/sketches/laid.js";
-import { SettingGroup, TickRow } from "../shapes/SettingRow.jsx";
+import { SettingGroup, SettingRow, TickRow } from "../shapes/SettingRow.jsx";
 import type { DraftMode } from "./draftHandles.js";
 import type { DraftWays, Glass } from "./draftWays.js";
 import type { SketchSession, SketchState } from "./session.js";
 
 export const DRAFTS: readonly (readonly [DraftKind, Action, string])[] = [
-	["arm", SKETCH.arm, "Turn it by its round head"],
+	["arm", SKETCH.arm, "Turn it by its round head. Swing a ruler by its end"],
 	["ruler", SKETCH.ruler, "Pull its end to make it longer"],
 	["square", SKETCH.angle, "Press again for the one of 30 and 60 degrees"],
-	["protractor", SKETCH.protractor, "Pull its hand to an angle, and draw along it"],
+	["protractor", SKETCH.protractor, "Pull its hand to an angle. Press again for all 360°"],
 	["compass", SKETCH.compass, "Hold it by its top. Pull the pencil round"],
 ];
 /** How they lie, and what a line drawn then does. */
@@ -34,6 +34,11 @@ export const HANDLED: readonly (readonly [DraftMode, Action, string, IconName, s
 	["turn", SKETCH.turn, "Rotate", "vpRotate", "Round a ring: turned, or leant"],
 	["size", SKETCH.scale, "Scale", "vpScale", "The middle for all of it. An arrow for its length"],
 ];
+const ANGLE = {
+	...{ min: -180, max: 180, step: 1, unit: "°" as const },
+	limits: [-180, 180] as readonly [number, number],
+};
+const OVER = { ...ANGLE, min: -90, max: 90, limits: [-90, 90] as readonly [number, number] };
 const GLASS: { value: Glass; text: string }[] = [
 	{ value: "clear", text: "Clear" },
 	{ value: "soft", text: "Soft" },
@@ -163,7 +168,7 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 					<Icon name="vpRiseCamera" size={18} />
 					To Its View
 				</Press>
-				<Press open={open} title="Steps, joining, marks and glass" onClick={() => setOpen(!open)}>
+				<Press open={open} title="Rotation, lines, steps and glass" onClick={() => setOpen(!open)}>
 					Options
 				</Press>
 				<Press title="Esc" onClick={() => session.draftAway()}>
@@ -176,6 +181,34 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 					role="group"
 					aria-label="Drafting options"
 				>
+					{draft.turned && (
+						<SettingGroup name="Rotation">
+							{(["X", "Y", "Z"] as const).map((axis, i) => (
+								<SettingRow
+									key={axis}
+									label={axis}
+									// Past a quarter over, the other two say it: as in Orientation.
+									{...(i === 0 ? OVER : ANGLE)}
+									value={draft.turned?.[i] ?? 0}
+									onChange={(v) => {
+										const to = [...(draft.turned ?? [0, 0, 0])] as [number, number, number];
+										to[i] = v;
+										session.draftTurn(to);
+									}}
+									onEnd={() => session.draftTurned()}
+								/>
+							))}
+							{own === "arm" && (
+								<SettingRow
+									label="Between rulers"
+									{...{ ...ANGLE, min: 0, limits: [0, 180] as const }}
+									value={draft.swing}
+									onChange={(v) => session.draftSwing(v)}
+									onEnd={() => session.draftTurned()}
+								/>
+							)}
+						</SettingGroup>
+					)}
 					<SettingGroup name="Lines">
 						{tick("Go on from edge to edge", "follows")}
 						<TickRow
@@ -184,13 +217,6 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 							set={(on) => session.join(on)}
 						/>
 						{tick("Lengths of half a mark", "line")}
-					</SettingGroup>
-					<SettingGroup name="Tools">
-						{tick("New ones lie beside the last", "beside")}
-						{tick("One at a time", "single")}
-						{tick("Move on a grid", "move")}
-						{tick("Turn by 15°", "turn")}
-						{tick("Undo moves them too", "undoes")}
 					</SettingGroup>
 					<SettingGroup name="Look">
 						<div className="shapes-number">
@@ -219,6 +245,13 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 								if (!bar) session.say("The Tool Plaza brings it back: Drafting, Show Their Bar");
 							}}
 						/>
+					</SettingGroup>
+					<SettingGroup name="Tools">
+						{tick("New ones lie beside the last", "beside")}
+						{tick("One at a time", "single")}
+						{tick("Move on a grid", "move")}
+						{tick("Turn by 15°", "turn")}
+						{tick("Undo moves them too", "undoes")}
 					</SettingGroup>
 				</div>
 			)}

@@ -11,10 +11,12 @@ import {
 	insideOf,
 	knob,
 	OPENING,
+	onSecond,
 	outOf,
 	type Pose,
 	ROUND,
 	RULER,
+	secondOf,
 	squareSides,
 	whole,
 } from "../../../../core/sketches/drafting.js";
@@ -174,22 +176,32 @@ export function drawDraft(
 	const turner = knob(kind, t);
 
 	if (kind === "arm" && turner) {
-		const w = -ARM.wide;
+		const w = ARM.wide;
+		const { along, out } = secondOf(t);
+		// The one ruler, the other, and round the corner they swing about.
+		const from = Math.atan2(out[1], out[0]);
+		const back = whole(-Math.PI / 2 - from);
 		glass([
-			...([
-				[t.long, 0],
-				[0, 0],
-				[0, t.high],
-			] as const),
-			...([
-				[w, t.high],
-				[w, w],
-				[t.long, w],
-			] as const),
+			...([[t.long, 0], [0, 0], onSecond(t, t.high, 0), onSecond(t, t.high, w)] as const),
+			...Array.from({ length: 13 }, (_, i): At => {
+				const a = from + (back * i) / 12;
+				return [Math.cos(a) * w, Math.sin(a) * w];
+			}),
+			[t.long, -w],
 		]);
 		ink();
 		ticks([0, 0], [1, 0], [0, -1], t.long);
-		ticks([0, 0], [0, 1], [-1, 0], t.high);
+		ticks([0, 0], along, out, t.high);
+		// Square is what it is at first, and goes without saying.
+		const said = Math.round(t.swing / DEGREE);
+		if (said !== 90 || grip === "swingA" || grip === "swingB") {
+			pen.strokeStyle = WARM;
+			pen.lineWidth = 2;
+			if (path(ring([0, 0], 2.4, 0, t.swing))) pen.stroke();
+			pen.fillStyle = INK;
+			const mid = t.swing / 2;
+			word(`${said}°`, [Math.cos(mid) * 3.5, Math.sin(mid) * 3.5], -t.a, 0.62);
+		}
 		round(turner.at, turner.r, angle(t.a), 0.85);
 		// Its head stands still, and says how far the arm is turned.
 		const [x, y] = outOf(t, turner.at);
@@ -234,17 +246,23 @@ export function drawDraft(
 	}
 	if (kind === "protractor" && turner) {
 		const { r: rim, hand } = ROUND;
-		glass(
-			ring([0, 0], rim, 0, Math.PI),
-			ring([0, 0], OPENING.r, OPENING.from, Math.PI - OPENING.from),
-		);
+		const turns = t.full ? Math.PI * 2 : Math.PI;
+		const opening = t.full ? [0, turns] : [OPENING.from, Math.PI - OPENING.from];
+		glass(ring([0, 0], rim, 0, turns), ring([0, 0], OPENING.r, opening[0], opening[1]));
 		ink();
-		for (let i = 0; i <= 36; i++) {
+		if (t.full) {
+			// Its middle, with nothing else there to see it by.
+			pen.lineWidth = 1.2;
+			line([-0.5, 0], [0.5, 0]);
+			line([0, -0.5], [0, 0.5]);
+		}
+		const many = t.full ? 71 : 36;
+		for (let i = 0; i <= many; i++) {
 			const a = i * 5 * DEGREE;
 			const [c, s, l] = [Math.cos(a), Math.sin(a), i % 3 ? rim - 0.25 : rim - 0.5];
 			pen.lineWidth = i % 3 ? 0.9 : 1.4;
 			line([c * l, s * l], [c * rim, s * rim]);
-			if (i % 6 === 0 && i && i < 36)
+			if (i % 6 === 0 && (t.full || (i && i < 36)))
 				word(`${i * 5}`, [c * (rim - 0.9), s * (rim - 0.9)], a - Math.PI / 2, 0.42);
 		}
 		const [c, s] = [Math.cos(t.ray), Math.sin(t.ray)];
@@ -305,7 +323,7 @@ export function drawDraft(
 		const own = isDrawn ? put(outOf(t, at)) : null;
 		// The round ends say how they are turned: a mark by them says that they turn.
 		if (own && hold !== "turn" && hold !== "ray")
-			drawGrip(pen, own, hold, ways(put, t, at), grip === hold, size);
+			drawGrip(pen, own, hold, waysOf(hold, t, ways(put, t, at)), grip === hold, size);
 		else if (own && grip === hold) {
 			pen.strokeStyle = WARM;
 			pen.lineWidth = 3;
@@ -332,6 +350,8 @@ const GRIP_SAID: Readonly<Record<Hold, string>> = {
 	open: "Radius",
 	long: "Length",
 	high: "Length",
+	swingA: "Swing",
+	swingB: "Swing",
 };
 /** The tool's own ways to the right and up at a place of it, on the page, 1 long. */
 function ways(put: Put, t: Pose, at: At): readonly [Spot, Spot] {
@@ -343,6 +363,17 @@ function ways(put: Put, t: Pose, at: At): readonly [Spot, Spot] {
 		return l > 1e-3 ? [dx / l, dy / l] : first;
 	};
 	return [way([0.2, 0], [1, 0]), way([0, 0.2], [0, -1])];
+}
+/** The same for a grip of the arm's second ruler: that ruler's own ways. */
+function waysOf(hold: Hold, t: Pose, [right, up]: readonly [Spot, Spot]): readonly [Spot, Spot] {
+	if (hold !== "high" && hold !== "swingB") return [right, up];
+	const { along, out } = secondOf(t);
+	const by = ([u, v]: At): Spot => {
+		const [x, y] = [right[0] * u + up[0] * v, right[1] * u + up[1] * v];
+		const l = Math.hypot(x, y) || 1;
+		return [x / l, y / l];
+	};
+	return [by([-out[0], -out[1]]), by(along)];
 }
 /** A grip: as large however far off the tool lies, as it is the hand's and not the tool's. */
 function drawGrip(
@@ -377,6 +408,27 @@ function drawGrip(
 		arrow([dx, dy]);
 		arrow([-dx, -dy]);
 	};
+	if (hold === "swingA" || hold === "swingB") {
+		// Round the corner, which is behind it: a bow with an arrow at each end.
+		const [on, to] = hold === "swingA" ? [right, up] : [up, right];
+		const at = (a: number, r: number): Spot => [
+			x + (on[0] * (Math.cos(a) * r - r * 0.55) + to[0] * Math.sin(a) * r) * k,
+			y + (on[1] * (Math.cos(a) * r - r * 0.55) + to[1] * Math.sin(a) * r) * k,
+		];
+		pen.beginPath();
+		for (let i = 0; i <= 12; i++) {
+			const p = at(-1 + i / 6, 7.5);
+			if (i === 0) pen.moveTo(...p);
+			else pen.lineTo(...p);
+		}
+		for (const side of [-1, 1])
+			for (const r of [4.6, 10.4]) {
+				pen.moveTo(...at(side, 7.5));
+				pen.lineTo(...at(side * 0.62, r));
+			}
+		pen.stroke();
+		return;
+	}
 	if (hold !== "high") both(right);
 	if (hold !== "long" && hold !== "open") both(up);
 }

@@ -263,8 +263,13 @@ export class Clean {
 			return p ? [flat.to(p)] : [];
 		});
 		const found = tidyShape(points, { px: flat.px });
-		const best = roundSeen(stroke, flat, points, found.best);
-		if (!best) return null;
+		const meant = roundSeen(stroke, flat, points, found.best);
+		if (!meant) return null;
+		// Through the middle of a line that hung it is lower than what that is tied to: it goes from end to end.
+		const best =
+			stroke.air && meant.shape.kind === "line"
+				? { ...meant, shape: leaned({ ...meant.shape, p: [points[0], points[points.length - 1]] }) }
+				: meant;
 		const also = [...(found.best ? [found.best] : []), ...found.also];
 		return new Clean(
 			stroke,

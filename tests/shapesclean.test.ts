@@ -237,6 +237,34 @@ describe("a line kept still", () => {
 		expect(length(sub(pts[pts.length - 1].p, [10, 5, -2.5]))).toBeLessThan(0.2);
 	});
 
+	it("hangs from the posts it was drawn to, made straight of a line that hung between them", () => {
+		// A room: a post on either side, each with a bracket at its top that the line is tied to, and the wall behind.
+		const room: Box[] = [
+			{ p: [-11, 0, 0], s: [1.5, 12, 1.5] },
+			{ p: [11, 0, 0], s: [1.5, 12, 1.5] },
+			{ p: [-10, 5.6, 0], s: [1.5, 1, 1.5] },
+			{ p: [10, 5.6, 0], s: [1.5, 1, 1.5] },
+			{ p: [0, 0, -14], s: [80, 60, 1] },
+		];
+		for (const id of ["noren-curtain", "bunting", "lantern-string"])
+			for (const tilt of [0, 0.4]) {
+				const from = FRONT.page([-9.4, 5.6, 0.75]);
+				const to = FRONT.page([9.4, 5.6 - tilt, 0.75]);
+				const line = Array.from({ length: 60 }, (_, i): [number, number] => {
+					const t = i / 59;
+					const [x, y] = [0, 1].map((k) => from[k] + (to[k] - from[k]) * t);
+					return [x, y + 4 * t * (1 - t) * (to[0] - from[0]) * 0.055];
+				});
+				const drawn = held(hostOf(room, FRONT), line, { id });
+				expect(drawn.clean?.name, id).toBe("Line");
+				const { pts } = made(drawn);
+				// As near as a hand's width to where each end was tied, and none of it at the wall.
+				const [a, b] = [pts[0].p, pts[pts.length - 1].p];
+				expect(length(sub(a, [-9.4, 5.6, 0.75])), `${id}, where it begins`).toBeLessThan(0.6);
+				expect(length(sub(b, [9.4, 5.6 - tilt, 0.75])), `${id}, where it ends`).toBeLessThan(0.6);
+			}
+	});
+
 	it("is a stack of rings that stands out of a wall", () => {
 		const wall: Box = { p: [0, 0, -1], s: [200, 200, 2] };
 		const line = held(hostOf([wall], FRONT), round(500, 400, 100));

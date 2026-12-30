@@ -427,8 +427,9 @@ export class Drawing extends Held {
 							closed,
 							bends: true,
 							seen: (place, share) =>
-								this.behind(sub(place, eye), eye) ??
-								(ends && share === 0 ? ends[0] : ends && share === 1 ? ends[1] : null),
+								// What the hand tied it to, and not what is seen past that from where it is now.
+								(ends && share === 0 ? ends[0] : ends && share === 1 ? ends[1] : null) ??
+								this.behind(sub(place, eye), eye),
 						});
 						// Made level or upright on the page it is a little off what it was drawn to.
 						const { points } = out;

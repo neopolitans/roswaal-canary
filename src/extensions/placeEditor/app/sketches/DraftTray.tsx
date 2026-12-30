@@ -1,10 +1,11 @@
 /** The drafting tools beside each other, while one of them lies in the place: which are out, how they lie, and how they behave. */
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Action } from "../../../../app/actions/action.js";
 import { SKETCH } from "../../../../app/actions/sculpt.js";
 import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
+import { roomChanged, roomLater } from "../../../../app/room.js";
 import type { DraftKind } from "../../../../core/sketches/drafting.js";
 import type { Lies } from "../../../../core/sketches/laid.js";
 import { SettingGroup, TickRow } from "../shapes/SettingRow.jsx";
@@ -74,6 +75,13 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 	useEffect(() => {
 		if (!isOut) setOpen(false);
 	}, [isOut]);
+	const isShown = isOut && draft.ways.bar;
+	// The row of keys goes round it.
+	useLayoutEffect(() => {
+		if (!isShown) return;
+		roomChanged();
+		return roomLater;
+	}, [isShown]);
 	if (!draft?.ways.bar) return null;
 	const { ways, out, kind: own } = draft;
 	const tick = (label: string, which: Exclude<keyof DraftWays, "glass" | "lies">) => (

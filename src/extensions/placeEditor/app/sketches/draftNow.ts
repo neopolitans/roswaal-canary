@@ -8,10 +8,12 @@ export interface DraftOffer {
 	readonly out: readonly DraftKind[];
 	readonly ways: DraftWays;
 	set(ways: Partial<DraftWays>): void;
-	/** Nearer by so many steps, or further off. */
+	/** The one in hand nearer by so many steps, or further off. */
 	push(steps: number): void;
-	/** Back to the view one had as they were laid. */
+	/** Back to the view one had of the one in hand as it was put there. */
 	look(): void;
+	/** The one in hand comes to the view one has now. */
+	here(): void;
 	away(): void;
 }
 let now: DraftOffer | null = null;

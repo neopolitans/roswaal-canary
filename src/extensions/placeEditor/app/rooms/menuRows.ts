@@ -27,7 +27,7 @@ import { BUILTIN_NODES } from "../../../../core/nodes/index.js";
 import { SKETCHBOOK_PRESETS } from "../../../../core/rbx/sketchbookPresets.js";
 import { brushTaker } from "../shapes/brushAsk.js";
 import { brushHand, OWN_SETS } from "../shapes/brushHand.js";
-import { DRAFTS, LAID } from "../sketches/DraftTray.jsx";
+import { DRAFTS, HANDLED, LAID } from "../sketches/DraftTray.jsx";
 import { type DraftOffer, drafting } from "../sketches/draftNow.js";
 import type { DraftWays } from "../sketches/draftWays.js";
 import { RENDER_MODES } from "../viewport/view.js";
@@ -572,6 +572,12 @@ export const MODE_ROWS: readonly (Row & { mode: RowMode })[] = [
 					of: "Tools",
 					can: () => (drafting() ? { on: drafting()?.out.includes(kind) } : null),
 				})),
+				...HANDLED.map(([mode, , label, icon, says]) =>
+					drafted(`draft.by.${mode}`, label, icon, says, "Handles", {
+						on: (now) => now.ways.handles === mode,
+						run: (now) => now.set({ handles: now.ways.handles === mode ? "none" : mode }),
+					}),
+				),
 				...LAID.map(([lies, label, icon, says]) =>
 					drafted(`draft.${lies}`, label, icon, says, "They Lie", {
 						on: (now) => now.ways.lies === lies,
@@ -589,15 +595,19 @@ export const MODE_ROWS: readonly (Row & { mode: RowMode })[] = [
 					on: (now) => now.ways.bar,
 					run: (now) => now.set({ bar: !now.ways.bar }),
 				}),
-				drafted("draft.near", "Nearer", "plus", "And with it all that lie beside it", "Go", {
+				drafted("draft.near", "Nearer", "plus", "The tool in hand", "Go", {
 					out: true,
 					run: (now) => now.push(-3),
 				}),
-				drafted("draft.further", "Further", "minus", "And with it all that lie beside it", "Go", {
+				drafted("draft.further", "Further", "minus", "The tool in hand", "Go", {
 					out: true,
 					run: (now) => now.push(3),
 				}),
-				drafted("draft.look", "Back to It", "undo", "The view you had as you laid it", "Go", {
+				drafted("draft.here", "To My View", "vpCapture", "The tool comes to what you see", "Go", {
+					out: true,
+					run: (now) => now.here(),
+				}),
+				drafted("draft.look", "To Its View", "vpRiseCamera", "Where you put it from", "Go", {
 					out: true,
 					run: (now) => now.look(),
 				}),

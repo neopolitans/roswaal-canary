@@ -1,0 +1,176 @@
+/** The drafting tools by the handles of everything else (May, 30 Dec 2026: "we weren't simply using our own gizmos"). */
+
+import { afterEach, describe, expect, it } from "vitest";
+import { type At, DRAFT_KINDS, type DraftKind, outOf } from "../src/core/sketches/drafting.js";
+import { type Grip, gripFrame, gripLines } from "../src/extensions/placeEditor/app/shapes/grips.js";
+import {
+	add,
+	dot,
+	length,
+	sub,
+	type V3,
+} from "../src/extensions/placeEditor/app/shapes/strokes.js";
+import {
+	type DraftMode,
+	draftTarget,
+} from "../src/extensions/placeEditor/app/sketches/draftHandles.js";
+import { HandleBuilder } from "../src/extensions/placeEditor/app/viewport/handles.js";
+import { draw, linesOf, open, type Sketching } from "./sketching.js";
+
+let own: Sketching;
+const start = (kind: DraftKind, handles: DraftMode, lies: "facing" | "level" = "level") => {
+	own = open(null, "air");
+	own.session.draftSet({ handles, lies });
+	own.session.draftWith(kind);
+};
+afterEach(() => own.session.draftSet({ handles: "move", lies: "facing" }));
+
+const seenOf = (kind?: DraftKind) => {
+	const seen = own.session.draft.seen();
+	const what = [seen?.what, ...(seen?.beside ?? [])].find((one) => !kind || one?.kind === kind);
+	if (!what) throw new Error("none is out");
+	return what;
+};
+const world = ([u, v]: At, { sheet } = seenOf()): V3 =>
+	add(add(sheet.o, sheet.x, u * sheet.size), sheet.y, v * sheet.size);
+const pageOf = (p: V3) => own.session["pageOf"](p) as [number, number];
+const target = () => {
+	const { kind, pose, sheet } = seenOf();
+	return draftTarget(kind, pose, sheet);
+};
+/** Where a handle is on the page, and the same `more` further along it. */
+function handle(grip: Grip, mode: DraftMode): { at: [number, number]; on: (more: number) => V3 } {
+	const view = own.session["gripView"]();
+	if (!view) throw new Error("no view");
+	const { centre, axes, k } = gripFrame(target(), mode, view);
+	const c = centre as unknown as V3;
+	if (grip.kind !== "arrow") return { at: pageOf(c), on: () => c };
+	const way = axes[grip.axis] as unknown as V3;
+	const on = (more: number): V3 => add(c, way, grip.sign * k * 5 + more);
+	return { at: pageOf(on(0)), on };
+}
+const arrow = (axis: number, sign: 1 | -1 = 1): Grip => ({ kind: "arrow", axis, sign });
+const pull = async (grip: Grip, mode: DraftMode, by: number) => {
+	const { at, on } = handle(grip, mode);
+	await draw(own, [at, pageOf(on(by))]);
+};
+
+describe("a drafting tool by our own handles", () => {
+	it("each has them, in the view, and what is drawn over that leaves them free", () => {
+		for (const kind of DRAFT_KINDS)
+			for (const mode of ["move", "turn", "size"] as const) {
+				start(kind, mode);
+				const built = new HandleBuilder();
+				own.session.draw3d(built);
+				const { cylinder, cone, ball } = built.build();
+				expect(cylinder.length, `${kind} ${mode}`).toBeGreaterThan(0);
+				expect(cone.length > 0).toBe(mode === "move");
+				expect(ball.length > 0).toBe(mode !== "turn");
+				expect(own.session.hasHandles).toBe(true);
+				expect(seenOf().free.length).toBeGreaterThan(2);
+				own.session.draftAway();
+				expect(own.session.hasHandles).toBe(false);
+			}
+	});
+	it("goes along an arrow, off its sheet too, and draws nothing", async () => {
+		start("ruler", "move");
+		const was = own.session.draft.place as V3;
+		const up = seenOf().sheet.n;
+		await pull(arrow(2), "move", 3);
+		const by = sub(own.session.draft.place as V3, was);
+		expect(dot(by, up)).toBeGreaterThan(1.5);
+		expect(
+			length(sub(by, [up[0] * dot(by, up), up[1] * dot(by, up), up[2] * dot(by, up)])),
+		).toBeLessThan(1e-6);
+		expect(linesOf(own)).toHaveLength(0);
+		own.session.step("undo");
+		expect(length(sub(own.session.draft.place as V3, was))).toBeLessThan(1e-6);
+	});
+	it("alone: one that lies beside it stays where it is", async () => {
+		start("arm", "move");
+		own.session.draftWith("ruler");
+		const beside = seenOf("arm");
+		await pull(arrow(2), "move", 4);
+		expect(seenOf().kind).toBe("ruler");
+		expect(seenOf("arm").sheet).toBe(beside.sheet);
+		expect(seenOf("arm").pose).toBe(beside.pose);
+		expect(seenOf("ruler").sheet).not.toBe(beside.sheet);
+	});
+	it("turned within its sheet its degrees say so, about where the handles are", async () => {
+		start("arm", "turn", "facing");
+		const { at } = target();
+		const view = own.session["gripView"]();
+		if (!view) throw new Error("no view");
+		const flat = gripLines(target(), "turn", view)[2].at;
+		await draw(own, [pageOf(flat[9]), ...[12, 15, 18, 21, 24, 27].map((i) => pageOf(flat[i]))]);
+		const { pose, sheet } = seenOf();
+		expect(Math.abs(Math.cos(pose.a))).toBeLessThan(0.02);
+		expect(length(sub(target().at, at))).toBeLessThan(1e-6);
+		expect(sheet.n).toEqual(seenOf().sheet.n);
+	});
+	it("turned about another way its sheet leans, and lines along it lie on that", async () => {
+		start("ruler", "turn", "facing");
+		const was = seenOf().sheet;
+		const view = own.session["gripView"]();
+		if (!view) throw new Error("no view");
+		const over = gripLines(target(), "turn", view)[0].at;
+		// By the side towards the eye, away from where it meets the next ring.
+		const off = (p: V3) => length(sub(p, view.eye));
+		const near = over.reduce((best, p, i) => (off(p) < off(over[best]) ? i : best), 0) + 7;
+		await draw(
+			own,
+			[0, 1, 2, 3, 4].map((i) => pageOf(over[(near + i) % 72])),
+		);
+		const { sheet, pose } = seenOf();
+		expect(dot(sheet.n, was.n)).toBeLessThan(0.99);
+		expect(dot(sheet.x, was.x)).toBeCloseTo(1, 6);
+		expect(Math.abs(dot(sheet.x, sheet.n))).toBeLessThan(1e-9);
+		own.session.draftSet({ handles: "none" });
+		await draw(own, [pageOf(world(outOf(pose, [2, 0]))), pageOf(world(outOf(pose, [8, 0])))]);
+		const { points } = linesOf(own)[0];
+		const p: V3 = [points[0], points[1], points[2]];
+		expect(Math.abs(dot(sub(p, sheet.o), sheet.n))).toBeLessThan(0.01);
+	});
+	it("Scale: an arrow makes the ruler longer, and the middle makes all of it larger", async () => {
+		start("ruler", "size");
+		const { pose } = seenOf();
+		await pull(arrow(0), "size", 2);
+		expect(seenOf().pose.long).toBeGreaterThan(pose.long);
+		expect(seenOf().pose.big).toBe(pose.big);
+		const { at } = handle({ kind: "middle" }, "size");
+		const middle = target().at;
+		await draw(own, [at, [at[0] + 60, at[1] - 60]]);
+		expect(seenOf().pose.big).toBeGreaterThan(1.5);
+		expect(length(sub(target().at, middle))).toBeLessThan(1e-6);
+	});
+	it("has none where none are asked for, and the same keys choose them as elsewhere", () => {
+		start("arm", "move");
+		own.session.edit("turn");
+		expect(own.session.getState().draft?.ways.handles).toBe("turn");
+		expect(own.session.getState().tool).not.toBe("edit");
+		own.session.edit("turn");
+		expect(own.session.getState().draft?.ways.handles).toBe("none");
+		expect(own.session.hasHandles).toBe(false);
+		own.session.draftAway();
+		own.session.edit("turn");
+		expect(own.session.getState().tool).toBe("edit");
+	});
+	it("comes to the view one has now, as long as it was made", async () => {
+		start("ruler", "move", "facing");
+		const { sheet } = seenOf();
+		own.session.draftSet({ handles: "size" });
+		await pull(arrow(0), "size", 2);
+		const { long } = seenOf().pose;
+		own.session.draftPush(20);
+		own.session.draftHere();
+		expect(seenOf().sheet.o.map((v, i) => Math.abs(v - sheet.o[i]) < 1e-6)).toEqual([
+			true,
+			true,
+			true,
+		]);
+		expect(seenOf().pose.long).toBe(long);
+		expect(seenOf().pose.a).toBe(0);
+		own.session.step("undo");
+		expect(length(sub(seenOf().sheet.o, sheet.o))).toBeGreaterThan(1);
+	});
+});

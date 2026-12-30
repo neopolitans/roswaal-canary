@@ -1,6 +1,7 @@
 /** How the drafting tools behave, as one likes them: kept in this browser, and the same for every place. */
 
 import { LIES, type Lies } from "../../../../core/sketches/laid.js";
+import { DRAFT_MODES, type DraftMode } from "./draftHandles.js";
 
 /** How much of what is behind a tool is seen through it. */
 export type Glass = "clear" | "soft" | "full";
@@ -8,6 +9,8 @@ export type Glass = "clear" | "soft" | "full";
 export interface DraftWays {
 	/** How one that is laid lies. */
 	lies: Lies;
+	/** The handles the one in hand has; none, and nothing is between one and its edges. */
+	handles: DraftMode | "none";
 	/** It is moved from one half of a measure to the next, and not to any place at all. */
 	move: boolean;
 	/** It is turned by 15 degrees, and not by one. */
@@ -25,6 +28,7 @@ export interface DraftWays {
 
 const FIRST: DraftWays = {
 	lies: "facing",
+	handles: "move",
 	move: false,
 	turn: true,
 	line: true,
@@ -49,6 +53,10 @@ export function waysRead(text: string | null): DraftWays {
 		typeof found[which] === "boolean" ? (found[which] as boolean) : FIRST[which];
 	return {
 		lies: LIES.find((one) => one === found.lies) ?? FIRST.lies,
+		handles:
+			found.handles === "none"
+				? "none"
+				: (DRAFT_MODES.find((one) => one === found.handles) ?? FIRST.handles),
 		move: on("move"),
 		turn: on("turn"),
 		line: on("line"),

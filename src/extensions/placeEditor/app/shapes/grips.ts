@@ -30,6 +30,7 @@ import {
 	handleShapes,
 	ringAngle,
 	ringFacing,
+	ringPlane,
 	screenAngle,
 	snapAngle,
 	snapStep,
@@ -186,6 +187,36 @@ export function drawGrips(
 		built.ball(centre, k * MIDDLE, colour({ kind: "middle" }, own));
 	}
 	built.state = "rest";
+}
+
+/** The same as lines in the world, and how thick each is in studs: for what is drawn over the view to leave them free. */
+export function gripLines(
+	target: Target,
+	mode: ArrangeMode,
+	view: GripView,
+): { at: readonly V3[]; wide: number }[] {
+	const frame = gripFrame(target, mode, view);
+	const { k, axes } = frame;
+	const centre = frame.centre as V3;
+	const shapes = shapesOf(target, frame, mode);
+	const out: { at: readonly V3[]; wide: number }[] = [];
+	for (const { axis, radius } of shapes.rings) {
+		const [u, v] = ringPlane(axes[axis]) as [V3, V3];
+		const at = Array.from({ length: 73 }, (_, i) => {
+			const t = (i / 72) * Math.PI * 2;
+			return add(add(centre, u, radius * Math.cos(t)), v, radius * Math.sin(t));
+		});
+		out.push({ at, wide: k * 0.36 });
+	}
+	for (const { from, to, end } of shapes.arrows) {
+		const [a, b, c] = [from, to, end] as V3[];
+		out.push({ at: [a, b], wide: k * 0.36 });
+		out.push(
+			shapes.tips === "cone" ? { at: [b, c], wide: k * 1.6 } : { at: [c, c], wide: k * 2.1 },
+		);
+	}
+	if (hasMiddle(target, mode)) out.push({ at: [centre, centre], wide: k * MIDDLE });
+	return out;
 }
 
 /** What a drag of a handle comes to: another shape, another place for the pivot of a part, or another reach. */

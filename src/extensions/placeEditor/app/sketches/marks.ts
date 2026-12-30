@@ -2,7 +2,7 @@
 
 import { gizmoCss, shownGizmos } from "../../gizmoColours.js";
 import { DARK, Overlay, type SheetSeen } from "../shapes/overlay.js";
-import { add, type V3 } from "../shapes/strokes.js";
+import { add, dot, sub, type V3 } from "../shapes/strokes.js";
 import type { ViewShot } from "../viewport/marquee.js";
 import type { DraftSeen } from "./draft.js";
 import { drawDraft } from "./draftMarks.js";
@@ -41,6 +41,36 @@ const LEAST = 3;
 const TWO = 8;
 
 export class SketchMarks extends Overlay {
+	/** The handles are in the view, which is under this: what is drawn here is taken away before them. */
+	private leaveFree(
+		pen: CanvasRenderingContext2D,
+		shot: ViewShot,
+		lines: readonly { at: readonly V3[]; wide: number }[],
+	): void {
+		if (lines.length === 0) return;
+		const pixels = shot.height / (2 * shot.tan);
+		pen.save();
+		pen.globalCompositeOperation = "destination-out";
+		pen.lineCap = pen.lineJoin = "round";
+		for (const { at, wide } of lines) {
+			const deep = dot(sub(at[0], shot.eye), shot.forward);
+			if (!(deep > 1e-3)) continue;
+			// As thick as one under the hand is, and its dark edge.
+			pen.lineWidth = (wide * 1.35 * pixels) / deep + 2.5;
+			pen.beginPath();
+			let on = false;
+			for (const p of at) {
+				if (!this.put(p)) on = false;
+				else if (on) pen.lineTo(this.spot[0] + 0.01, this.spot[1]);
+				else {
+					pen.moveTo(this.spot[0], this.spot[1]);
+					on = true;
+				}
+			}
+			pen.stroke();
+		}
+		pen.restore();
+	}
 	draw(view: HTMLElement | null, shot: ViewShot | null, what: SketchMarked): void {
 		const { guide, hover, still, flash, rub, lit, edit, trail, drafts = [] } = what;
 		const some =
@@ -58,6 +88,7 @@ export class SketchMarks extends Overlay {
 				([u, v]) => seen(add(add(o, x, u * size), y, v * size)),
 				draft.said && seen(draft.said.at),
 				draft.start && seen(draft.start),
+				() => this.leaveFree(pen, shot, draft.free),
 			);
 		}
 		if (edit) this.drawEdit(pen, shot, edit);

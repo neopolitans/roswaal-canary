@@ -27,10 +27,12 @@ const [WARM, KNOB, BLUE] = ["#ffd479", "#173a55", "#6cc4dc"];
 /** Draws `seen` with `pen`. `put`: where a place of the sheet is in the picture; null behind the camera. */
 export function drawDraft(
 	pen: CanvasRenderingContext2D,
-	{ kind, pose: t, sheet, lit, grip, near, glass: how, said }: DraftSeen,
+	{ kind, pose: t, sheet, lit, grip, near, glass: how, said, free: handles }: DraftSeen,
 	put: (at: At) => readonly [number, number] | null,
 	saidAt: readonly [number, number] | null,
 	from: readonly [number, number] | null,
+	/** Takes away what is before them. */
+	free?: () => void,
 ): void {
 	const base = pen.getTransform();
 	/** The way through places in the tool's own measure; false where any of it is behind the camera. */
@@ -238,7 +240,9 @@ export function drawDraft(
 	const wide = zero && one ? Math.hypot(one[0] - zero[0], one[1] - zero[1]) : 20;
 	const size = Math.max(7, Math.min(12, wide * 0.62));
 	for (const { hold, at } of grips(kind, t)) {
-		const own = near || hold === "move" ? put(outOf(t, at)) : null;
+		// With handles it is moved by those.
+		const isDrawn = near ? hold !== "move" || handles.length === 0 : hold === "move";
+		const own = isDrawn ? put(outOf(t, at)) : null;
 		// The round ends say how they are turned: a mark by them says that they turn.
 		if (own && hold !== "turn" && hold !== "ray")
 			drawGrip(pen, own, hold, ways(put, t, at), grip === hold, size);
@@ -250,6 +254,7 @@ export function drawDraft(
 			pen.stroke();
 		}
 	}
+	free?.();
 	if (from) drawStart(pen, from);
 	const name = grip && !said ? GRIP_SAID[grip] : null;
 	const by = name ? grips(kind, t).find(({ hold }) => hold === grip) : null;
@@ -267,9 +272,6 @@ const GRIP_SAID: Readonly<Record<Hold, string>> = {
 	open: "Radius",
 	long: "Length",
 	high: "Length",
-	big: "Size",
-	tilt: "Lean",
-	far: "Nearer or Further",
 };
 /** The tool's own ways to the right and up at a place of it, on the page, 1 long. */
 function ways(put: Put, t: Pose, at: At): readonly [Spot, Spot] {
@@ -315,29 +317,6 @@ function drawGrip(
 		arrow([dx, dy]);
 		arrow([-dx, -dy]);
 	};
-	const slant = (k: number): Spot => {
-		const [dx, dy] = [right[0] + up[0] * k, right[1] + up[1] * k];
-		const l = Math.hypot(dx, dy) || 1;
-		return [dx / l, dy / l];
-	};
-	if (hold === "big") return both(slant(1));
-	if (hold === "far") {
-		// One thing twice, near and far.
-		pen.strokeRect(x - 7 * k, y - k, 8 * k, 8 * k);
-		pen.strokeRect(x + 2 * k, y - 6 * k, 4.5 * k, 4.5 * k);
-		return;
-	}
-	if (hold === "tilt") {
-		// A sheet, seen as it leans.
-		pen.beginPath();
-		pen.moveTo(x - 7 * k, y + 5 * k);
-		pen.lineTo(x + 3 * k, y + 5 * k);
-		pen.lineTo(x + 7 * k, y - 5 * k);
-		pen.lineTo(x - 3 * k, y - 5 * k);
-		pen.closePath();
-		pen.stroke();
-		return;
-	}
 	if (hold !== "high") both(right);
 	if (hold !== "long" && hold !== "open") both(up);
 }

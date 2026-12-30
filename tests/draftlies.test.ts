@@ -5,7 +5,6 @@ import {
 	type At,
 	bigOf,
 	DRAFT_KINDS,
-	dragged,
 	grips,
 	outOf,
 	POSES,
@@ -65,18 +64,9 @@ describe("a tool that is laid", () => {
 });
 
 describe("its size", () => {
-	it("is pulled by a grip, whichever tool it is, with its marks, and says plain numbers", () => {
+	it("says plain numbers, and every piece of it is where it is drawn", () => {
 		for (const kind of DRAFT_KINDS) {
-			const t = { ...POSES[kind], x: 3, y: 1 };
-			const grip = grips(kind, t).find(({ hold }) => hold === "big");
-			if (!grip) throw new Error("no grip");
-			const from = outOf(t, grip.at);
-			const to: At = [t.x + (from[0] - t.x) * 2.1, t.y + (from[1] - t.y) * 2.1];
-			const how = { kind, marks: [], reach: 0.3, size: 4 };
-			expect(dragged(t, "big", from, to, true, how).big, kind).toBe(2);
-			expect(dragged(t, "big", from, to, false, how).big).toBeCloseTo(2.1, 9);
-			// Every grip is where it is drawn.
-			const now = { ...t, big: 2 };
+			const now = { ...POSES[kind], x: 3, y: 1, big: 2 };
 			for (const { hold, at } of grips(kind, now))
 				expect(pieceAt(kind, now, outOf(now, at), 0.5), `${kind} ${hold}`).toBe(hold);
 		}
@@ -177,54 +167,33 @@ describe("in Sketch", () => {
 		own.session.draftAway();
 		own.session.draftWith("compass");
 		const step = own.session.draft.step();
-		const { sheet } = step;
+		const sheet = step.sheets.compass;
 		if (!sheet) throw new Error("no sheet");
-		own.session.draft.goTo({ ...step, sheet: { ...sheet, o: add(sheet.o, sheet.n, 6) } });
+		const nearer = { ...sheet, o: add(sheet.o, sheet.n, 6) };
+		own.session.draft.goTo({ ...step, sheets: { ...step.sheets, compass: nearer } });
 		const { page, pose } = lying(own);
-		const from = page([pose.x, pose.y - 1.1]);
+		const from = page([pose.x, pose.y]);
 		const to = own.session["pageOf"](end);
-		// The needle a little beside where the end is seen, by a hand that has it by its grip.
+		// The needle a little beside where the end is seen, by a hand that has it by the middle of its handles.
 		const there = own.session.draft["under"](to[0] + 4, to[1] - 3, false);
 		if (!there) throw new Error("not over the sheet");
-		await draw(own, [from, page([there.at[0], there.at[1] - 1.1])]);
+		await draw(own, [from, page(there.at)]);
 		expect(length(sub(own.session.draft.place as V3, end))).toBeLessThan(0.05);
 		own.session.draftLies("facing");
 	});
-	it("is leant by its grip, by fifteens, and Undo puts it back", async () => {
-		const own = here();
-		own.session.draftWith("ruler");
-		const { pose, page, sheet } = lying(own);
-		const grip = grips("ruler", pose).find(({ hold }) => hold === "tilt");
-		if (!grip) throw new Error("no grip");
-		const from = page(outOf(pose, grip.at));
-		await draw(own, [from, [from[0], from[1] + 74]]);
-		const { sheet: now } = lying(own);
-		expect((Math.acos(dot(now.n, sheet.n)) * 180) / Math.PI).toBeCloseTo(30, 5);
-		expect(dot(now.x, sheet.x)).toBeCloseTo(1, 9);
-		own.session.step("undo");
-		expect(dot(lying(own).sheet.n, sheet.n)).toBeCloseTo(1, 9);
-	});
-	it("goes nearer and further off along the way one looks, as large in studs as it was", async () => {
+	it("goes nearer and further off along the way one looks, as large in studs as it was", () => {
 		const own = here();
 		own.session.draftWith("ruler");
 		const { pose, page, sheet } = lying(own);
 		const was = own.session.draft.place as V3;
 		const seen = page([pose.x, pose.y]);
-		const grip = grips("ruler", pose).find(({ hold }) => hold === "far");
-		if (!grip) throw new Error("no grip");
-		const from = page(outOf(pose, grip.at));
-		await draw(own, [from, [from[0], from[1] - 100]]);
-		const now = own.session.draft.place as V3;
-		const [a, b] = [was, now].map((p) => length(sub(p, see.eye)));
-		expect(b).toBeGreaterThan(a * 1.7);
-		// Seen at the same place, and a round number of studs away.
+		own.session.draftPush(5);
+		const far = own.session.draft.place as V3;
+		expect(length(sub(far, see.eye))).toBeGreaterThan(length(sub(was, see.eye)) * 1.2);
+		// Seen at the same place.
 		const at = lying(own).page([lying(own).pose.x, lying(own).pose.y]);
 		expect(Math.hypot(at[0] - seen[0], at[1] - seen[1])).toBeLessThan(0.01);
-		expect(b * 2).toBeCloseTo(Math.round(b * 2), 6);
 		expect(lying(own).sheet.size).toBe(sheet.size);
-		own.session.draftPush(-3);
-		expect(length(sub(own.session.draft.place as V3, see.eye))).toBeLessThan(b);
-		own.session.step("undo");
 		own.session.step("undo");
 		expect(length(sub(own.session.draft.place as V3, was))).toBeLessThan(1e-6);
 	});

@@ -59,6 +59,7 @@ import type { Sheet } from "../shapes/drawing.js";
 import { pointedBy } from "../shapes/editing.js";
 import { seenThrough } from "../shapes/feel.js";
 import { type Along, farOf, pushed, sheetAt } from "../shapes/grid.js";
+import type { GripView } from "../shapes/grips.js";
 import { ringAtHand } from "../shapes/handAsks.js";
 import { type HandEvent, Hands, type HandsHost, type Hover } from "../shapes/hands.js";
 import {
@@ -100,6 +101,7 @@ import type { ViewShot } from "../viewport/marquee.js";
 import { LineRows, type PencilLook, type PencilPage } from "../viewport/pencil.js";
 import type { SketchBook } from "./book.js";
 import { Draft, type DraftStep } from "./draft.js";
+import type { DraftMode } from "./draftHandles.js";
 import { offerDrafting } from "./draftNow.js";
 import type { DraftWays } from "./draftWays.js";
 import { type EditMode, LineEdit } from "./lineEdit.js";
@@ -476,6 +478,7 @@ export class SketchSession {
 			set: (ways) => (ways.lies ? this.draftLies(ways.lies) : this.draftSet(ways)),
 			push: (steps) => this.draftPush(steps),
 			look: () => this.draftLook(),
+			here: () => this.draftHere(),
 			away: () => this.draftAway(),
 		});
 		this.show();
@@ -606,9 +609,13 @@ export class SketchSession {
 			this.editing.follow(shown);
 			this.host.handles?.();
 		}
+		// A drafting tool that came, went or was moved has its handles where it is.
+		if (this.draft.isOut || this.isDrafted) this.draftHandles();
+		this.isDrafted = this.draft.isOut;
 		this.show();
 		this.tell();
 	}
+	private isDrafted = false;
 
 	/** A line is in hand. */
 	get isDrawing(): boolean {
@@ -692,8 +699,8 @@ export class SketchSession {
 		const draft = this.draft.press(
 			...([e.clientX, e.clientY, e.pointerType === "touch", this.isOther(e)] as const),
 		);
+		if (draft) this.draftHandles();
 		if (draft === "held") {
-			this.host.redrawLine();
 			// Which of them it is, the bar says.
 			this.untold = true;
 			return true;
@@ -858,7 +865,7 @@ export class SketchSession {
 		const last = samples[samples.length - 1];
 		if (this.draft.isHeld) {
 			this.draft.drag(last.clientX, last.clientY, this.isOther(last));
-			return this.host.redrawLine();
+			return this.draftHandles();
 		}
 		const { stroke } = this;
 		if (!stroke) return;
@@ -928,6 +935,9 @@ export class SketchSession {
 			return [box.left + x, box.top + y * 0.6, box.left + w - x, box.top + h - y];
 		},
 		marks: () => (this.planes.joins && !this.book.hidden ? this.marksThere() : NO_MARKS),
+		view: () => this.gripView(),
+		corner: (x, y) => this.onCanvas(x, y),
+		snaps: () => this.gripSnaps(),
 	});
 	/** The ends and corners of all that is shown, found once for each sketch there is. */
 	private marksThere(): readonly V3[] {
@@ -997,23 +1007,32 @@ export class SketchSession {
 			const shot = this.host.shot();
 			if (!flat || !shot) return;
 			const deep = Math.max(0.1, dot(sub(flat.o, shot.eye), shot.forward));
-			// Those that were out come along.
-			const others = draft.ways.single ? [] : draft.out.filter((one) => one !== kind);
 			draft.lay(kind, flat, flat.up, 2 * shot.tan * deep);
-			for (const one of others) draft.change(one);
-			if (others.length > 0) draft.take(kind);
-			this.draftFrom = this.host.from?.() ?? null;
 		}
+		this.draftSeen();
 		this.guided = null;
 		this.changed();
 	}
-	/** Those that are out, on what one looks at now. */
+	/** The one in hand comes to what one looks at now; those beside it stay. */
 	draftHere(): void {
-		const { out } = this.draft;
-		if (out.length === 0) return;
-		const all = [...out];
-		this.draftAway();
-		for (const kind of all) this.draftWith(kind);
+		const flat = this.draft.isOut && this.draftFlat();
+		const shot = this.host.shot();
+		if (!flat || !shot) return;
+		const was = this.draft.step();
+		const deep = Math.max(0.1, dot(sub(flat.o, shot.eye), shot.forward));
+		this.draft.bring(flat, flat.up, 2 * shot.tan * deep);
+		this.draftSeen();
+		this.draftStepped(was);
+		this.changed();
+	}
+	/** The handles the one in hand has; the same again, and it has none. */
+	draftBy(mode: DraftMode): void {
+		const { handles } = this.draft.ways;
+		this.draftSet({ handles: handles === mode ? "none" : mode });
+	}
+	private draftHandles(): void {
+		this.host.handles?.();
+		this.host.redraw();
 	}
 	/** All that are out put away; or, with none, those that were out last. */
 	draftAll(): void {
@@ -1027,7 +1046,8 @@ export class SketchSession {
 		this.draft.push(FAR_STEP ** steps);
 		this.draft.letGo();
 		this.draftStepped(was);
-		this.host.redrawLine();
+		this.draftSeen();
+		this.draftHandles();
 	}
 	draftAway(): void {
 		if (this.draft.out.length > 0) this.draftLast = [...this.draft.out];
@@ -1058,16 +1078,24 @@ export class SketchSession {
 	}
 	private draftLetGo(): void {
 		this.draft.letGo();
+		if (this.draftWas && this.draft.isMoved(this.draftWas)) this.draftSeen();
 		this.draftStepped(this.draftWas);
 		this.draftWas = null;
-		this.host.redrawLine();
+		this.draftHandles();
 	}
-	/** The view one had as the tools were laid. */
-	private draftFrom: DrawnFrom | null = null;
-	/** Back to that. */
+	/** The view one had of each tool as it was put where it is. */
+	private readonly draftFrom = new Map<DraftKind, DrawnFrom>();
+	private draftSeen(): void {
+		const { kind } = this.draft;
+		const from = this.host.from?.();
+		if (kind && from) this.draftFrom.set(kind, from);
+	}
+	/** Back to that, for the one in hand. */
 	draftLook(): void {
-		const { draftFrom, host } = this;
-		if (!draftFrom || !this.draft.isOut) return;
+		const { host } = this;
+		const { kind } = this.draft;
+		const draftFrom = kind && this.draftFrom.get(kind);
+		if (!draftFrom) return;
 		if (this.square) this.square = null;
 		void host.goTo?.(draftFrom);
 		this.tell();
@@ -1085,7 +1113,7 @@ export class SketchSession {
 		if (place && this.on !== "paper") {
 			const { n, up } = this.draftFaces(...this.pageOf(place));
 			this.draft.reface(n, up);
-			this.draftFrom = this.host.from?.() ?? this.draftFrom;
+			this.draftSeen();
 			this.draftStepped(was);
 		}
 		this.changed();
@@ -2137,22 +2165,27 @@ export class SketchSession {
 
 	// -- a line there is, changed: see lineEdit.ts ---------------------------------------------------------------
 
+	/** The view as handles stand in it: those of a line, and those of a drafting tool. */
+	private gripView(): GripView | null {
+		const shot = this.host.shot();
+		if (!shot) return null;
+		const { eye, back } = this.host.look();
+		return { eye, back, shot, scale: this.host.gizmoSize?.() ?? 1, world: false };
+	}
+	private gripSnaps(): { move: number; rotate: number } {
+		return { move: this.host.snap(), rotate: this.host.turnSnap?.() ?? 0 };
+	}
 	private readonly editing = new LineEdit({
 		sketch: () => this.book.sketch,
 		put: (sketch) => {
 			this.book.sketch = sketch;
 			this.show();
 		},
-		view: () => {
-			const shot = this.host.shot();
-			if (!shot) return null;
-			const { eye, back } = this.host.look();
-			return { eye, back, shot, scale: this.host.gizmoSize?.() ?? 1, world: false };
-		},
+		view: () => this.gripView(),
 		ray: (x, y) => this.host.ray(x, y),
 		corner: (x, y) => this.onCanvas(x, y),
 		onPage: (page) => this.onPageOf(page),
-		snaps: () => ({ move: this.host.snap(), rotate: this.host.turnSnap?.() ?? 0 }),
+		snaps: () => this.gripSnaps(),
 		near: (x, y, by, not) => {
 			if (!this.lookAir()) return null;
 			const reach = by === "touch" ? REACH.finger : REACH.pen;
@@ -2163,6 +2196,8 @@ export class SketchSession {
 	});
 	/** Edit in hand, and what a drag does to the line picked: to its points, or to all of it. */
 	edit(mode: EditMode): void {
+		// A drafting tool in hand is what one would move.
+		if (mode !== "pick" && this.draft.isOut && draws(this.tool)) return this.draftBy(mode);
 		this.editing.mode = mode;
 		if (this.tool !== "edit") this.take("edit");
 		this.host.handles?.();
@@ -2269,9 +2304,11 @@ export class SketchSession {
 	/** The handles of the line picked, into the view. */
 	draw3d(built: HandleBuilder): void {
 		if (this.tool === "edit") this.editing.draw3d(built);
+		else if (draws(this.tool)) this.draft.draw3d(built);
 	}
 	/** There are some, which the camera's way changes. */
 	get hasHandles(): boolean {
+		if (draws(this.tool) && this.draft.hasHandles) return true;
 		return this.tool === "edit" && this.editing.line !== null && this.editing.mode !== "pick";
 	}
 
@@ -2313,7 +2350,7 @@ export class SketchSession {
 	}
 	private hover(at: Hover | null): void {
 		if (!at && !this.hovered) return;
-		if (at) this.draft.hover(at.x, at.y);
+		if (at && this.draft.hover(at.x, at.y)) this.draftHandles();
 		if (at) this.spot = { x: at.x, y: at.y };
 		const [x, y] = at ? this.onCanvas(at.x, at.y) : [0, 0];
 		const { hovered: was, going } = this;

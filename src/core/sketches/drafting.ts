@@ -41,7 +41,7 @@ export interface Pose {
 }
 const [LONG, HIGH] = [14, 10];
 export const POSES: Readonly<Record<DraftKind, Pose>> = {
-	arm: pose(-6, -4),
+	arm: pose(-6, -2.5),
 	ruler: pose(-7, -1),
 	square: pose(-4, -3),
 	protractor: { ...pose(0, -2), ray: Math.PI / 3 },
@@ -143,8 +143,8 @@ export function knob(kind: DraftKind, t: Pose): { at: At; r: number } | null {
 /**
  * What one takes hold of it by, in its own measure: a grip to move it by, near
  * its corner and never on it; its round end, to turn it by; one past the end
- * of each ruler, to pull it longer; and three beside each other for where it is
- * in the place: how its sheet leans, how large it is, and how far off.
+ * of each ruler, to pull it longer. Where it is in the place, and how large, is
+ * for the handles (`draftHandles.ts`).
  */
 export function grips(kind: DraftKind, t: Pose): { hold: Hold; at: At }[] {
 	const turn = knob(kind, t);
@@ -170,34 +170,8 @@ export function grips(kind: DraftKind, t: Pose): { hold: Hold; at: At }[] {
 			own.push({ hold: "move", at: [0, -1.1] });
 			own.push({ hold: "open", at: [t.r + 1.1, 0] });
 	}
-	const [[x, y], [dx, dy]] = SPACE[kind];
-	for (const [i, hold] of (["big", "tilt", "far"] as const).entries())
-		own.push({ hold, at: [x + dx * i, y + dy * i] });
 	return own;
 }
-/** Where the first of those three is, clear of all else, and the way to the next. */
-const SPACE: Readonly<Record<DraftKind, readonly [At, At]>> = {
-	arm: [
-		[-4.2, -0.4],
-		[0, -1.4],
-	],
-	ruler: [
-		[-0.9, -0.65],
-		[0, 1.4],
-	],
-	square: [
-		[-0.9, 0.7],
-		[0, -1.4],
-	],
-	protractor: [
-		[-1.4, -1],
-		[1.4, 0],
-	],
-	compass: [
-		[-1.4, -2.5],
-		[1.4, 0],
-	],
-};
 /** The places of it that are laid on a mark: its corners and ends, or its needle. */
 export function keysOf(kind: DraftKind, t: Pose): At[] {
 	const [a, b] = squareSides(t);
@@ -325,7 +299,7 @@ function markOn(edge: Edge, t: Pose, s: number, marks: Marks, reach: number): nu
 	return best;
 }
 
-export type Hold = "move" | "turn" | "ray" | "open" | "long" | "high" | "big" | "tilt" | "far";
+export type Hold = "move" | "turn" | "ray" | "open" | "long" | "high";
 /** The grip nearest to a place, near enough to be meant. */
 export function gripAt(kind: DraftKind, t: Pose, at: At, reach: number): Hold | null {
 	const own = into(t, at);
@@ -396,13 +370,6 @@ export function dragged(
 			const long = stepOf(was[hold] + now - off, true);
 			return { ...was, [hold]: Math.max(LENGTHS.least, Math.min(LENGTHS.most, long)) };
 		}
-		case "big": {
-			const by = far(at, [was.x, was.y]) / Math.max(0.1, far(from, [was.x, was.y]));
-			return { ...was, big: bigOf(was.big * by, to?.size ?? 1, snap) };
-		}
-		case "tilt":
-		case "far":
-			return was;
 		default: {
 			// The pencil goes where the hand does, or onto a mark there.
 			const pencil = foot(was);
@@ -560,7 +527,7 @@ export function runSaid(kind: DraftKind, run: Run, size: number): string {
 	return `${number(long * own)} studs${long > 0 ? ` · ${at}°` : ""}`;
 }
 /** And of a tool as it is moved: how it is turned, or open. */
-export function holdSaid(hold: Hold, t: Pose, size: number): string {
+export function holdSaid(hold: Hold | "big", t: Pose, size: number): string {
 	const own = size * t.big;
 	if (hold === "open") return `${number(t.r * own)} studs`;
 	if (hold === "long" || hold === "high") return `${number(t[hold] * own)} studs`;

@@ -9,6 +9,7 @@ import { roomChanged, roomLater } from "../../../../app/room.js";
 import type { DraftKind } from "../../../../core/sketches/drafting.js";
 import type { Lies } from "../../../../core/sketches/laid.js";
 import { SettingGroup, TickRow } from "../shapes/SettingRow.jsx";
+import type { DraftMode } from "./draftHandles.js";
 import type { DraftWays, Glass } from "./draftWays.js";
 import type { SketchSession, SketchState } from "./session.js";
 
@@ -25,6 +26,12 @@ export const LAID: readonly (readonly [Lies, string, IconName, string])[] = [
 	["level", "Level", "tileGrid", "Flat, as on a table"],
 	["upright", "Upright", "note", "As on a wall, facing you"],
 	["surface", "Surface", "sketchWash", "Against what is there. Lines land on it"],
+];
+/** The handles, as they are everywhere. */
+export const HANDLED: readonly (readonly [DraftMode, Action, string, IconName, string])[] = [
+	["move", SKETCH.move, "Move", "vpMove", "Along an arrow, or by the middle"],
+	["turn", SKETCH.turn, "Rotate", "vpRotate", "Round a ring: turned, or leant"],
+	["size", SKETCH.scale, "Scale", "vpScale", "The middle for all of it. An arrow for its length"],
 ];
 const GLASS: readonly (readonly [Glass, string])[] = [
 	["clear", "Clear"],
@@ -84,7 +91,7 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 	}, [isShown]);
 	if (!draft?.ways.bar) return null;
 	const { ways, out, kind: own } = draft;
-	const tick = (label: string, which: Exclude<keyof DraftWays, "glass" | "lies">) => (
+	const tick = (label: string, which: Exclude<keyof DraftWays, "glass" | "lies" | "handles">) => (
 		<TickRow
 			label={label}
 			on={ways[which]}
@@ -108,6 +115,21 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 					</button>
 				))}
 			</span>
+			<span className="draft-group" role="group" aria-label="Handles">
+				{HANDLED.map(([mode, , name, icon, title]) => (
+					<button
+						key={mode}
+						type="button"
+						className={cx(ways.handles === mode && "on")}
+						aria-pressed={ways.handles === mode}
+						aria-label={name}
+						title={`${name}. ${title}. Again for none`}
+						onClick={() => session.draftBy(mode)}
+					>
+						<Icon name={icon} size={20} />
+					</button>
+				))}
+			</span>
 			{state.on !== "paper" && (
 				<span className="draft-group" role="group" aria-label="How it lies">
 					{LAID.map(([lies, name, icon, title]) => (
@@ -124,11 +146,16 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 				</span>
 			)}
 			<span className="draft-group">
-				<Press title="The view you had as you laid it" onClick={() => session.draftLook()}>
-					Back to It
+				<Press
+					title="Brings the tool in hand to what you look at now"
+					onClick={() => session.draftHere()}
+				>
+					<Icon name="vpCapture" size={18} />
+					To My View
 				</Press>
-				<Press title="In the middle of what you look at now" onClick={() => session.draftHere()}>
-					Bring Here
+				<Press title="Takes you to where you put the tool from" onClick={() => session.draftLook()}>
+					<Icon name="vpRiseCamera" size={18} />
+					To Its View
 				</Press>
 				<Press open={open} title="Steps, joining, marks and glass" onClick={() => setOpen(!open)}>
 					Options
@@ -167,9 +194,7 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 								</button>
 							</span>
 						</div>
-						<p className="draft-said">
-							Or by its grip, or G and a scroll. Its other grips turn, lean and enlarge it.
-						</p>
+						<p className="draft-said">Or by its handles, or G and a scroll.</p>
 					</SettingGroup>
 					<SettingGroup name="Look">
 						<div className="draft-row">

@@ -977,13 +977,6 @@ export class SketchSession {
 		this.say(which === "undo" ? "Tool put back" : "Tool moved again", STEP_SAID);
 		return true;
 	}
-	/** Where the middle of the view is on the sheet that is there, if one can work on that from here. */
-	private draftMiddle(): readonly [number, number] | null {
-		const box = this.host.canvas()?.getBoundingClientRect();
-		const shot = this.host.shot();
-		if (!box || !shot) return null;
-		return this.draft.middleOf(box.left + shot.width / 2, box.top + shot.height / 2);
-	}
 	/** A tool laid where one looks: on the paper drawn on, on what is seen there, or facing one. The one that lies there again takes it away, but the right angle, which has two. */
 	draftWith(kind: DraftKind): void {
 		this.land();
@@ -1000,9 +993,8 @@ export class SketchSession {
 			draft.flip();
 			return this.changed();
 		}
-		// As one looks now, and not as another lies that has been turned since; but where that is asked for, and can be seen to be worked on.
-		const middle = draft.isOut && draft.ways.beside ? this.draftMiddle() : null;
-		if (middle) draft.change(kind, middle);
+		// As one looks now, and not as another lies that has been turned since; but where that is asked for.
+		if (draft.isOut && draft.ways.beside) draft.layBeside(kind);
 		else {
 			const flat = this.draftFlat();
 			const shot = this.host.shot();

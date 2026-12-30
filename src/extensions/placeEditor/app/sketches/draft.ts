@@ -116,16 +116,12 @@ const CORNER = 0.05;
 const EDGE_ON = 0.08;
 /** How long its number stays once the hand has let go, in milliseconds. */
 const STAYS = 1100;
-/** A measure is so many pixels wide where a tool can be worked with: less, and it is a speck; more, and it is in one's face. */
-const WORKED = { least: 9, most: 150 };
 /** A mark is on the sheet where it is no further off it than this, in measures. */
 const ON_SHEET = 0.35;
 /** How near a tool comes to the eye, and how far off it goes, studs. */
 const [NEAREST, FURTHEST] = [0.5, 20000];
 /** More marks than this are not looked through at each move of the hand. */
 const LOOKED = 6000;
-/** So far from the middle of the view, in measures, a tool that is taken again is brought there. */
-const NEAR_BY = 14;
 
 /** Another edge the hand has come to: how far along it, how far off in pixels, and how much of its sheet a pixel is. */
 interface NextEdge {
@@ -285,19 +281,26 @@ export class Draft {
 	private clear(): void {
 		this.over = this.start = this.startOff = this.said = this.hot = null;
 	}
-	/** One more tool on the sheet that is there: where it lay, or by `middle`, the middle of the view, where that is far from there. */
-	change(kind: DraftKind, middle: At | null = null): void {
-		const { x, y } = this.poses[kind];
-		const { sheet } = this;
-		const isThere = this.sheets[kind] === sheet;
-		const off = middle ? Math.hypot(x - middle[0], y - middle[1]) : 0;
-		if (kind === "square") this.poses.square = { ...this.poses.square, slim: false };
-		const isOut = this.out.includes(kind);
+	/**
+	 * One more tool beside the one in hand: on its sheet, however that leans,
+	 * turned as it is and as large, where the nearest room is. From wherever one
+	 * looks: that one was put there with care (May, 30 Dec 2026).
+	 */
+	layBeside(kind: DraftKind): void {
+		const { sheet, kind: last } = this;
+		if (!sheet || !last) return;
+		const { x, y, a, big } = this.poses[last];
+		const first = POSES[kind];
+		// In measures of its own size: the room looked through is as large as the tools are.
+		const own = { ...first, x: x / big + 1, y: y / big, a: kind === "compass" ? first.a : a };
+		const there = this.out
+			.filter((one) => one !== kind && this.sheets[one] === sheet)
+			.flatMap((one) => roomOf(one, this.poses[one]))
+			.map((room) => room.map((v) => v / big) as unknown as Room);
+		const at = freePlace(kind, own, there, null);
+		this.poses[kind] = { ...at, x: at.x * big, y: at.y * big, big };
 		this.kind = kind;
-		if (!isOut && sheet && (!isThere || off > NEAR_BY)) {
-			this.sheet = sheet;
-			this.put(kind, middle ?? [0, 0]);
-		}
+		this.sheet = sheet;
 		this.out = this.ways.single ? [kind] : [...this.out.filter((one) => one !== kind), kind];
 		this.clear();
 	}
@@ -417,13 +420,6 @@ export class Draft {
 			}),
 		);
 		return { at, reach: (touch ? REACH.touch : REACH.pen) / Math.max(1e-3, wide) };
-	}
-	/** Where the middle of the page is on the sheet, where the sheet can be worked on as it is seen now. */
-	middleOf(x: number, y: number): At | null {
-		const here = this.under(x, y, false);
-		if (!here) return null;
-		const wide = REACH.pen / here.reach;
-		return wide > WORKED.least && wide < WORKED.most ? here.at : null;
 	}
 	private world([u, v]: At, on = this.sheet): V3 {
 		const { o, x, y, size } = on as DraftSheet;

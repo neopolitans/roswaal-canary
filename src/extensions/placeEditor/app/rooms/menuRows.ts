@@ -152,6 +152,13 @@ const DRAFT_STEPS = [
 	["move", "Move on a Grid", "tileGrid", "From half a mark to the next"],
 	["turn", "Turn by 15°", "vpRotate", "And lean by as much"],
 	["line", "Lengths of Half a Mark", "draftRuler", "Lines, rulers and circles"],
+	["follows", "Lines Go On", "landsFollow", "Round a corner, or onto the next tool"],
+	[
+		"beside",
+		"Beside the Last One",
+		"vpBothSides",
+		"A new tool lies as that one does, not as you look",
+	],
 	["single", "One Tool at a Time", "pin", "Else several lie beside each other"],
 ] as const satisfies readonly (readonly [keyof DraftWays, string, IconName, string])[];
 const word = (name: string, icon: IconName, ...entries: Entry[]): Word => ({ name, icon, entries });

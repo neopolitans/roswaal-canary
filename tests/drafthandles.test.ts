@@ -1,7 +1,13 @@
 /** The drafting tools by the handles of everything else (May, 30 Dec 2026: "we weren't simply using our own gizmos"). */
 
 import { afterEach, describe, expect, it } from "vitest";
-import { type At, DRAFT_KINDS, type DraftKind, outOf } from "../src/core/sketches/drafting.js";
+import {
+	type At,
+	DRAFT_KINDS,
+	type DraftKind,
+	outOf,
+	roomOf,
+} from "../src/core/sketches/drafting.js";
 import { type Grip, gripFrame, gripLines } from "../src/extensions/placeEditor/app/shapes/grips.js";
 import {
 	add,
@@ -184,6 +190,29 @@ describe("a drafting tool by our own handles", () => {
 		own.session.draftWith("square");
 		expect(dot(seenOf("square").sheet.n, n)).toBeCloseTo(1, 9);
 		expect(dot(seenOf("ruler").sheet.n, n)).toBeLessThan(0.01);
+		own.session.draftAway();
+	});
+	it("where that is asked for, the next one lies beside it on the same sheet, as it was turned", () => {
+		start("ruler", "turn", "level");
+		const { sheet } = seenOf();
+		const { pose } = seenOf();
+		const step = own.session.draft.step();
+		// Turned and enlarged with care, and seen from too far off to be worked with.
+		const placed = { ...pose, a: 0.4, big: 0.05, x: 3, y: 2 };
+		own.session.draft.goTo({ ...step, poses: { ...step.poses, ruler: placed } });
+		own.session.draftSet({ lies: "facing", beside: true });
+		own.session.draftWith("square");
+		const next = seenOf("square");
+		expect(next.sheet).toBe(sheet);
+		expect([next.pose.a, next.pose.big]).toEqual([0.4, 0.05]);
+		// Right beside it, and not on it.
+		expect(Math.hypot(next.pose.x - 3, next.pose.y - 2) / 0.05).toBeLessThan(22);
+		for (const a of roomOf("square", next.pose))
+			for (const b of roomOf("ruler", placed))
+				expect(
+					a[0] >= b[2] - 1e-9 || b[0] >= a[2] - 1e-9 || a[1] >= b[3] - 1e-9 || b[1] >= a[3] - 1e-9,
+				).toBe(true);
+		own.session.draftSet({ beside: false });
 		own.session.draftAway();
 	});
 	it("Select puts the handles away and leaves the tools; again, it is Edit, and they lie there still", () => {

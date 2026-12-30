@@ -178,6 +178,8 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 							on={state.joins}
 							set={(on) => session.join(on)}
 						/>
+						{tick("Lines go on from edge to edge", "follows")}
+						{tick("New tools lie as the last one", "beside")}
 						{tick("One tool at a time", "single")}
 						{tick("Undo moves tools too", "undoes")}
 					</SettingGroup>

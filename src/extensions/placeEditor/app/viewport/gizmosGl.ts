@@ -108,7 +108,9 @@ export class GizmosGl {
 		this.lines = this.made(LINE_FLOATS * 4, [0, 12, 24], []);
 	}
 
-	setHandles(handles: Handles): void {
+	private onTop = false;
+	setHandles(handles: Handles, onTop = false): void {
+		this.onTop = onTop;
 		this.held = HANDLE_KINDS.map((kind) => handles[kind]);
 		for (const kind of HANDLE_KINDS) this.fill(this.handles[kind], handles[kind], SCENE_STRIDE);
 	}
@@ -197,9 +199,9 @@ export class GizmosGl {
 			}
 		if (HANDLE_KINDS.some((kind) => this.handles[kind].count > 0)) {
 			gl.enable(gl.CULL_FACE);
-			for (const front of [false, true])
+			for (const front of this.onTop ? [true] : [false, true])
 				for (const edge of [false, true]) {
-					set(progs.handle, front ? HANDLE_BEHIND : 1, front ? 0 : 1, edge, front);
+					set(progs.handle, front && !this.onTop ? HANDLE_BEHIND : 1, front ? 0 : 1, edge, front);
 					// A handle's edge is its shape grown and seen from inside.
 					gl.cullFace(edge ? gl.FRONT : gl.BACK);
 					gl.depthMask(!edge);

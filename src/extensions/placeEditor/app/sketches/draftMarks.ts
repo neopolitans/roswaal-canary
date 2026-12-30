@@ -24,28 +24,81 @@ const [RIM, INK] = ["#c9ecf7", "#f2fbff"];
 const GLASS = { clear: "#12344d47", soft: "#12344d85", full: "#12344dd1" } as const;
 const [WARM, KNOB, BLUE] = ["#ffd479", "#173a55", "#6cc4dc"];
 
+/** Marks of a ruler nearer each other than this, in pixels, are not drawn. */
+const TICKS_APART = 2.2;
+/** A number is this high at least and at most, in pixels, and as wide for its height at least and at most. */
+const READ = { least: 6, most: 130, squashed: 0.16 };
+/** Whether a number is one that can be read: `right` and `down` are a hundredth of its size each way, on the page, times ten. */
+export function isRead([ax, ay]: At, [bx, by]: At, size: number): boolean {
+	const [wide, high] = [Math.hypot(ax, ay), Math.hypot(bx, by)];
+	const most = Math.max(wide, high);
+	if (Math.min(wide, high) * 10 * size < READ.least * 0.5 || high * 10 * size < READ.least)
+		return false;
+	if (most * 10 * size > READ.most) return false;
+	return Math.abs(ax * by - ay * bx) > READ.squashed * most * most;
+}
+/** What of a way is further before the camera than `near`: a shut one as one, and one with ends in as many pieces as are seen of it. */
+export function cutAt(
+	places: readonly At[],
+	deep: (at: At) => number,
+	near: number,
+	shut: boolean,
+): At[][] {
+	const deeps = places.map(deep);
+	if (deeps.every((d) => d >= near)) return [[...places]];
+	const between = (i: number, j: number): At => {
+		const s = (near - deeps[i]) / (deeps[j] - deeps[i]);
+		const [a, b] = [places[i], places[j]];
+		return [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s];
+	};
+	const parts: At[][] = [];
+	let part: At[] = [];
+	for (let i = 0; i < places.length; i++) {
+		if (deeps[i] >= near) part.push(places[i]);
+		const j = i + 1 < places.length ? i + 1 : shut ? 0 : -1;
+		if (j < 0 || deeps[i] >= near === deeps[j] >= near) continue;
+		part.push(between(i, j));
+		if (shut || deeps[j] >= near) continue;
+		parts.push(part);
+		part = [];
+	}
+	if (part.length > 1) parts.push(part);
+	return parts;
+}
+
 /** Draws `seen` with `pen`. `put`: where a place of the sheet is in the picture; null behind the camera. */
 export function drawDraft(
 	pen: CanvasRenderingContext2D,
-	{ kind, pose: t, sheet, lit, grip, near, glass: how, said, free: handles }: DraftSeen,
+	{ kind, pose: t, sheet, lit, grip, near, glass: how, said, free: handles, idle }: DraftSeen,
 	put: (at: At) => readonly [number, number] | null,
+	/** How far before the camera a place of the sheet is, studs. */
+	deep: (at: At) => number,
 	saidAt: readonly [number, number] | null,
 	from: readonly [number, number] | null,
 	/** Takes away what is before them. */
 	free?: () => void,
 ): void {
 	const base = pen.getTransform();
-	/** The way through places in the tool's own measure; false where any of it is behind the camera. */
+	/** So near the camera all of it is cut off: a fiftieth of a mark, or a little of a stud. */
+	const near0 = Math.max(0.02, sheet.size * t.big * 0.02);
+	/** The way through places in the tool's own measure, as much of it as is before the camera; false for none of it. */
 	const path = (places: readonly At[], shut = false, own: Pose = t, anew = true): boolean => {
 		if (anew) pen.beginPath();
-		for (const [i, p] of places.entries()) {
-			const at = put(outOf(own, p));
-			if (!at) return false;
-			if (i === 0) pen.moveTo(at[0], at[1]);
-			else pen.lineTo(at[0], at[1]);
-		}
+		const parts = cutAt(
+			places.map((p) => outOf(own, p)),
+			deep,
+			near0,
+			shut,
+		);
+		for (const part of parts)
+			for (const [i, p] of part.entries()) {
+				const at = put(p);
+				if (!at) continue;
+				if (i === 0) pen.moveTo(at[0], at[1]);
+				else pen.lineTo(at[0], at[1]);
+			}
 		if (shut) pen.closePath();
-		return true;
+		return parts.length > 0;
 	};
 	const line = (a: At, b: At, own = t) => path([a, b], false, own) && pen.stroke();
 	const ring = ([x, y]: At, r: number, from = 0, to = Math.PI * 2): At[] =>
@@ -78,8 +131,8 @@ export function drawDraft(
 		const r = put([p[0] + Math.sin(a) * unit, p[1] - Math.cos(a) * unit]);
 		if (!q || !r) return;
 		const [ax, ay, bx, by] = [q[0] - o[0], q[1] - o[1], r[0] - o[0], r[1] - o[1]];
-		// Too small to be read, it is only in the way.
-		if (Math.hypot(bx, by) * 10 * size < 6) return;
+		// Too small to be read, too large or nearly edge on, it is only in the way.
+		if (deep(p) < near0 || !isRead([ax, ay], [bx, by], size)) return;
 		pen.save();
 		pen.setTransform(base);
 		pen.transform(ax / 10, ay / 10, bx / 10, by / 10, o[0], o[1]);
@@ -95,6 +148,9 @@ export function drawDraft(
 			const s = i / 2;
 			const l = i % 2 ? 0.28 : i % 4 ? 0.42 : long;
 			const p: At = [o[0] + d[0] * s, o[1] + d[1] * s];
+			// Closer together than one can tell them apart, they are a smear.
+			const [a, b] = [put(outOf(t, p)), put(outOf(t, [p[0] + d[0] * 0.5, p[1] + d[1] * 0.5]))];
+			if (!a || !b || Math.hypot(a[0] - b[0], a[1] - b[1]) < TICKS_APART) continue;
 			pen.lineWidth = i % 2 ? 0.9 : 1.3;
 			line(p, [p[0] + n[0] * l, p[1] + n[1] * l]);
 			if (i && i % 4 === 0 && s < many - 0.2) {
@@ -239,7 +295,7 @@ export function drawDraft(
 	const [zero, one] = [put(outOf(t, [0, 0])), put(outOf(t, [1, 0]))];
 	const wide = zero && one ? Math.hypot(one[0] - zero[0], one[1] - zero[1]) : 20;
 	const size = Math.max(7, Math.min(12, wide * 0.62));
-	for (const { hold, at } of grips(kind, t)) {
+	for (const { hold, at } of idle ? [] : grips(kind, t)) {
 		// With handles it is moved by those.
 		const isDrawn = near ? hold !== "move" || handles.length === 0 : hold === "move";
 		const own = isDrawn ? put(outOf(t, at)) : null;

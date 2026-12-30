@@ -23,7 +23,7 @@ export function listenSketchKeys(
 		highlight: once(() => session.take("highlight")),
 		wash: once(() => session.take("wash")),
 		rub: once(() => session.take("rub")),
-		edit: once(() => session.edit("pick")),
+		edit: once(() => session.select()),
 		move: once(() => session.edit("move")),
 		turn: once(() => session.edit("turn")),
 		scale: once(() => session.edit("size")),

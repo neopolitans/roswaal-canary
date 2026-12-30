@@ -225,7 +225,8 @@ export interface ViewRenderer {
 	 */
 	setOverlay(lines: Float32Array, over?: number): void;
 	/** The tool's handles, as solid shapes over the place, faint behind what is in front of them. */
-	setHandles(handles: Handles): void;
+	/** `onTop`: nothing of the place hides them. */
+	setHandles(handles: Handles, onTop?: boolean): void;
 	/** The alignment grid under what Isolate shows; null, none, and nothing is built or drawn for one. */
 	setGrid?(grid: GridLook | null): void;
 	/** What is sketched, over the finished picture (pencil.ts); null, none, and nothing is built or drawn for one. */

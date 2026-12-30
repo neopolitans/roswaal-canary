@@ -655,7 +655,8 @@ export class SketchSession {
 		// Until it has faded, a frame more each time.
 		else host.redrawLine();
 		const { hovered } = this;
-		const drafted = shown && draws(this.tool) ? this.draft.seen() : null;
+		// With Edit or the rubber in hand they lie there still, and are in nobody's hand.
+		const drafted = shown ? this.draft.seen(performance.now(), !draws(this.tool)) : null;
 		// Its number goes by itself.
 		if (drafted?.goes) host.redrawLine();
 		const guide =
@@ -999,8 +1000,8 @@ export class SketchSession {
 			draft.flip();
 			return this.changed();
 		}
-		const middle = draft.isOut ? this.draftMiddle() : null;
-		// The sheet it would lie on is behind one, far off or right in one's face: it is laid anew.
+		// As one looks now, and not as another lies that has been turned since; but where that is asked for, and can be seen to be worked on.
+		const middle = draft.isOut && draft.ways.beside ? this.draftMiddle() : null;
 		if (middle) draft.change(kind, middle);
 		else {
 			const flat = this.draftFlat();
@@ -2195,6 +2196,11 @@ export class SketchSession {
 		say: (words) => this.say(words, 2500),
 	});
 	/** Edit in hand, and what a drag does to the line picked: to its points, or to all of it. */
+	/** As Select elsewhere: the handles go, and what is there stays. With none to go, it is Edit. */
+	select(): void {
+		if (draws(this.tool) && this.draft.hasHandles) return this.draftSet({ handles: "none" });
+		this.edit("pick");
+	}
 	edit(mode: EditMode): void {
 		// A drafting tool in hand is what one would move.
 		if (mode !== "pick" && this.draft.isOut && draws(this.tool)) return this.draftBy(mode);

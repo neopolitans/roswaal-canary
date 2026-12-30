@@ -36,6 +36,8 @@ const PIPES = [
 	"handleEdge",
 	"handleFaint",
 	"handleEdgeFaint",
+	"handleOver",
+	"handleEdgeOver",
 	"box",
 	"boxEdge",
 	"boxFaint",
@@ -196,6 +198,8 @@ export class GizmosGpu {
 		pipe("handleEdge", "Handle", "greater-equal", 1, { edge: true });
 		pipe("handleFaint", "Handle", "greater-equal", seen, { front: true, write: true });
 		pipe("handleEdgeFaint", "Handle", "greater-equal", seen, { front: true, edge: true });
+		pipe("handleOver", "Handle", "greater-equal", 1, { front: true, write: true });
+		pipe("handleEdgeOver", "Handle", "greater-equal", 1, { front: true, edge: true });
 		pipe("box", "Box", "greater-equal", 1);
 		pipe("boxEdge", "Box", "greater-equal", GIZMO_EDGE_ALPHA, { edge: true });
 		pipe("boxFaint", "Box", "less", faint);
@@ -205,7 +209,9 @@ export class GizmosGpu {
 		pipe("lineOver", "Line", "always", 1);
 	}
 
-	setHandles(handles: Handles): void {
+	private onTop = false;
+	setHandles(handles: Handles, onTop = false): void {
+		this.onTop = onTop;
 		this.held = HANDLE_KINDS.map((kind) => handles[kind]);
 		for (const kind of HANDLE_KINDS) this.fill(this.handles[kind], handles[kind], SCENE_STRIDE);
 	}
@@ -252,12 +258,17 @@ export class GizmosGpu {
 				pass.draw(4, to - from, 0, from);
 			}
 		}
-		for (const [name, meshes] of [
+		const before = [
 			["handle", this.meshes],
 			["handleEdge", this.edges],
 			["handleFaint", this.meshes],
 			["handleEdgeFaint", this.edges],
-		] as const)
+		] as const;
+		const over = [
+			["handleOver", this.meshes],
+			["handleEdgeOver", this.edges],
+		] as const;
+		for (const [name, meshes] of this.onTop ? over : before)
 			for (const kind of HANDLE_KINDS) this.rows(pass, name, meshes[kind], this.handles[kind]);
 	}
 

@@ -7610,8 +7610,8 @@ export class WebGpuView implements ViewRenderer {
 		}
 	}
 
-	setHandles(handles: Handles): void {
-		this.marks.setHandles(handles);
+	setHandles(handles: Handles, onTop = false): void {
+		this.marks.setHandles(handles, onTop);
 	}
 
 	/** Isolate's grid, and what draws it, made the first time one is given: see alignGrid.ts. */

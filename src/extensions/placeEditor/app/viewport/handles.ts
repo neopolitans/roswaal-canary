@@ -68,6 +68,8 @@ export const HANDLE_THICK: Record<HandleState, number> = { rest: 1, hot: 1.45, a
 const HOT = 200;
 
 export class HandleBuilder {
+	/** They are before all of the place, and none of it hides them. */
+	onTop = false;
 	/** The next shapes' state. */
 	state: HandleState = "rest";
 	private lists: Record<HandleKind, number[]> = { cylinder: [], cone: [], ball: [] };

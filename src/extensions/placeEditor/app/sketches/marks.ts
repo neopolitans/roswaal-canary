@@ -86,6 +86,7 @@ export class SketchMarks extends Overlay {
 				pen,
 				draft,
 				([u, v]) => seen(add(add(o, x, u * size), y, v * size)),
+				([u, v]) => dot(sub(add(add(o, x, u * size), y, v * size), shot.eye), shot.forward),
 				draft.said && seen(draft.said.at),
 				draft.start && seen(draft.start),
 				() => this.leaveFree(pen, shot, draft.free),

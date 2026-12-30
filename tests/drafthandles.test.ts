@@ -14,6 +14,7 @@ import {
 	type DraftMode,
 	draftTarget,
 } from "../src/extensions/placeEditor/app/sketches/draftHandles.js";
+import { cutAt, isRead } from "../src/extensions/placeEditor/app/sketches/draftMarks.js";
 import { HandleBuilder } from "../src/extensions/placeEditor/app/viewport/handles.js";
 import { draw, linesOf, open, type Sketching } from "./sketching.js";
 
@@ -172,5 +173,100 @@ describe("a drafting tool by our own handles", () => {
 		expect(seenOf().pose.a).toBe(0);
 		own.session.step("undo");
 		expect(length(sub(seenOf().sheet.o, sheet.o))).toBeGreaterThan(1);
+	});
+	it("one that is taken lies as one looks now, however the last one was turned", async () => {
+		start("ruler", "turn", "facing");
+		const { n } = seenOf().sheet;
+		const step = own.session.draft.step();
+		const turned = seenOf().sheet;
+		const leant = { ...turned, n: turned.y, y: [-n[0], -n[1], -n[2]] as unknown as V3 };
+		own.session.draft.goTo({ ...step, sheets: { ...step.sheets, ruler: leant } });
+		own.session.draftWith("square");
+		expect(dot(seenOf("square").sheet.n, n)).toBeCloseTo(1, 9);
+		expect(dot(seenOf("ruler").sheet.n, n)).toBeLessThan(0.01);
+		own.session.draftAway();
+	});
+	it("Select puts the handles away and leaves the tools; again, it is Edit, and they lie there still", () => {
+		start("arm", "move");
+		own.session.select();
+		expect(own.session.getState().draft?.kind).toBe("arm");
+		expect(own.session.getState().tool).not.toBe("edit");
+		expect(own.session.hasHandles).toBe(false);
+		own.session.select();
+		expect(own.session.getState().tool).toBe("edit");
+		const seen = own.session.draft.seen(0, true)?.what;
+		expect([seen?.kind, seen?.near, seen?.idle, seen?.free.length]).toEqual([
+			"arm",
+			false,
+			true,
+			0,
+		]);
+	});
+	it("its handles are before all of the place; those of all else are not", () => {
+		start("arm", "move");
+		const built = new HandleBuilder();
+		expect(built.onTop).toBe(false);
+		own.session.draw3d(built);
+		expect(built.onTop).toBe(true);
+	});
+});
+
+describe("a tool that is across the camera", () => {
+	const deep = ([x]: At) => x;
+	it("is cut off there", () => {
+		const box: At[] = [
+			[-4, 0],
+			[4, 0],
+			[4, 2],
+			[-4, 2],
+		];
+		expect(cutAt(box, deep, 1, true)).toEqual([
+			[
+				[1, 0],
+				[4, 0],
+				[4, 2],
+				[1, 2],
+			],
+		]);
+		expect(
+			cutAt(
+				[
+					[3, 0],
+					[-1, 0],
+					[3, 4],
+				],
+				deep,
+				1,
+				false,
+			),
+		).toEqual([
+			[
+				[3, 0],
+				[1, 0],
+			],
+			[
+				[1, 2],
+				[3, 4],
+			],
+		]);
+		expect(
+			cutAt(
+				[
+					[-3, 0],
+					[-1, 0],
+				],
+				deep,
+				1,
+				false,
+			),
+		).toEqual([]);
+		expect(cutAt(box, () => 5, 1, true)).toEqual([box]);
+	});
+	it("says no number that could not be read", () => {
+		expect(isRead([4, 0], [0, 4], 0.44)).toBe(true);
+		// Before the whole view, seen from its edge, and too small.
+		expect(isRead([400, 0], [0, 400], 0.44)).toBe(false);
+		expect(isRead([4, 0], [3.9, 0.3], 0.44)).toBe(false);
+		expect(isRead([0.6, 0], [0, 0.6], 0.44)).toBe(false);
 	});
 });

@@ -10620,7 +10620,7 @@ export class ViewportController {
 			this.state.shaping?.draw3d(built);
 			this.state.sketching?.draw3d(built);
 		}
-		this.view.setHandles(built.build(from));
+		this.view.setHandles(built.build(from), built.onTop);
 	}
 
 	/** The turn's wedge over the view while a ring is dragged: see sweep.ts. */

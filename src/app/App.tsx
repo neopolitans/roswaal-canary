@@ -9,7 +9,9 @@
 
 import {
 	cloneElement,
+	lazy,
 	type ReactNode,
+	Suspense,
 	useCallback,
 	useDeferredValue,
 	useEffect,
@@ -55,6 +57,7 @@ import {
 	SHADER_EVENT,
 	viewOptionsOf,
 } from "../extensions/index.js";
+import type { ViewMode } from "../extensions/placeEditor/app/viewport/viewModes.js";
 import { AddPackageDialog, realmLanding } from "./AddPackageDialog.jsx";
 import { AliasDocument } from "./AliasDocument.jsx";
 import { AnalysisPill } from "./AnalysisPill.jsx";
@@ -382,6 +385,13 @@ async function refreshLuauTab(path: string): Promise<void> {
 /** True in the website's build: see `pages.ts`. */
 declare const __ROSWAAL_STATIC__: boolean;
 
+/** Its own piece, as most of it is the place editor's, which a project of graphs may never open. */
+const DeskRing = lazy(() =>
+	import("../extensions/placeEditor/app/rooms/DeskRing.jsx").then((m) => ({
+		default: m.DeskRing,
+	})),
+);
+
 export function App() {
 	const editor = useEditor();
 	const documents = useDocuments();
@@ -706,6 +716,8 @@ export function App() {
 			live = false;
 		};
 	}, [wantsViewer, viewer]);
+	/** From a graph's menu at the hand: the place, once it is there, in that mode. */
+	const [modeAsked, setModeAsked] = useState<ViewMode | null>(null);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a new project is a new view.
 	const viewport = useMemo(
 		() =>
@@ -721,6 +733,11 @@ export function App() {
 				: null,
 		[viewer, placeEditor.on, project?.root],
 	);
+	useEffect(() => {
+		if (!modeAsked || !viewport || !placeDoc) return;
+		setModeAsked(null);
+		void viewport.goTo(modeAsked);
+	}, [modeAsked, viewport, placeDoc]);
 	const onPlaceSelect = useCallback(
 		(indices: readonly number[], outline?: PlaceOutline) => {
 			setPlacePicked(indices);
@@ -932,6 +949,10 @@ export function App() {
 	const onOpenPlace = useCallback(() => {
 		if (placeFile) store.openSide({ kind: "place", doc: { path: placeFile } });
 	}, [placeFile]);
+	const goToPlace = (mode: ViewMode) => {
+		setModeAsked(mode);
+		onOpenPlace();
+	};
 	useEffect(() => {
 		if (placeFile) tellPublishCopy(placeFile);
 	}, [placeFile]);
@@ -4015,6 +4036,9 @@ export function App() {
 		return { x: (x - view.x) / view.zoom, y: (y - view.y) / view.zoom };
 	};
 
+	/** Beside the pointer, so that the node comes where the hand was. */
+	const addNodeAt = (at: { x: number; y: number }) =>
+		setMenu({ screen: { x: at.x, y: at.y }, world: worldAt(at) });
 	const addNodeAtCentre = () => {
 		const view = store.getView();
 		setMenu({
@@ -4245,6 +4269,15 @@ export function App() {
 			    are in two panels and on the canvas. */}
 				<SpecifierHints />
 				{!introOpen && <Offering now={offersNow} />}
+				{!introOpen && !placeDoc && (graphOpen || mapDoc) && (
+					<Suspense>
+						<DeskRing
+							mode={mapDoc ? "map" : "graph"}
+							onAdd={addNodeAt}
+							onMode={placeFile ? goToPlace : undefined}
+						/>
+					</Suspense>
+				)}
 
 				{/* Rendered here rather than in the overlay stack: it is about the
 			    project, not about the graph, and Overlays takes the script. It

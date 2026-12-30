@@ -101,10 +101,7 @@ async function mapFor(
 			const old = kept.find((one) => one.name === roots[0]);
 			// It is there, and has a path of its own that this file is not under.
 			if (old?.path) return undefined;
-			map.root.children = [
-				...kept.filter((one) => one !== old),
-				{ ...(old ?? made), path: out },
-			];
+			map.root.children = [...kept.filter((one) => one !== old), { ...(old ?? made), path: out }];
 		}
 	}
 	await writeMap(project, at, map);
@@ -129,7 +126,9 @@ async function graphAlready(
 			if (await exists(safeJoin(project.root, graph))) return graph;
 	const at = `${dir}/${graphName(inst.name)}.nodescript`;
 	if (dir.includes(`/${PLACE_DIR}/`) || graphs.has(at)) return undefined;
-	const there = (await exists(safeJoin(project.root, at))) ? await read(at).catch(() => null) : null;
+	const there = (await exists(safeJoin(project.root, at)))
+		? await read(at).catch(() => null)
+		: null;
 	return there?.scriptClass === inst.className ? at : undefined;
 }
 
@@ -195,8 +194,7 @@ export async function graphOfPlaceScript(
 			target: project.config.target,
 			idPrefix: newId().slice(0, 8),
 		});
-		if (!result.ok)
-			throw new UserError(`${inst.name} could not be read as Luau. ${result.error}`);
+		if (!result.ok) throw new UserError(`${inst.name} could not be read as Luau. ${result.error}`);
 		at = `${dir}/${name}.nodescript`;
 		await writeScript(project, at, result.script);
 		report = result.report;
@@ -205,5 +203,10 @@ export async function graphOfPlaceScript(
 	const file = await graphOutputPath(project, at);
 	await compileScript(project, at, { write: true });
 	if (file) await link(project, place, file, inst);
-	return { path: at, script: await read(at), ...(map ? { map } : {}), ...(report ? { report } : {}) };
+	return {
+		path: at,
+		script: await read(at),
+		...(map ? { map } : {}),
+		...(report ? { report } : {}),
+	};
 }

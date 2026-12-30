@@ -1706,7 +1706,8 @@ export class Planes {
 		const axis = this.axisSeen;
 		// The land is no wall that one draws on, where it leans away from the way one looks straight along.
 		const isWall = own.wall && !(axis && this.isLand(raw));
-		if (own.chosen || isWall || own.is === "water" || laid.from) return [{ plane: own, said: 0 }];
+		if (own.chosen || isWall || own.is === "water" || laid.from || laid.writes)
+			return [{ plane: own, said: 0 }];
 		const { start } = laid;
 		// Along a rail, say: the flats that all of that is on come first, where it is a shape on one of
 		// them. Drawn square to the eye instead it is that, and what it was begun on it goes through.

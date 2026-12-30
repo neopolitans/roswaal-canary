@@ -18,6 +18,8 @@ const NAMES: Readonly<Record<RingMode, string>> = {
 	build: "Place",
 	sculpt: "Sculpt",
 	sketch: "Sketch",
+	graph: "Graph",
+	map: "Node Map",
 };
 /** How far a hand goes that is meant to stay, in pixels. */
 const STILL = 20;

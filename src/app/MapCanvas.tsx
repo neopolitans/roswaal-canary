@@ -630,6 +630,8 @@ export function MapCanvas({
 		};
 		const held = attachHeldView(el, {
 			on: () => true,
+			// Tapped, or held still, it opens the menu at the hand, as in the place.
+			taps: true,
 			button: "held",
 			turn: slide,
 			move: slide,

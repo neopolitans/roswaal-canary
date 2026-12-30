@@ -77,7 +77,7 @@ export function editingAPlacePage(): DocPage {
 			{
 				t: "p",
 				text:
-					"Double-click or double-tap an instance to open the **Properties** panel on the right: its properties, tags and attributes, in groups. While it is open it follows " +
+					"Double-click or double-tap an instance to open the **Properties** panel on the right: its properties, tags and attributes, in groups. A script opens as a graph instead, made for it where it has none, with the folder and node map it needs; the place stays as it is until you add scripts to it. While Properties is open it follows " +
 					"what you pick, and a reference goes to what it names. For a script a project file " +
 					"writes, **Open** opens that file, and its graph when one generates it. An asset id " +
 					"links to its page on the Creator Store. The pin in its header keeps what it shows in a " +

@@ -19,6 +19,7 @@ import { mayFollow } from "../../../../core/flow/hang.js";
 import type { ColourStop } from "../../../../core/flow/recipe.js";
 import { Dyes } from "../rooms/Dyes.jsx";
 import type { ModeParts } from "../rooms/parts.js";
+import { PEN_SETUP } from "../rooms/penSetup.jsx";
 import { bareTool, lookTool, modeSteps } from "../rooms/shared.js";
 import type { Tool } from "../rooms/Tool.jsx";
 import { useToolMenus } from "../rooms/toolMenu.jsx";
@@ -584,10 +585,7 @@ export function useSculptParts({ session, controller }: Of & { controller: Viewp
 					],
 		panels: [
 			{
-				id: "pen",
-				icon: "sketchInk",
-				label: "Pen",
-				title: "What of the pen is used",
+				...PEN_SETUP,
 				more: true,
 				on: open === "pen",
 				run: () => session.setOpen(open === "pen" ? null : "pen"),

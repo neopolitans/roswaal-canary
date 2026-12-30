@@ -8,8 +8,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { locateSegments, type NodeMap } from "../src/core/nodemap.js";
-import { planPlaceUpdate } from "../src/core/rbx/placeExport.js";
 import { isScript, readRbx } from "../src/core/rbx/index.js";
+import { planPlaceUpdate } from "../src/core/rbx/placeExport.js";
 import type { NodeScript } from "../src/core/schema.js";
 import { compileScript, openProject, placeEntries } from "../src/server/project.js";
 import { ApiSession } from "../src/server/routes.js";
@@ -64,7 +64,9 @@ async function open(tree: FixtureInstance[], files: Record<string, string> = {})
 
 describe("a script of the place, opened", () => {
 	it("is a graph in one step: its folder, the node map and the project file are made", async () => {
-		const on = await open([service("ServerScriptService", [script("Script", "Script", "", id("a"))])]);
+		const on = await open([
+			service("ServerScriptService", [script("Script", "Script", "", id("a"))]),
+		]);
 		const made = await on.tap("Script");
 		expect(made.path).toBe(".roswaal/scripts/ServerScriptService/Script.nodescript");
 		expect(made.script.scriptClass).toBe("Script");
@@ -137,7 +139,9 @@ describe("a script of the place, opened", () => {
 	});
 
 	it("is the graph somebody made for it by hand, and not a second one", async () => {
-		const on = await open([service("ServerScriptService", [script("Script", "Script", "", id("a"))])]);
+		const on = await open([
+			service("ServerScriptService", [script("Script", "Script", "", id("a"))]),
+		]);
 		const made = await on.tap("Script");
 		await rm(path.join(root, "src/ServerScriptService/Script.server.luau"));
 		await rm(path.join(root, ".roswaal/place.json"));

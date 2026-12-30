@@ -13,6 +13,7 @@ import { Icon, type IconName } from "../../../../app/icons.jsx";
 import type { MenuAnchor } from "../../../../app/menuPlace.js";
 import { steadySaid } from "../../../../core/sketches/steady.js";
 import { everyTool, type ModeParts } from "../rooms/parts.js";
+import { PEN_SETUP } from "../rooms/penSetup.jsx";
 import { bareTool, lookTool, modeSteps } from "../rooms/shared.js";
 import { toolButton } from "../rooms/Tool.jsx";
 import { useSaidAtHand, useSessionSaid } from "../shapes/AtHand.jsx";
@@ -295,10 +296,7 @@ export function useSketchParts({ session }: Of) {
 		lies: [],
 		panels: [
 			{
-				id: "pen",
-				icon: "sketchInk",
-				label: "Pen",
-				title: "What of the pen is used",
+				...PEN_SETUP,
 				more: true,
 				on: open === "pen",
 				run: () => shut("pen"),

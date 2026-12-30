@@ -37,12 +37,13 @@ import {
 	readZip,
 } from "./host.js";
 import { importableLuau } from "./importable.js";
+import type { PlaceTarget } from "./PlaceBrowser.jsx";
 import { setBeforeLeaving } from "./pages.js";
 import { type RenameTarget, renameAnswer, renameRequest } from "./renameInPlace.js";
-import type { PlaceTarget } from "./PlaceBrowser.jsx";
 import type { SaveQueue } from "./saveQueue.js";
 import { store } from "./store.js";
 import { unsyncedWarning } from "./synced.js";
+import { showToast } from "./Toast.jsx";
 import { findTreeEntry } from "./treeEntry.js";
 import type { Dialogs } from "./useDialogs.js";
 
@@ -546,12 +547,15 @@ export function useProjectActions(context: ProjectActionsContext) {
 				store.open(made.path, made.script);
 				showGraphStart();
 				const { statements = 0, asNodes = 0 } = made.report ?? {};
-				notify(
-					`${name} is a graph now`,
-					statements > asNodes
-						? `${asNodes} of its ${statements} statements are nodes, and the rest is code. Add scripts, in Export, puts it in the place.`
-						: "Add scripts, in Export, puts it in the place.",
-				);
+				// A line that goes by itself: a window to answer would stand between them and the graph.
+				showToast({
+					title: `${name} is a graph now`,
+					tone: "ok",
+					detail:
+						statements > asNodes
+							? `${asNodes} of ${statements} statements are nodes, the rest is code`
+							: "Export, Add scripts puts it in the place",
+				});
 			} catch (err) {
 				notify(`Could not open ${name}`, errorMessage(err));
 			} finally {

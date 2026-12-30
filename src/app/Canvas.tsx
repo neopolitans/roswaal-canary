@@ -104,7 +104,7 @@ import {
 import { attachHeldView, type HeldView } from "./heldView.js";
 import { InstanceBrowser } from "./InstanceBrowser.jsx";
 import { Icon } from "./icons.jsx";
-import { ifKeyed } from "./keyboardHere.js";
+import { ifKeyed, keyboardHere } from "./keyboardHere.js";
 import { GRID, LAYER, NODE, ZOOM } from "./layers.js";
 import { type Growth, NodeView, type PinDragState } from "./NodeView.jsx";
 import { configText, functionNameOf } from "./nodeConfig.js";
@@ -724,6 +724,8 @@ export function Canvas({
 		};
 		const held = attachHeldView(element, {
 			on: () => true,
+			// Tapped, or held still, it opens the menu at the hand, as in the place.
+			taps: true,
 			button: "held",
 			turn: slide,
 			move: slide,
@@ -1825,7 +1827,9 @@ export function Canvas({
 			    nothing; the hint is gone with the next. */}
 			{showsStartHint(script, menuOpen) && (
 				<div className="canvas-start-hint" style={{ zIndex: LAYER.watermark }}>
-					<span className="when-pointer">Right-click to create nodes</span>
+					<span className="when-pointer">
+						Right-click to create nodes{keyboardHere() && ", Space for every tool"}
+					</span>
 					<span className="when-touch">Press and hold to create nodes</span>
 				</div>
 			)}

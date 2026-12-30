@@ -45,8 +45,11 @@ const SIDES = new Set(
 		.map(({ id }) => id),
 );
 
-/** Every one that can be put in the ring: what is asked for with a number has no place there. */
-export function buildTools(offers: ReadonlyMap<string, Offer>): Tool[] {
+/** Every one of `where` that can be put in the ring: what is asked for with a number has no place there. */
+export function buildTools(
+	offers: ReadonlyMap<string, Offer>,
+	where: "place" | "graph" | "map" = "place",
+): Tool[] {
 	return ACTIONS.flatMap((action): Tool[] => {
 		const offer = offers.get(action.id);
 		const left =
@@ -54,7 +57,7 @@ export function buildTools(offers: ReadonlyMap<string, Offer>): Tool[] {
 			action === PLACE_MORE.hand ||
 			action.number ||
 			SIDES.has(action.id);
-		if (action.where !== "place" || !offer || left) return [];
+		if (action.where !== where || !offer || left) return [];
 		return [
 			{
 				id: action.id,

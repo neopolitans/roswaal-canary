@@ -203,6 +203,9 @@ function ToolRing({
 	const [start] = useState(from);
 	const ring = useRef<HTMLDivElement>(null);
 	const [size, setSize] = useState<RingSize | null>(null);
+	const sized = useRef<RingSize | null>(null);
+	sized.current = size;
+	const near = useRef(from === handAt() || !!held);
 	const [way, setWay] = useState(-1);
 	const latest = useRef({ parts, way, onClose });
 	latest.current = { parts, way, onClose };
@@ -251,7 +254,13 @@ function ToolRing({
 		};
 		const move = (e: PointerEvent) => {
 			if (held && e.pointerId !== held.id) return;
-			setWay(partTowards(e.clientX - start.x, e.clientY - start.y));
+			const [dx, dy] = [e.clientX - start.x, e.clientY - start.y];
+			const far = Math.hypot(dx, dy);
+			const { r0 = 0, r1 = 0 } = sized.current ?? {};
+			// Opened by a button, the hand is not at it yet: nowhere is towards anything until it is.
+			near.current ||= far < r1;
+			// The whole of the middle is to put it away by. A finger held down flicks, and does not see it.
+			setWay(near.current && (held || far > r0) ? partTowards(dx, dy) : -1);
 		};
 		/** The press or the key it was opened with is over: gone towards a part, that is the one. */
 		const over = () => {
@@ -417,6 +426,16 @@ function SizeByHand({
 	useEffect(() => {
 		const { size } = latest.current;
 		const was = size.value ?? 0;
+		// The ring it was asked for from took the brush's own circle away: the view shows it again.
+		const view = document
+			.elementsFromPoint(from.x, from.y)
+			.find((el) => el instanceof HTMLCanvasElement);
+		view?.dispatchEvent(
+			new PointerEvent("pointermove", {
+				...{ clientX: from.x, clientY: from.y, pointerType: "mouse", pointerId: 1 },
+				bubbles: true,
+			}),
+		);
 		const range = rangeOf(size);
 		const by = startScrub(range, was, { width: LONG, trackY: 0 }, false, isWhole(size));
 		const since = performance.now();

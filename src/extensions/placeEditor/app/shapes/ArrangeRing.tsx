@@ -17,6 +17,8 @@ const NAMES: Readonly<Record<RingMode, string>> = {
 	build: "Build",
 	sculpt: "Sculpt",
 	sketch: "Sketch",
+	graph: "Graphs",
+	map: "Node Maps",
 };
 /** The ring here: its inner and outer edge, and the middle of a part. */
 const [IN, OUT, MID] = [46, 134, 91];

@@ -187,7 +187,10 @@ export function controlsPage(): DocPage {
 				head: ["Press", "What it does"],
 				rows: [
 					["`?`, or **Show Keys** in Roswaal's menu", "Shows them all the time, or as before"],
-					["**Settings → Controls → Keys → Show Keys**", "Off, While held or Always, and which corner"],
+					[
+						"**Settings → Controls → Keys → Show Keys**",
+						"Off, While held or Always, and which corner",
+					],
 				],
 			},
 			{ t: "h", level: 2, text: "Aligning" },

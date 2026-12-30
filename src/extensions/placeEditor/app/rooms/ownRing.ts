@@ -9,7 +9,7 @@ import { useSyncExternalStore } from "react";
 import { kept } from "../../../../app/drawRoom.js";
 import type { Tool } from "./Tool.jsx";
 
-export type RingMode = "build" | "sculpt" | "sketch";
+export type RingMode = "build" | "sculpt" | "sketch" | "graph" | "map";
 /** The places of the first ring: the eighth is More. */
 export const PLACES = 7;
 export type OwnRings = Readonly<Partial<Record<RingMode, readonly string[]>>>;
@@ -18,7 +18,7 @@ export type OwnRings = Readonly<Partial<Record<RingMode, readonly string[]>>>;
 export const useToolRing = kept<"on" | "off">("roswaal.hand.ring", ["on", "off"], () => "on");
 
 const KEPT = "roswaal.hand.ringPlaces";
-const MODES: readonly RingMode[] = ["build", "sculpt", "sketch"];
+const MODES: readonly RingMode[] = ["build", "sculpt", "sketch", "graph", "map"];
 
 /** What is kept, as far as it can be read. */
 export function readRings(text: string | null): OwnRings {

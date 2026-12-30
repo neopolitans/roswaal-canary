@@ -916,8 +916,13 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					held.unsaved !== now.unsaved ||
 					held.diskChanged !== now.diskChanged ||
 					JSON.stringify(held.scripts) !== JSON.stringify(now.scripts)
-				)
+				) {
 					show(now);
+					// A graph was made of the script that Properties shows: it says whose it is.
+					const shown = inspectingRef.current;
+					if (shown !== null && held.scripts[shown] !== now.scripts[shown])
+						onInspect(targetIn(now, shown), false);
+				}
 			} else show(answer);
 		} catch (err) {
 			// An unreadable place answers with an error, whose message names the file.
@@ -2553,7 +2558,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							onDoubleClick={(e) => {
 								const adding = addingRows || e.ctrlKey || e.metaKey || e.shiftKey;
 								if (!opensRow(i, pressed.current, adding)) return;
-								if (isScriptClass(cls) && props.onOpenScript) return props.onOpenScript(targetOf(i));
+								if (isScriptClass(cls) && props.onOpenScript)
+									return props.onOpenScript(targetOf(i));
 								if (row.match) reveal(i, true);
 								else pick(i, true);
 							}}

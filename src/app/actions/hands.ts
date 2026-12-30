@@ -14,7 +14,7 @@ const LEFT: Set = {
 	"graph.redo": ["Ctrl+Shift+Z"],
 	"graph.delete": ["X"],
 	"graph.realign": ["R"],
-	"graph.preview": ["V"],
+	"graph.preview": ["E"],
 	"map.redo": ["Ctrl+Shift+Z"],
 	"map.delete": ["X"],
 	"map.realign": ["R"],

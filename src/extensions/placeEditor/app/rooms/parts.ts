@@ -50,7 +50,7 @@ export type Block =
 type Of<K extends Block["kind"]> = Omit<Extract<Block, { kind: K }>, "kind">;
 
 export interface ModeParts {
-	mode: Exclude<RingMode, "build">;
+	mode: Extract<RingMode, "sculpt" | "sketch">;
 	/** What a press in the scene does: one of them is in hand. */
 	tools: readonly Tool[];
 	/** What is drawn on, where that is chosen. */

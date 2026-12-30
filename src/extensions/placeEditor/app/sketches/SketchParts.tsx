@@ -22,7 +22,7 @@ export const TOOLS: readonly (readonly [SketchTool, IconName, string, string])[]
 export const SHEETS: Record<Exclude<SketchOpen, "colour" | null>, string> = {
 	papers: "Papers",
 	layers: "Layers",
-	pen: "Pen",
+	pen: "Pen Settings",
 };
 
 export function Papers({ session, state }: { session: SketchSession; state: SketchState }) {

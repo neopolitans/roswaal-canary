@@ -142,6 +142,8 @@ const FLAT = { faces: 0.985, off: 0.05, share: 0.02 };
 const JOINS = 20;
 /** Places round a ring that lies on a paper. */
 const ROUND = 32;
+/** What is written is smaller than this, in pixels: a note's line as large may be a clean shape. */
+const LETTER = 130;
 /** Points of a clean shape are so many pixels apart. */
 const APART = 14;
 
@@ -680,9 +682,20 @@ export class SketchStroke {
 
 	/** It may yet be kept still long enough: asked again in a while, though the hand says nothing. */
 	get resting(): boolean {
-		// A letter that the hand rests at the end of stays one.
-		if (this.air?.laid?.writes) return false;
+		// A letter that the hand rests at the end of stays one: a shape is larger than that.
+		if (this.air?.laid?.writes && this.wide() < LETTER) return false;
 		return this.still !== null && !this.tried;
+	}
+	/** How large it is on the page, the longer way. */
+	private wide(): number {
+		let [left, right, top, foot] = [Infinity, -Infinity, Infinity, -Infinity];
+		for (const { x, y } of this.raw) {
+			left = Math.min(left, x);
+			right = Math.max(right, x);
+			top = Math.min(top, y);
+			foot = Math.max(foot, y);
+		}
+		return Math.max(right - left, foot - top);
 	}
 	/** It is to be worked out again, though the hand has not moved. */
 	touched(): void {

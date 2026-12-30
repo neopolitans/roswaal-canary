@@ -38,7 +38,7 @@ export const RELEASES_1_1: Release[] = [
 		fixed: [
 			"A curtain or a string of flags held still at its end fell off its posts, to the wall behind.",
 			"A pen held over the view turned it by shaking, with `Space` down.",
-			"The browser's own menu opened over Properties as a pen rested there.",
+			"The browser's own menu opened over panels and bars, by a right-click or a resting pen.",
 			"Parts made in Roswaal had no collision group, which Roblox Studio logged as an error for each.",
 		],
 	},

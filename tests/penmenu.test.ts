@@ -1,13 +1,12 @@
-/** The browser's own menu does not come over what a pen is setting: see `penMenu.ts`. */
+/** The browser's own menu does not come over what one is setting: see `penMenu.ts`. */
 
 import { expect, it } from "vitest";
 import { keptAway } from "../src/app/penMenu.js";
 
-it("is kept away from a pen and a finger, and left to a mouse, to writing and to links", () => {
-	expect(keptAway("pen", false, false)).toBe(true);
-	expect(keptAway("touch", false, false)).toBe(true);
-	expect(keptAway("mouse", false, false)).toBe(false);
-	expect(keptAway("pen", true, false)).toBe(false);
+it("is kept away, whatever hand asks, and left to writing, to links and to text picked out", () => {
+	expect(keptAway(false, false, false)).toBe(true);
+	expect(keptAway(true, false, false)).toBe(false);
+	expect(keptAway(false, true, false)).toBe(false);
 	// Whoever has a menu of its own there has heard it already.
-	expect(keptAway("pen", false, true)).toBe(false);
+	expect(keptAway(false, false, true)).toBe(false);
 });

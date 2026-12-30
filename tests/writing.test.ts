@@ -153,6 +153,14 @@ describe("writing", () => {
 		expect(far).toBeLessThan(view.dist * 1.6);
 	});
 
+	it("lets a large circle be a clean one among it, once it is kept still", () => {
+		const hand = new PageHand(SKY);
+		for (const at of words(5000, [0, -120])) hand.draw(at);
+		const drawn = SAID[0].at.map(placed);
+		const later = drawn.map(([x, y, ms]) => [x, y, ms + 9000] as const);
+		expect(hand.draw(later, { rests: true }).isClean).toBe(true);
+	});
+
 	it("is whole where posts stand before it, and like any line where nothing does", () => {
 		const [through, free] = [POSTS, SKY].map((view) => {
 			const hand = new PageHand(view);

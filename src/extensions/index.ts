@@ -29,7 +29,12 @@ export {
 	startBenchmark,
 } from "./placeEditor/benchmarkEvent.js";
 export { gizmoPalette } from "./placeEditor/gizmoColours.js";
-export { PLACE_EDITOR, type PlaceEditorModule } from "./placeEditor/manifest.js";
+export {
+	loadDeskRing,
+	PLACE_EDITOR,
+	type PlaceEditorModule,
+	type ViewMode,
+} from "./placeEditor/manifest.js";
 export {
 	type OutlineWidth,
 	type PlaceEditorSettings,

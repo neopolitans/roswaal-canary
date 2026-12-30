@@ -50,14 +50,15 @@ import {
 	type BenchmarkRequest,
 	EXTENSIONS,
 	gizmoPalette,
+	loadDeskRing,
 	PLACE_EDITOR,
 	type PlaceEditorModule,
 	type PlaceEditorSettings,
 	reportShaders,
 	SHADER_EVENT,
+	type ViewMode,
 	viewOptionsOf,
 } from "../extensions/index.js";
-import type { ViewMode } from "../extensions/placeEditor/app/viewport/viewModes.js";
 import { AddPackageDialog, realmLanding } from "./AddPackageDialog.jsx";
 import { AliasDocument } from "./AliasDocument.jsx";
 import { AnalysisPill } from "./AnalysisPill.jsx";
@@ -387,7 +388,7 @@ declare const __ROSWAAL_STATIC__: boolean;
 
 /** Its own piece, as most of it is the place editor's, which a project of graphs may never open. */
 const DeskRing = lazy(() =>
-	import("../extensions/placeEditor/app/rooms/DeskRing.jsx").then((m) => ({
+	loadDeskRing().then((m) => ({
 		default: m.DeskRing,
 	})),
 );

@@ -76,7 +76,8 @@ describe("a scene kept between edits", () => {
 		const { kept } = keep(PLACES["a place Roswaal wrote"]());
 		const scene = kept.scene;
 		expect(scene.lights?.length).toBe(60);
-		expect(scene.images?.length).toBe(3);
+		// The baseplate's grid among them, which says no size of its tiles: Studio's, and not none.
+		expect(scene.images?.length).toBe(4);
 		expect(scene.meshes?.length).toBeGreaterThanOrEqual(2);
 		expect(scene.effects?.beams.length).toBe(1);
 		expect(scene.effects?.emitters.length).toBe(2);

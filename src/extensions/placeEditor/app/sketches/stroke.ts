@@ -144,6 +144,8 @@ const JOINS = 20;
 const ROUND = 32;
 /** What is written is smaller than this, in pixels: a note's line as large may be a clean shape. */
 const LETTER = 130;
+/** And is sure to be one: letters joined in a word come to 0.07 at the best, and a circle meant as one to 0.01. */
+const SURE = 0.03;
 /** Points of a clean shape are so many pixels apart. */
 const APART = 14;
 
@@ -727,6 +729,7 @@ export class SketchStroke {
 			hand.map(([x, y]): Spot => [x, -y]),
 			{ px: 1 },
 		);
+		if (this.air?.laid?.writes && (seen.best?.score ?? 1) > SURE) return;
 		const closed = !!seen.best && isClosed(seen.best.shape);
 		// One that joins two things is on the flat that has both.
 		const shape = seen.best?.shape;

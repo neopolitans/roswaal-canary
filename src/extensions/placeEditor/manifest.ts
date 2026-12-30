@@ -4,6 +4,10 @@ import type { ExtensionManifest } from "../manifest.js";
 import { BENCHMARK, DRAWING, GRAPHICS, PENCIL } from "./settings/ownWords.js";
 import { PLACE_EDITING, SCENE_VIEW } from "./settings.js";
 
+/** The ring and the menu at the hand, for a graph and a node map: a piece of their own, without the 3D view. */
+export const loadDeskRing = () => import("./app/rooms/DeskRing.jsx");
+export type { ViewMode } from "./app/viewport/viewModes.js";
+
 export type PlaceEditorModule = typeof import("./app/placeEditorModule.js");
 
 export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {

@@ -5,9 +5,8 @@
  * go of. A way of working chosen here leaves it open.
  */
 
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { actionOf } from "../../../../app/actions/list.js";
 import { setFinding } from "../../../../app/actions/open.js";
 import { cx } from "../../../../app/cx.js";
 import { kept } from "../../../../app/drawRoom.js";
@@ -23,6 +22,8 @@ import {
 	type Word,
 } from "../rooms/menuRows.js";
 import { sayAtHand } from "./AtHand.jsx";
+import { BrushPicture } from "./BrushPicture.jsx";
+import { OWN_SETS } from "./brushHand.js";
 import { askHand } from "./handAsks.js";
 
 /** Whether the words have their icons, and whether the rows of the other ways of working are there. */
@@ -108,16 +109,21 @@ export function HandMenu({
 	onClose: () => void;
 }) {
 	const [from] = useState(opened);
+	const stands = useRef(opened);
 	const [icons, setIcons] = useMenuIcons();
 	const [rows, setRows] = useMenuRows();
 	const [mode] = useState(
 		() => (modeNow() === "map" ? "script" : (modeNow() as RowMode | null)) ?? "build",
 	);
 	const [open, setOpen] = useState<string | null>(null);
+	/** The entry the hand rests on, whose line is at the foot of its menu. */
+	const [told, setTold] = useState<string | null>(null);
 	const box = useRef<HTMLDivElement>(null);
 	const hub = useRef<HTMLButtonElement>(null);
 	const drop = useRef<HTMLDivElement>(null);
 	const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+	/** So many entries under each other in the menu that is dropped. */
+	const [rowsIn, setRowsIn] = useState(ROWS);
 	const [dropAt, setDropAt] = useState<{ left: number; top: number } | null>(null);
 	const here = MODE_ROWS.find((row) => row.mode === mode) ?? MODE_ROWS[0];
 
@@ -172,21 +178,49 @@ export function HandMenu({
 			top: place(from.y, middle.y - whole.y + middle.height / 2, whole.height, innerHeight),
 		});
 	}, [from, icons, rows]);
+	/** By its grip it goes where there is room for it. */
+	const grip = (e: React.PointerEvent<HTMLElement>) => {
+		const whole = box.current?.getBoundingClientRect();
+		if (e.button !== 0 || !whole) return;
+		e.preventDefault();
+		setOpen(null);
+		const by = { x: e.clientX - whole.x, y: e.clientY - whole.y };
+		const el = e.currentTarget;
+		el.setPointerCapture(e.pointerId);
+		const move = ({ clientX, clientY }: PointerEvent) =>
+			setAt({
+				left: Math.max(
+					8 - whole.width / 2,
+					Math.min(innerWidth - whole.width / 2 - 8, clientX - by.x),
+				),
+				top: Math.max(8, Math.min(innerHeight - 40, clientY - by.y)),
+			});
+		const end = () => {
+			el.removeEventListener("pointermove", move);
+			el.removeEventListener("lostpointercapture", end);
+			const now = hub.current?.getBoundingClientRect();
+			// Another way of working opens it here again.
+			if (now) stands.current = { x: now.x + now.width / 2, y: now.y + now.height / 2 };
+		};
+		el.addEventListener("pointermove", move);
+		el.addEventListener("lostpointercapture", end);
+	};
 	// Under its word, or over it where there is no room under.
 	useLayoutEffect(() => {
 		const el = drop.current;
 		const word = open && box.current?.querySelector(`[data-word="${CSS.escape(open)}"]`);
 		if (!el || !word) return setDropAt(null);
 		const [w, d] = [word.getBoundingClientRect(), el.getBoundingClientRect()];
-		const under = w.bottom + 5;
+		// Never over its own word: on the side with more room, and as many beside each other as that takes.
+		const [over, under] = [w.top - 13, innerHeight - w.bottom - 13];
+		const down = d.height <= under || under >= over;
+		const room = down ? under : over;
+		if (d.height > room && rowsIn > LEAST) return setRowsIn(Math.max(LEAST, rowsIn - 1));
 		setDropAt({
 			left: Math.max(8, Math.min(innerWidth - d.width - 8, w.left - 4)),
-			top:
-				under + d.height > innerHeight - 8
-					? Math.max(8, Math.min(w.top - d.height - 5, innerHeight - d.height - 8))
-					: under,
+			top: down ? w.bottom + 5 : Math.max(8, w.top - d.height - 5),
 		});
-	}, [open, at]);
+	}, [open, at, rowsIn]);
 
 	const choose = (entry: Entry) => {
 		// What is of the menu itself leaves it open.
@@ -199,15 +233,20 @@ export function HandMenu({
 	const change = (to: RowMode) => {
 		setOpen(null);
 		if (to === mode) return;
-		goesOn = { to, at: from, until: performance.now() + WAITS };
+		goesOn = { to, at: stands.current, until: performance.now() + WAITS };
 		onClose();
 		go(to);
+	};
+	const bring = (name: string | null) => {
+		setRowsIn(ROWS);
+		setTold(null);
+		setOpen(name);
 	};
 	const press = (name: string) => {
 		const word = wordAt.get(name);
 		// One thing alone is done by its word.
 		if (word?.entries.length === 1) return choose(word.entries[0]);
-		setOpen(name);
+		bring(name);
 	};
 
 	const latest = useRef({ choose, change, press, onClose, wordAt, open, setOpen });
@@ -274,17 +313,18 @@ export function HandMenu({
 		};
 		// Slid from the word to an entry, and let go there.
 		const lifted = (e: PointerEvent) => {
-			const entry = slid && entryOf(under(e.clientX, e.clientY));
-			slid = false;
+			const went = slid && Math.hypot(e.clientX - slid.x, e.clientY - slid.y) > STILL;
+			slid = null;
+			const entry = went && entryOf(under(e.clientX, e.clientY));
 			if (entry) latest.current.choose(entry);
 		};
-		let slid = false;
+		let slid: { x: number; y: number } | null = null;
 		const pressed = (e: PointerEvent) => {
 			const on = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-word]") : null;
 			if (!on || e.button !== 0) return;
 			// A finger, and in some browsers a pen, is captured by what it touched first.
 			if (on.hasPointerCapture?.(e.pointerId)) on.releasePointerCapture(e.pointerId);
-			slid = true;
+			slid = { x: e.clientX, y: e.clientY };
 		};
 		// Let go of with the hand where it was, it stays open to be read.
 		const up = (e: KeyboardEvent) => {
@@ -330,7 +370,7 @@ export function HandMenu({
 				aria-expanded={many ? open === name : undefined}
 				// As it is pressed, for the hand to slide on; a word of one thing waits for the click.
 				onPointerDown={(e) => {
-					if (e.button === 0 && many) setOpen(open === name ? null : name);
+					if (e.button === 0 && many) bring(open === name ? null : name);
 				}}
 				onClick={(e) => {
 					if (!many || e.detail === 0) press(name);
@@ -342,13 +382,16 @@ export function HandMenu({
 		);
 	};
 	const dropped = open ? wordAt.get(open) : undefined;
+	const headings = new Set(dropped?.entries.flatMap(({ of }) => of ?? [])).size;
+	const hint = dropped?.entries.find(({ id }) => id === told);
+	const says = hint && ((hint.in && hint.in !== mode ? null : hint.can()?.why) ?? hint.says);
 	return createPortal(
 		<div
 			className="tool-ring-ground"
 			style={{ zIndex: LAYER.menu + 1 }}
 			onPointerDown={(e) => {
 				e.stopPropagation();
-				if (!(e.target as Element).closest("button, .hand-row, .hand-drop")) onClose();
+				if (!(e.target as Element).closest("button, .hand-row, .hand-drop, .hand-grip")) onClose();
 			}}
 			onContextMenu={(e) => e.preventDefault()}
 		>
@@ -360,6 +403,9 @@ export function HandMenu({
 				tabIndex={-1}
 				style={at ?? undefined}
 			>
+				<div className="hand-grip" title="Move the menu" onPointerDown={grip}>
+					<span />
+				</div>
 				{EVERYWHERE.map((row) => (
 					<div key={row.name} className="hand-row">
 						{row.words.map((word) => wordOf(row, word))}
@@ -401,33 +447,53 @@ export function HandMenu({
 			{dropped && (
 				<div
 					ref={drop}
+					onPointerLeave={() => setTold(null)}
 					className={cx("hand-drop", !dropAt && "measured")}
 					role="menu"
 					aria-label={dropped.name}
 					style={
-						{ ...dropAt, "--down": Math.min(ROWS, dropped.entries.length) } as React.CSSProperties
+						{
+							...dropAt,
+							"--down": Math.min(rowsIn, dropped.entries.length + headings),
+						} as React.CSSProperties
 					}
 				>
-					{dropped.entries.length === 0 && <p>Nothing yet</p>}
-					{dropped.entries.map((entry) => {
-						const can = entry.in && entry.in !== mode ? {} : entry.can();
-						return (
-							<button
-								key={entry.id}
-								type="button"
-								role="menuitem"
-								data-entry={entry.id}
-								className={cx("hand-entry", can?.why && "off", can?.on && "now")}
-								title={can?.why ?? actionOf(entry.id)?.name}
-								aria-disabled={!!can?.why || undefined}
-								onClick={() => choose(entry)}
-							>
-								<Icon name={entry.icon} size={18} />
-								<span>{entry.label}</span>
-								{entry.keys && <kbd>{entry.keys}</kbd>}
-							</button>
-						);
-					})}
+					<div className="hand-list">
+						{dropped.entries.length === 0 && <p>Nothing yet</p>}
+						{dropped.entries.map((entry, i) => {
+							const can = entry.in && entry.in !== mode ? {} : entry.can();
+							const heads = entry.of && entry.of !== dropped.entries[i - 1]?.of;
+							return (
+								<Fragment key={entry.id}>
+									{heads && (
+										<span className="hand-of" role="presentation">
+											{entry.of}
+										</span>
+									)}
+									<button
+										type="button"
+										onPointerEnter={() => setTold(entry.id)}
+										onFocus={() => setTold(entry.id)}
+										role="menuitem"
+										data-entry={entry.id}
+										className={cx("hand-entry", can?.why && "off", can?.on && "now")}
+										aria-disabled={!!can?.why || undefined}
+										onClick={() => choose(entry)}
+									>
+										{entry.brush ? (
+											<HandBrush id={entry.brush} />
+										) : (
+											<Icon name={entry.icon} size={18} />
+										)}
+										<span>{entry.label}</span>
+										{entry.keys && <kbd>{entry.keys}</kbd>}
+									</button>
+								</Fragment>
+							);
+						})}
+					</div>
+					{/* Always there, so that nothing moves as the hand goes over them. */}
+					{dropped.entries.some((one) => one.says) && <p className="hand-says">{says}</p>}
 				</div>
 			)}
 		</div>,
@@ -435,8 +501,19 @@ export function HandMenu({
 	);
 }
 
+/** A brush by what it draws, as the library shows it. */
+function HandBrush({ id }: { id: string }) {
+	const brush = OWN_SETS.flatMap(({ brushes }) => brushes).find((one) => one.id === id);
+	return brush ? (
+		<span className="hand-brush">
+			<BrushPicture brush={brush} width={PICTURE[0] * 2} height={PICTURE[1] * 2} />
+		</span>
+	) : null;
+}
+const PICTURE = [56, 26] as const;
 /** A menu longer than this goes on beside itself. */
 const ROWS = 14;
+const LEAST = 5;
 const choice = (
 	id: string,
 	label: string,

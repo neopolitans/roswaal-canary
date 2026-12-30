@@ -194,6 +194,7 @@ import {
 	showTab,
 } from "./panels.js";
 import { allOrNone, anyOut, type DrawMode, layoutIn } from "./panelsAside.js";
+import { keepPenMenu } from "./penMenu.js";
 import {
 	hasPlaceActor,
 	openModelFiles,
@@ -486,6 +487,7 @@ export function App() {
 	const [settingsOpen, setSettingsOpen] = useState(false);
 	/** Where Settings opened, when something pointed at one setting: a Read-only button. */
 	const [settingsAt, setSettingsAt] = useState<SettingsAt | undefined>();
+	useEffect(keepPenMenu, []);
 	useEffect(
 		() =>
 			onSettingsAsked((at) => {

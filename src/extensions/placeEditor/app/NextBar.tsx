@@ -23,6 +23,7 @@ import {
 import { createPortal } from "react-dom";
 import { PLACE_MORE } from "../../../app/actions/more.js";
 import { offersOf } from "../../../app/actions/offers.js";
+import { setTaker } from "../../../app/actions/takers.js";
 import { useOffers } from "../../../app/actions/useOffers.js";
 import { useCaptureOn } from "../../../app/captureOn.js";
 import { cx } from "../../../app/cx.js";
@@ -55,6 +56,7 @@ import { TileDock } from "./TileDock.jsx";
 import { ViewBall } from "./ViewBall.jsx";
 import { SnapFields, Tile, useViewport } from "./Viewport.jsx";
 import type { ViewportController } from "./viewport/controller.js";
+import type { RenderMode } from "./viewport/view.js";
 import {
 	type ActionView,
 	barGroups,
@@ -270,6 +272,19 @@ export function NextViewportBar({
 	const { state } = tiles;
 	const [capturing, setCapturing] = useState(false);
 	const captureOffered = useCaptureOn();
+	// The menu at the hand has every way of seeing the place by its name.
+	useEffect(
+		() =>
+			setTaker("shows", {
+				now: () => controller.getState().render.mode,
+				can: () => true,
+				take: (mode) => {
+					const { render } = controller.getState();
+					controller.setRender({ ...render, mode: mode as RenderMode });
+				},
+			}),
+		[controller],
+	);
 	useOffers(() =>
 		captureOffered ? offersOf(PLACE_MORE, { capture: { run: () => setCapturing(true) } }) : {},
 	);

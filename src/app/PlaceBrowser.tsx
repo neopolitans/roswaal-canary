@@ -82,6 +82,7 @@ import {
 import { readOnlyToScripts } from "../core/robloxEngine.js";
 import { offersOf } from "./actions/offers.js";
 import { SCENE, SCENE_CLASS } from "./actions/scene.js";
+import { onPresetAsked, presetAsked } from "./actions/takers.js";
 import { useOffers } from "./actions/useOffers.js";
 import {
 	addChange,
@@ -4504,6 +4505,33 @@ function useCategoryFolds(className: string): {
 	};
 }
 
+/** One chosen by name in the menu at the hand, which brought the row out: taken as the row's own list takes it. */
+function PresetTaker(props: {
+	className: string;
+	presets: readonly RoswaalPreset[];
+	values: Readonly<Record<string, RoswaalValue>>;
+	kept: Readonly<Record<string, RoswaalValue>> | null;
+	edits: Edits;
+	keepOwn: () => void;
+}) {
+	const latest = useRef(props);
+	latest.current = props;
+	const { className } = props;
+	useEffect(() => {
+		const take = async () => {
+			const { edits, keepOwn, values, kept, presets } = latest.current;
+			const name = presetAsked(className);
+			const choice = name && presetChoice(name, className, presets, values, kept);
+			if (!choice || !(await edits.begin())) return;
+			if (choice.keep) keepOwn();
+			await edits.applyPreset(className, choice.apply);
+		};
+		void take();
+		return onPresetAsked(() => void take());
+	}, [className]);
+	return null;
+}
+
 /**
  * A Roswaal object's settings of its own, as the preset row's Custom keeps
  * them (`presetCustom.ts`): in this browser, by the open project and the
@@ -4569,6 +4597,7 @@ export function PresetRow({
 			className="place-prop place-prop-editable"
 			title="Sets every setting but Enabled: the preset's values, and the default for the rest"
 		>
+			<PresetTaker {...{ className, presets, values, kept, edits, keepOwn }} />
 			<span className="place-prop-name">{PRESET}</span>
 			<span className="place-prop-value">
 				<select

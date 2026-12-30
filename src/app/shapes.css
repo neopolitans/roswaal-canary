@@ -1595,14 +1595,11 @@
 
 .hand-drop {
 	position: absolute;
-	display: grid;
-	grid-template-rows: repeat(var(--down, 1), auto);
-	grid-auto-flow: column;
-	min-width: 210px;
+	display: flex;
+	flex-direction: column;
+	min-width: 230px;
 	max-width: calc(100% - 16px);
 	max-height: calc(100% - 16px);
-	padding: 5px;
-	overflow: auto;
 	color: var(--fg);
 	background: var(--bg-panel);
 	border: 1px solid var(--accent);
@@ -1610,10 +1607,79 @@
 	box-shadow: 0 10px 30px rgb(0 0 0 / 0.45);
 }
 
-.hand-drop > p {
+.hand-list {
+	display: grid;
+	grid-template-rows: repeat(var(--down, 1), auto);
+	grid-auto-flow: column;
+	min-height: 0;
+	padding: 5px;
+	overflow: auto;
+}
+
+.hand-list > p {
 	margin: 0;
 	padding: 7px 10px;
 	color: var(--fg-muted);
+}
+
+.hand-of {
+	align-self: end;
+	padding: 6px 10px 2px;
+	font-size: var(--text-sm);
+	font-weight: 600;
+	color: var(--accent);
+}
+
+/* What the entry under the hand does. */
+.hand-says {
+	flex: none;
+	width: 0;
+	min-width: calc(100% - 28px);
+	min-height: 1.4em;
+	margin: 0;
+	padding: 6px 14px 8px;
+	font-size: var(--text-sm);
+	line-height: 1.4;
+	color: var(--fg-muted);
+	border-top: 1px solid var(--border-strong);
+}
+
+.hand-brush {
+	display: grid;
+	width: 56px;
+	height: 26px;
+}
+
+.hand-brush > canvas {
+	width: 56px;
+	height: 26px;
+	border-radius: 4px;
+}
+
+/* Taken by it, the menu goes where there is room. */
+.hand-grip {
+	display: grid;
+	place-items: center;
+	width: 120px;
+	height: 18px;
+	cursor: grab;
+	touch-action: none;
+}
+
+.hand-grip:active {
+	cursor: grabbing;
+}
+
+.hand-grip > span {
+	width: 54px;
+	height: 5px;
+	background: var(--fg-muted);
+	border: 1px solid var(--bg-panel);
+	border-radius: 3px;
+}
+
+.hand-grip:hover > span {
+	background: var(--accent);
 }
 
 .hand-entry {

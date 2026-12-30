@@ -5,8 +5,11 @@ import { GRAPH } from "../src/app/actions/graph.js";
 import { ACTIONS } from "../src/app/actions/list.js";
 import { APP, PLACE_MORE } from "../src/app/actions/more.js";
 import { HOLD, TILE, VIEW } from "../src/app/actions/place.js";
+import { SAYS } from "../src/app/actions/says.js";
 import { SCENE, SCENE_CLASS } from "../src/app/actions/scene.js";
 import { SCULPT, SKETCH } from "../src/app/actions/sculpt.js";
+import { CATEGORIES } from "../src/app/settingsSorting.js";
+import { SKETCHBOOK_PRESETS } from "../src/core/rbx/sketchbookPresets.js";
 import {
 	type Entry,
 	EVERYWHERE,
@@ -14,10 +17,12 @@ import {
 	ROW_MODES,
 } from "../src/extensions/placeEditor/app/rooms/menuRows.js";
 import { OWN_SETS } from "../src/extensions/placeEditor/app/shapes/brushHand.js";
+import { RENDER_MODES } from "../src/extensions/placeEditor/app/viewport/view.js";
 
 const ROWS = [...EVERYWHERE, ...MODE_ROWS];
 const words = ROWS.flatMap((row) => row.words.map((word) => ({ ...word, row: row.name })));
 const entries: Entry[] = words.flatMap((word) => [...word.entries]);
+const there2 = (id: string) => entries.some((one) => one.id === id);
 const there = new Set(entries.flatMap(({ id }) => id.split(" ")));
 
 describe("the rows", () => {
@@ -66,11 +71,24 @@ describe("the rows", () => {
 		expect(said.join(" ")).not.toMatch(/hotbox|maya|blender|unreal/i);
 		expect(entries.find(({ id }) => id === GRAPH.connect.id)?.in).toBe("script");
 	});
+	it("have every look, every view and every page of Settings", () => {
+		for (const { name } of SKETCHBOOK_PRESETS) expect(there2(`look.${name}`), name).toBe(true);
+		for (const [mode] of RENDER_MODES) expect(there2(`show.${mode}`), mode).toBe(true);
+		for (const { pages } of CATEGORIES)
+			for (const { id } of pages) expect(there2(`settings.${id}`), id).toBe(true);
+	});
+	it("have every node that is not made where it belongs, and say what most do", () => {
+		const ids = entries.filter(({ id }) => id.startsWith("node."));
+		expect(ids.length).toBeGreaterThan(120);
+		expect(ids.filter(({ says }) => says).length).toBeGreaterThan(75);
+	});
+	it("say what a thing does where its name does not", () => {
+		const known = new Set(ACTIONS.map(({ id }) => id));
+		expect(Object.keys(SAYS).filter((id) => !known.has(id))).toEqual([]);
+		for (const says of Object.values(SAYS)) expect(says.length).toBeLessThan(75);
+	});
 	it("give the place its mood by what it is called", () => {
-		const { entries: weather } = words.find(({ name }) => name === "Sky and Weather")!;
-		expect(weather.map(({ label }) => label)).toEqual([
-			...["Rain and Snow", "Clouds", "Sky", "Fog and Haze"],
-		]);
+		for (const { id } of Object.values(SCENE)) expect(there.has(id), id).toBe(true);
 		expect(Object.keys(SCENE_CLASS).sort()).toEqual(Object.keys(SCENE).sort());
 	});
 });

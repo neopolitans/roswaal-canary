@@ -15,11 +15,19 @@ import { keyFor } from "../../../../app/actions/keys.js";
 import { APP, GRAPH_MORE, MAP_MORE, PANELS, PLACE_MORE } from "../../../../app/actions/more.js";
 import { offered } from "../../../../app/actions/offers.js";
 import { PLACE, TURNS, VIEW } from "../../../../app/actions/place.js";
+import { SAYS } from "../../../../app/actions/says.js";
 import { SCENE } from "../../../../app/actions/scene.js";
 import { SCULPT, SKETCH } from "../../../../app/actions/sculpt.js";
+import { askPreset, takerOf } from "../../../../app/actions/takers.js";
 import type { IconName } from "../../../../app/icons.jsx";
+import { requestInsert } from "../../../../app/insertObject.js";
+import { askSettings, hasSettings } from "../../../../app/settingsAsked.js";
+import { CATEGORIES } from "../../../../app/settingsSorting.js";
+import { BUILTIN_NODES } from "../../../../core/nodes/index.js";
+import { SKETCHBOOK_PRESETS } from "../../../../core/rbx/sketchbookPresets.js";
 import { brushTaker } from "../shapes/brushAsk.js";
 import { OWN_SETS } from "../shapes/brushHand.js";
+import { RENDER_MODES } from "../viewport/view.js";
 
 /** The ways of working, a row each. */
 export type RowMode = "build" | "sculpt" | "sketch" | "script";
@@ -30,6 +38,12 @@ export interface Entry {
 	label: string;
 	icon: IconName;
 	keys?: string;
+	/** What it does, in a line. */
+	says?: string;
+	/** What it is among, where a menu has more than one kind of thing. */
+	of?: string;
+	/** Drawn as it draws, in the place of its icon. */
+	brush?: string;
 	/** The way of working it is of: gone to first. None, it is done wherever one is. */
 	in?: RowMode;
 	/** Whether it can be done as things are now; null where whoever does it is not here. */
@@ -65,6 +79,7 @@ const act = (action: Action, inMode?: RowMode, label = action.name): Entry => ({
 	label,
 	icon: action.icon,
 	keys: keyFor(action),
+	says: SAYS[action.id],
 	in: inMode,
 	can: () => offered().get(action.id) ?? null,
 	run: () => offered().get(action.id)?.run({}),
@@ -75,6 +90,7 @@ const own = (action: Action, inMode: "sculpt" | "sketch", label = action.name): 
 	label,
 	icon: action.icon,
 	keys: keyFor(action),
+	says: SAYS[action.id],
 	in: inMode,
 	can: () => (modeNow() === inMode ? {} : null),
 	run: () => askFor(action),
@@ -114,12 +130,102 @@ const brushes = (...sets: string[]): Entry[] =>
 			id: `brush.${id}`,
 			label: name,
 			icon: "shapesBrush" as const,
+			brush: id,
 			keys: "",
 			in: "sculpt" as const,
 			can: () => (modeNow() === "sculpt" && brushTaker() ? {} : null),
 			run: () => brushTaker()?.(id),
 		})),
 	);
+
+/** Those under a heading. */
+const of = (name: string, ...entries: Entry[]): Entry[] =>
+	entries.map((one) => ({ ...one, of: name }));
+
+/** Every node of the library whose id begins with one of `kinds`, but those that are only where they are made. */
+const NOT_BY_HAND =
+	/^(function\.(entry|declareHere|return|get|getParam|call|callValue)|module\.(exports|get)|variable\.|local\.(get|set)|flow\.reroute|roblox\.instancePath)/;
+const nodes = (heading: string, ...kinds: string[]): Entry[] =>
+	BUILTIN_NODES.filter(({ id }) => kinds.includes(id.split(".")[0]) && !NOT_BY_HAND.test(id)).map(
+		({ id, title, summary }) => ({
+			id: `node.${id}`,
+			label: title,
+			icon: "instance" as const,
+			says: summary?.split(/(?<=\.)\s/)[0],
+			of: heading,
+			in: "script" as const,
+			can: () => {
+				const taker = modeNow() === "script" && takerOf("node");
+				if (!taker) return null;
+				return taker.can(id) ? {} : { why: `This graph has no ${title}` };
+			},
+			run: () => takerOf("node")?.take(id),
+		}),
+	);
+
+/** Something put in the place at once; `within`: what is picked, and not the place itself. */
+const put = (className: string, label: string, icon: IconName, within = false): Entry => ({
+	id: `insert.${className}`,
+	label,
+	icon,
+	says: within ? "Put in what is picked" : "Put in the place, before you",
+	in: "build",
+	can: () => {
+		const picked = offered().get(PLACE.delete.id);
+		if (!offered().has(PLACE.insert.id)) return null;
+		return within && (!picked || picked.why) ? { why: "Pick what it is to be in first" } : {};
+	},
+	run: () => {
+		requestInsert(null, Date.now(), within ? { className } : { className, workspace: true });
+	},
+});
+
+/** One of the views the Rendering panel shows the place as. */
+const shows = RENDER_MODES.map(
+	([mode, label]): Entry => ({
+		id: `show.${mode}`,
+		label,
+		icon: "eye",
+		can: () => {
+			const taker = takerOf("shows");
+			if (!taker) return null;
+			return taker.can(mode)
+				? { on: taker.now() === mode }
+				: { why: "Not with the renderer in use" };
+		},
+		run: () => takerOf("shows")?.take(mode),
+	}),
+);
+
+/** The looks a sketchbook has ready. */
+const looks = SKETCHBOOK_PRESETS.map(
+	({ name, description }): Entry => ({
+		id: `look.${name}`,
+		label: name,
+		icon: "sketch",
+		says: description,
+		in: "build",
+		can: () => offered().get(SCENE.sketchbook.id) ?? null,
+		run: () => {
+			askPreset("SketchbookEffect", name);
+			offered().get(SCENE.sketchbook.id)?.run({});
+		},
+	}),
+);
+
+/** Settings' own pages. */
+const pages = CATEGORIES.flatMap(({ title, pages }) =>
+	pages.map(
+		(page): Entry => ({
+			id: `settings.${page.id}`,
+			label: page.title,
+			icon: "settings",
+			of: title,
+			can: () => (hasSettings() ? {} : null),
+			run: () => askSettings({ tab: page.id }),
+		}),
+	),
+);
 
 const b = "build" as const;
 const g = "script" as const;
@@ -134,8 +240,9 @@ export const EVERYWHERE: readonly Row[] = [
 			word(
 				"Project",
 				"folder",
-				...[APP.projects, APP.newProject, PLACE.save, GRAPH.export].map((one) => act(one)),
-				...[APP.secondView, APP.shareView, APP.refresh].map((one) => act(one)),
+				...of("Project", ...[APP.projects, APP.newProject, APP.refresh].map((one) => act(one))),
+				...of("The Place", act(PLACE.save), act(GRAPH.export)),
+				...of("Elsewhere", ...[APP.secondView, APP.shareView].map((one) => act(one))),
 			),
 			word(
 				"Edit",
@@ -175,11 +282,39 @@ export const EVERYWHERE: readonly Row[] = [
 			word(
 				"Insert",
 				"plus",
-				act(PLACE.insert, b, "Anything in the Place…"),
-				act(GRAPH_MORE.add, g, "Node…"),
-				act(APP.newGraph, undefined, "Graph…"),
-				act(APP.newMap, undefined, "Node Map…"),
-				act(MAP_MORE.add, undefined, "In a Node Map…"),
+				...of(
+					"Search",
+					act(PLACE.insert, b, "Anything in the Place…"),
+					act(GRAPH_MORE.add, g, "Node…"),
+					act(MAP_MORE.add, undefined, "In a Node Map…"),
+				),
+				...of(
+					"Project",
+					act(APP.newGraph, undefined, "Graph…"),
+					act(APP.newMap, undefined, "Node Map…"),
+				),
+				...of(
+					"Parts",
+					put("Part", "Part", "vpMaterial"),
+					put("WedgePart", "Wedge", "vpMaterial"),
+					put("CornerWedgePart", "Corner Wedge", "vpMaterial"),
+					put("TrussPart", "Truss", "vpMaterial"),
+					put("SpawnLocation", "Spawn Location", "vpMaterial"),
+					put("Model", "Model", "vpGroup"),
+					put("Folder", "Folder", "folder"),
+				),
+				...of(
+					"On a Part",
+					put("ParticleEmitter", "Particles", "star", true),
+					put("Fire", "Fire", "star", true),
+					put("Smoke", "Smoke", "star", true),
+					put("Sparkles", "Sparkles", "star", true),
+					put("Highlight", "Highlight", "star", true),
+					put("SurfaceGui", "Surface GUI", "layout", true),
+					put("Sound", "Sound", "star", true),
+					put("ProximityPrompt", "Proximity Prompt", "vpSelect", true),
+					put("Attachment", "Attachment", "locate", true),
+				),
 			),
 			word(
 				"Select",
@@ -196,7 +331,11 @@ export const EVERYWHERE: readonly Row[] = [
 			word(
 				"Settings",
 				"settings",
-				...[APP.settings, APP.keys, APP.showKeys, APP.nodeDesign].map((one) => act(one)),
+				...of(
+					"Open",
+					...[APP.settings, APP.keys, APP.showKeys, APP.nodeDesign].map((one) => act(one)),
+				),
+				...pages,
 			),
 			word("Help", "help", act(APP.start), act(APP.docs), act(DOCS.find)),
 		],
@@ -224,16 +363,32 @@ export const EVERYWHERE: readonly Row[] = [
 			word(
 				"Light",
 				"star",
-				...[SCENE.light, SCENE.rays, SCENE.glow].map((one) => act(one, b)),
-				...[SCENE.grade, SCENE.depth].map((one) => act(one, b)),
+				...of("The Place", act(SCENE.light, b)),
+				...of(
+					"On a Part",
+					put("PointLight", "Point Light", "star", true),
+					put("SpotLight", "Spot Light", "star", true),
+					put("SurfaceLight", "Surface Light", "star", true),
+				),
 			),
 			word(
 				"Sky and Weather",
 				"vpGlobe",
-				...[SCENE.weather, SCENE.clouds, SCENE.sky, SCENE.haze].map((one) => act(one, b)),
+				...of("Weather", act(SCENE.weather, b), act(SCENE.mist, b), act(SCENE.haze, b)),
+				...of("Sky", act(SCENE.sky, b), act(SCENE.clouds, b), act(SCENE.cloudLook, b)),
 			),
-			word("Water and Land", "sketchWash", act(SCENE.water, b)),
-			word("Sketchbook Look", "sketch", act(SCENE.sketchbook, b)),
+			word("Water and Land", "sketchWash", act(SCENE.water, b), act(SCENE.waterLook, b)),
+			word(
+				"Effects",
+				"sketch",
+				...of("Sketchbook", act(SCENE.sketchbook, b, "Sketchbook Settings"), ...looks),
+				...of(
+					"The Picture",
+					...[SCENE.painterly, SCENE.glow, SCENE.rays, SCENE.grade].map((one) => act(one, b)),
+					...[SCENE.depth, SCENE.lens, SCENE.reflections].map((one) => act(one, b)),
+				),
+			),
+			word("Show", "vpAxes", ...shows),
 			word("Capture", "vpCapture", act(PLACE_MORE.capture)),
 		],
 	},
@@ -398,6 +553,30 @@ export const MODE_ROWS: readonly (Row & { mode: RowMode })[] = [
 				act(GRAPH.comment, g),
 				act(GRAPH_MORE.codeBlock, g),
 			),
+			word(
+				"Flow",
+				"graph",
+				...nodes("Flow", "flow"),
+				...nodes("Events", "event"),
+				...nodes("Time", "task"),
+			),
+			word(
+				"Values",
+				"codeBlocks",
+				...nodes("Values", "value", "local"),
+				...nodes("Logic", "logic"),
+				...nodes("Math", "math"),
+				...nodes("Casts", "cast"),
+			),
+			word("Tables and Text", "more", ...nodes("Tables", "table"), ...nodes("Text", "string")),
+			word(
+				"Instances",
+				"instance",
+				...nodes("Roblox", "roblox"),
+				...nodes("An Instance", "instance"),
+				...nodes("Modules", "module"),
+			),
+			word("Debug", "check", ...nodes("Debug", "debug")),
 			word(
 				"Arrange",
 				"layout",

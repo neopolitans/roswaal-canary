@@ -40,6 +40,7 @@ import type {
 	PinRef,
 } from "../core/schema.js";
 import { serviceFromSource } from "../core/serviceCalls.js";
+import { setTaker } from "./actions/takers.js";
 import { mixable } from "./colourChannels.js";
 import { cx } from "./cx.js";
 import { useEditBurst } from "./editBurst.js";
@@ -590,6 +591,25 @@ export function Canvas({
 
 	// -- coordinate helpers ------------------------------------------------
 
+	// The menu at the hand has every node by its name: it is put in the middle of the view.
+	useEffect(
+		() =>
+			setTaker("node", {
+				can: (id) => !!store.getRegistry()?.get(id),
+				take: (id) => {
+					const def = store.getRegistry()?.get(id);
+					const box = surface.current?.getBoundingClientRect();
+					if (!def || !box) return;
+					const world = screenToWorld(store.getView(), box.width / 2, box.height / 2);
+					store.edit((s) => {
+						const added = addNode(s, def, world.x - NODE.width / 2, world.y - 20);
+						queueMicrotask(() => store.select([added.id]));
+						return added.script;
+					});
+				},
+			}),
+		[store],
+	);
 	const toWorld = useCallback(
 		(clientX: number, clientY: number): Vec => {
 			const box = surface.current?.getBoundingClientRect();

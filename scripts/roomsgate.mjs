@@ -237,8 +237,9 @@ async function look(url, room, size, hand) {
 		await wait(2000);
 	};
 	/** Into a mode, and place editing let be on where it is asked about. */
+	const IDS = { Shape: "sculpt" };
 	const mode = async (name) => {
-		const there = `(document.documentElement.dataset.viewMode ?? "build") === "${name.toLowerCase()}"`;
+		const there = `(document.documentElement.dataset.viewMode ?? "build") === "${IDS[name] ?? name.toLowerCase()}"`;
 		await press(name, 1500);
 		if (!(await page.ask(there)) && (await press("Enable Place Editing", 1500)))
 			if (!(await page.ask(there))) await press(name, 1500);
@@ -265,6 +266,8 @@ async function look(url, room, size, hand) {
 		await press("Open it", 1000);
 		await page.until(`!!document.querySelector(".vp-gizmo")`);
 		await wait(4000);
+		// The first card, which stands over all of it for whoever is new.
+		await press("Done", 700);
 		await mode("Sketch");
 		await line(0.45);
 		await check("Sketch");

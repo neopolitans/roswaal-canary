@@ -347,6 +347,8 @@ const LAND = { far: 1500, most: 0.96, leap: 14, flat: 0.5, share: 0.03 };
  * note began, and they are so many times as far off, the note is that part's.
  */
 const OVER = { before: 0.985, share: 0.6, rounds: [30, 60, 90, 120], ways: 16, times: 1.3 };
+/** What a ring that is a note goes round is looked for at so many places each way; a part is that where it is at so many of those inside. */
+const ROUND = { each: 11, part: 0.04 };
 /** What a hand goes along runs on by so many pixels at least, and so much of how far the hand went; so much of the way there is on it, within so many studs, and so much of its length; it is asked so many pixels apart, and may be so many off a straight line on the page. */
 const RUN = { least: 44, of: 0.3, share: 0.72, studs: 0.6, off: 0.05, apart: 6, aside: 4 };
 /** A line along a railing goes over so many of its bars and gaps, so far on the page, in pixels; and so much of that is so near one upright flat, studs and a share of how far off it is, with the rest behind. That is looked for through so many of its places furthest to either side. */
@@ -357,6 +359,27 @@ const STRAIGHT = 0.9994;
 const PAST = { share: 0.5, px: 110 };
 /** So much of a line has to have a place on its flat. */
 const MOST_OF = 0.9;
+
+/** The nearest of those of `all` that most of them are by: most may be of one thing, and the rest of what is seen past that, as a post, or a gap. */
+function mostOf(all: number[]): number | null {
+	if (all.length === 0) return null;
+	all.sort((a, b) => a - b);
+	let [near, most] = [all[0], 0];
+	for (let i = 0, end = 0; i < all.length; i++) {
+		while (end < all.length && all[i] >= shareOf(all[end], OVER.share)) end++;
+		if (end - i > most) [near, most] = [all[i], end - i];
+	}
+	return near;
+}
+/** Whether a place of the page is inside `ring`. */
+function holds(ring: readonly PagePoint[], x: number, y: number): boolean {
+	let inside = false;
+	for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+		const [p, q] = [ring[i], ring[j]];
+		if (p.y > y !== q.y > y && x < ((q.x - p.x) * (y - p.y)) / (q.y - p.y) + p.x) inside = !inside;
+	}
+	return inside;
+}
 
 function wayOf(raw: readonly PagePoint[]): Way {
 	const [a, b] = [raw[0], raw[raw.length - 1]];
@@ -510,7 +533,8 @@ export class Planes {
 	/** A line begins. `reach`: how many pixels round the hand it touches a thing; `at`: when. */
 	begin(reach: number, at?: number, note = false): AirLine {
 		const { plane } = this;
-		if (plane?.chosen && plane.used && plane.from !== this.view) this.free();
+		// A note faces the view one has now: a distance it was given is for the view that was given in.
+		if (plane?.chosen && (plane.used || note) && plane.from !== this.view) this.free();
 		return { raw: [], reach, at, note };
 	}
 
@@ -1444,7 +1468,7 @@ export class Planes {
 		const { raw } = line;
 		const step = Math.max(1, raw.length >> 4);
 		const some = raw.filter((_, i) => i % step === 0);
-		let near = line.note ? this.overAt(line, some) : null;
+		let near = line.note ? (this.roundAt(raw, box) ?? this.overAt(line, some)) : null;
 		if (near === null) {
 			near = view.dist;
 			for (const q of some) {
@@ -1471,18 +1495,38 @@ export class Planes {
 			if (h?.is && q.deep === this.into(h.p)) land++;
 		}
 		if (all.length === 0) return null;
-		// Most of it may be over one thing, and the rest over what is seen past that: a post, or a gap.
-		all.sort((a, b) => a - b);
-		let [near, most] = [all[0], 0];
-		for (let i = 0, end = 0; i < all.length; i++) {
-			while (end < all.length && all[i] >= shareOf(all[end], OVER.share)) end++;
-			if (end - i > most) [near, most] = [all[i], end - i];
-		}
+		let near = mostOf(all) as number;
 		if (land * 2 > all.length) {
 			line.beside ??= this.partBy(line.raw[0]);
 			if (near > shareOf(line.beside, OVER.times)) near = line.beside;
 		}
 		return shareOf(near, OVER.before);
+	}
+	/** How far into the view a note that is a ring hangs, by what it goes round and not by what its line happens to go over: a part, where there is one in it, and else most of what is. Null for any other. */
+	private roundAt(raw: readonly PagePoint[], box: Box): number | null {
+		if (raw.length < 3 || this.small(raw, box) || !wayOf(raw).shut) return null;
+		const { view } = this;
+		const [a, b, c, d] = box;
+		const [parts, all]: [number[], number[]] = [[], []];
+		let many = 0;
+		for (let i = 0; i < ROUND.each; i++)
+			for (let j = 0; j < ROUND.each; j++) {
+				const [x, y] = [
+					a + ((c - a) * (i + 0.5)) / ROUND.each,
+					b + ((d - b) * (j + 0.5)) / ROUND.each,
+				];
+				if (!holds(raw, x, y)) continue;
+				many++;
+				const spot = view.seen(x, y);
+				const glass = view.glass?.(x, y) ?? Infinity;
+				const deep = spot ? this.into(spot.p) : Infinity;
+				if (Math.min(deep, glass) > LAND.far) continue;
+				all.push(Math.min(deep, glass));
+				if (glass < deep || !spot?.is) parts.push(Math.min(deep, glass));
+			}
+		const some = parts.length >= Math.max(2, many * ROUND.part) ? parts : all;
+		const near = mostOf(some);
+		return near === null ? null : shareOf(near, OVER.before);
 	}
 	/** How far into the view the nearest part is that is seen round a point of the page; Infinity for none. */
 	private partBy({ x, y }: PagePoint): number {
@@ -1910,6 +1954,7 @@ export class Planes {
 	/** What is written next is by itself. */
 	newNote(): void {
 		this.writing = this.beside = null;
+		this.free();
 	}
 	/** One of what is written was put there anew, as `now`. */
 	replaced(was: SketchLine, now: SketchLine): void {
@@ -2020,6 +2065,12 @@ export class Planes {
 	noteFrom(x: number, y: number, reach: number, now?: number): Omit<From, "joined"> | null {
 		const from = this.goesFrom({ raw: [{ x, y }], reach, at: now, note: true });
 		return from?.joined ? from : null;
+	}
+	/** The flat a note by itself would lie on, begun here; null where it would go on with what is written. */
+	noteAt(x: number, y: number, now?: number): Plane | null {
+		if (this.goesOnAt(x, y, now)) return null;
+		if (this.plane?.chosen && this.plane.from === this.view) return this.plane;
+		return this.pageAt({ raw: [{ x, y }], reach: 0, at: now, note: true }, [x, y, x, y]);
 	}
 	private flatAt(
 		x: number,

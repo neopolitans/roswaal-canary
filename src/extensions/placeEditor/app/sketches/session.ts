@@ -1131,9 +1131,12 @@ export class SketchSession {
 	/** The flat put elsewhere by `how`, and kept to. */
 	private moveFlat(how: (sheet: Sheet, along: Along) => Sheet): void {
 		const along = this.along();
-		if (this.on !== "air" || this.stroke || !along || !this.lookAir()) return;
+		if (!isAir(this.on) || this.stroke || !along || !this.lookAir()) return;
 		const { planes } = this;
-		const { plane } = planes.plane?.chosen ? planes : planes.guess(along.x, along.y, 0, undefined);
+		const note = this.on === "note" && { plane: planes.noteAt(along.x, along.y) };
+		const { plane } = planes.plane?.chosen
+			? planes
+			: note || planes.guess(along.x, along.y, 0, undefined);
 		if (!plane) return;
 		planes.moved(plane, how({ p: plane.o, n: plane.n }, along).p);
 		this.guided = null;
@@ -1165,9 +1168,11 @@ export class SketchSession {
 		this.drawOn(DRAWN_ON[(DRAWN_ON.indexOf(this.on) + 1) % DRAWN_ON.length]);
 	}
 
-	/** A note is by itself, and there is nothing to show; but near a line it would go on from, that place and its flat. */
+	/** How far off a note is, on a faint paper round the hand; near a line it would go on from, that place and its flat. Nothing as one writes on. */
 	private noteGuide(): SketchMarked["guide"] {
 		const { stroke, hovered } = this;
+		// Straight ahead, and so the same wherever on it the hand is.
+		const sheetFar = ({ o, n }: Plane) => Math.abs(dot(sub(this.host.look().eye, o), n));
 		const shown = (found: { plane: Plane; touched: Touch[] }, x: number, y: number) => {
 			const [u, v] = this.onCanvas(x, y);
 			const at = this.planes.under(found.plane, x, y);
@@ -1175,15 +1180,26 @@ export class SketchSession {
 		};
 		if (stroke) {
 			const { last, air } = stroke.line;
-			if (!air?.laid?.from) return null;
+			if (!air?.laid || stroke.line.isClean) return null;
 			const { plane, start, end } = air.laid;
+			// More of what is written: where that is was said as it began.
+			if (!air.laid.from)
+				return air.laid.same
+					? null
+					: {
+							...shown({ plane, touched: [] }, last.x, last.y),
+							light: 0.3,
+							far: sheetFar(plane),
+						};
 			return shown({ plane, touched: [start, end].flatMap((one) => one ?? []) }, last.x, last.y);
 		}
 		if (!hovered || !this.deep || !this.lookAir()) return null;
 		const box = this.host.canvas()?.getBoundingClientRect();
 		const [x, y] = [hovered.x + (box?.left ?? 0), hovered.y + (box?.top ?? 0)];
 		const from = this.planes.noteFrom(x, y, REACH.pen, performance.now());
-		return from && shown({ plane: from.plane, touched: [from.touch] }, x, y);
+		if (from) return shown({ plane: from.plane, touched: [from.touch] }, x, y);
+		const plane = this.planes.noteAt(x, y, performance.now());
+		return plane && { ...shown({ plane, touched: [] }, x, y), light: 0.5, far: sheetFar(plane) };
 	}
 
 	private guided: { key: string; guide: ReturnType<Planes["guess"]> } | null = null;

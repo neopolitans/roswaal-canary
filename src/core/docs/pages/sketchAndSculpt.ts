@@ -60,7 +60,7 @@ export function sketchAndSculptPage(): DocPage {
 				rows: [
 					[
 						"**Note**{{, `N`}}",
-						"Right where you write. It faces you, and is always seen. Again begins a new note",
+						"Right where you write, as far off as what you write over, or as what a ring goes round. It faces you, and is always seen. {{`G` and scroll moves it nearer or further. }}Again begins a new note",
 					],
 					["**In 3D**", "In the air, on walls and from corner to corner"],
 					["**Paper**", "On a flat sheet: facing you, front, side, top, or on a wall you tap"],

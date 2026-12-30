@@ -267,6 +267,59 @@ describe("writing", () => {
 			const away = note(view, [edge + 260 - from, -120], 0.3).deep;
 			expect(away).toBeGreaterThan(600);
 		});
+		/** The cliffs and the ground are land; what stands is not. */
+		const cliffs = (spots: PlaceView): PlaceView => ({
+			...spots,
+			dist: 48,
+			seen: (x, y) => {
+				const spot = spots.seen(x, y);
+				return spot && (deep(spots, spot.p) > 600 || spot.n[1] > 0.9)
+					? { ...spot, is: "land" }
+					: spot;
+			},
+		});
+		const ring = (x: number, y: number, r: number) =>
+			Array.from({ length: 90 }, (_, i): [number, number, number] => [
+				x + Math.cos((i / 89) * Math.PI * 2) * r,
+				y + Math.sin((i / 89) * Math.PI * 2) * r,
+				i * 12,
+			]);
+		it("is a ring round her, and not at the cliffs its line goes over", () => {
+			const view = cliffs(placeView(EYE, [0, 60, 0], [HER, CLIFFS]));
+			const [x, y] = view.page([0, 60, 20]);
+			// Round the middle of her, and with her low and to one side of it.
+			for (const rests of [false, true])
+				for (const [aside, up] of [
+					[0, 0],
+					[90, 70],
+				]) {
+					const hand = new PageHand(view);
+					hand.draw(ring(x - aside, y - up, 260), { note: true, rests });
+					const [near, far] = depths(view, hand.lines);
+					expect(near).toBeGreaterThan(300);
+					expect(far).toBeLessThan(deep(view, [0, 60, 20]));
+				}
+		});
+		it("is a ring round the cliffs where there is nothing else in it", () => {
+			const view = cliffs(placeView(EYE, [0, 60, 0], [CLIFFS]));
+			const hand = new PageHand(view);
+			hand.draw(ring(500, 250, 150), { note: true });
+			expect(depths(view, hand.lines)[0]).toBeGreaterThan(600);
+		});
+		it("is as far off as it is said to be before it is begun, and stays where it is put", () => {
+			const { planes } = new PageHand(statue);
+			planes.look(statue, []);
+			const [x, y] = statue.page([10, 60, 20]);
+			const said = planes.noteAt(x, y);
+			if (!said) throw new Error("no flat");
+			expect(deep(statue, said.o)).toBeCloseTo(deep(statue, [0, 60, 20]) * 0.985, 0);
+			// Put twenty studs nearer: what is written there and elsewhere is on that.
+			planes.moved(said, [said.o[0], said.o[1], said.o[2] + 20]);
+			expect(planes.noteAt(x + 300, y - 200)?.o[2]).toBeCloseTo(said.o[2] + 20, 3);
+			// A new note finds its own again.
+			planes.newNote();
+			expect(planes.noteAt(x, y)?.o[2]).toBeCloseTo(said.o[2], 3);
+		});
 		it("is where it always was over nothing, or what is further off than all one would write of", () => {
 			const sky = sea(placeView([0, 60, 20], [0, 70, -20]));
 			expect(note(sky, [0, -250]).deep).toBeCloseTo(48, 0);

@@ -25,6 +25,12 @@ export const DRAWING = {
 		words: ["pie menu", "radial menu", "quick tools", "arrange the ring", "pen button"],
 		needs: ["nextLayout"],
 	},
+	ringMiddle: {
+		title: "Tap Inside the Ring",
+		help: "Puts it away, or goes back from More. Off, only the button in its middle does.",
+		words: ["close the ring", "centre", "center", "dismiss", "radial"],
+		needs: ["nextLayout"],
+	},
 	handMenu: {
 		title: "Hand Menu",
 		help: "Everything a mode has, round the pointer. Off, a tap of its key does nothing.",

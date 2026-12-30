@@ -40,7 +40,13 @@ export function DeskRing({
 		buildTools(offered(), mode).map((tool) =>
 			tool.id === "graph.add" && onAdd
 				? { ...tool, run: () => onAdd(handAt()) }
-				: { ...tool, short: SHORT[tool.id] },
+				: {
+						...tool,
+						short: SHORT[tool.id],
+						// What a graph does it does by its keys, and the ring and the menu keep
+						// every key to themselves until they are gone.
+						run: () => void setTimeout(tool.run),
+					},
 		);
 	return (
 		<>

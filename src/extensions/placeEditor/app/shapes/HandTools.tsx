@@ -65,6 +65,13 @@ interface At {
 
 const RING_KEYS = [SCULPT.ring, SKETCH.ring, PLACE_MORE.ring];
 
+/** Whether a tap in the ring's middle, beside its button, puts it away: some rest the pen there (May, 30 Dec 2026). */
+export const useRingMiddle = kept<"on" | "off">(
+	"roswaal.hand.ringMiddle",
+	["on", "off"],
+	() => "on",
+);
+
 /** Where the number stands as a size follows the hand. */
 export const useSizeShown = kept<"hand" | "middle" | "hidden">(
 	"roswaal.hand.sizeShown",
@@ -181,7 +188,16 @@ export function HandTools({
 				label: "More",
 				run: () => setOpen({ what: "ring", nth: nth + 1, at: from }),
 			});
-		return <ToolRing key={nth} parts={parts} held={held} from={from} onClose={close} />;
+		return (
+			<ToolRing
+				key={nth}
+				parts={parts}
+				held={held}
+				from={from}
+				onClose={close}
+				onBack={nth > 0 ? () => setOpen({ what: "ring", nth: nth - 1, at: from }) : undefined}
+			/>
+		);
 	}
 	const size = sizes[open.what === "size" ? 0 : 1];
 	return size && size.value !== null && !size.disabled ? (
@@ -194,12 +210,16 @@ function ToolRing({
 	held,
 	from,
 	onClose,
+	onBack,
 }: {
 	parts: readonly RingPart[];
 	held?: { id: number };
 	from: At;
 	onClose: () => void;
+	/** To the ring it was opened from, by its More. */
+	onBack?: () => void;
 }) {
+	const [middleOn] = useRingMiddle();
 	const [start] = useState(from);
 	const ring = useRef<HTMLDivElement>(null);
 	const [size, setSize] = useState<RingSize | null>(null);
@@ -339,6 +359,10 @@ function ToolRing({
 				aria-label="Tools"
 				tabIndex={-1}
 				style={{ left: at.x - r, top: at.y - r, width: 2 * r, height: 2 * r }}
+				// All of the middle does what the button in it does.
+				onClick={(e) => {
+					if (middleOn === "on" && !(e.target as Element).closest("button")) (onBack ?? onClose)();
+				}}
 			>
 				{size?.bare && <output className="tool-ring-says">{parts[way]?.label}</output>}
 				{parts.map(({ icon, face, label, on, off, run }, i) => {
@@ -384,11 +408,11 @@ function ToolRing({
 				<button
 					type="button"
 					className="tool-ring-off"
-					aria-label="Close"
+					aria-label={onBack ? "Back" : "Close"}
 					style={{ width: MIDDLE, height: MIDDLE }}
-					onClick={onClose}
+					onClick={onBack ?? onClose}
 				>
-					<Icon name="close" size={18} />
+					<Icon name={onBack ? "back" : "close"} size={18} />
 				</button>
 			</div>
 		</div>,

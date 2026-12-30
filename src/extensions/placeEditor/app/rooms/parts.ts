@@ -206,12 +206,14 @@ export function arrange(
 			beside: boxes([isMuch ? tools(now) : lead]),
 			tools: boxes([
 				tools(parts.tools),
+				// What a line is made with, together: the brush, how it lies, and its colour.
+				brushes,
+				tools(lies),
 				colours,
 				sizes,
-				brushes,
 				tools(on, "Draw On"),
 				isMuch ? [] : trail,
-				tools([...lies, ...panels.filter(({ id }) => !ABOUT.includes(id)), ringTool, ...finders]),
+				tools([...panels.filter(({ id }) => !ABOUT.includes(id)), ringTool, ...finders]),
 				tools([...steps, done]),
 			]),
 		};

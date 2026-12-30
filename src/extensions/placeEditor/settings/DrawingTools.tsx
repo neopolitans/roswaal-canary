@@ -9,7 +9,7 @@ import { noteChanged } from "../../../app/settingsChanged.js";
 import { Row } from "../../../app/settingsParts.jsx";
 import { useHandMenu } from "../app/rooms/handMenu.js";
 import { useToolRing } from "../app/rooms/ownRing.js";
-import { useSizeShown } from "../app/shapes/HandTools.jsx";
+import { useRingMiddle, useSizeShown } from "../app/shapes/HandTools.jsx";
 import { HANDS, useHand } from "../app/shapes/modeForm.js";
 import { DRAWING } from "./ownWords.js";
 
@@ -98,6 +98,17 @@ export function RingRow() {
 			words={words}
 		>
 			<Ways label={title} ways={NAMES} now={ring} set={noted("toolRing", setRing)} />
+		</Row>
+	);
+}
+
+export function RingMiddleRow() {
+	const [middle, setMiddle] = useRingMiddle();
+	if (!useNextLayout()) return null;
+	const { title, help, words } = DRAWING.ringMiddle;
+	return (
+		<Row label={title} setting="ringMiddle" help={help} words={words}>
+			<Ways label={title} ways={NAMES} now={middle} set={noted("ringMiddle", setMiddle)} />
 		</Row>
 	);
 }

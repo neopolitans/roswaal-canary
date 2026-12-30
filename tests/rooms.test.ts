@@ -125,7 +125,15 @@ describe("the rooms", () => {
 			boxes.map((box) => box.map(({ kind }) => kind).join(" "));
 		const desk = arrange("desk", sculpt, RING);
 		// All of drawing at one side: the hand that draws lies over the other.
-		expect(kinds(desk.tools)).toEqual(["tools", "colours", "sizes", "brushes", "tools", "tools"]);
+		expect(kinds(desk.tools)).toEqual([
+			"tools",
+			"brushes",
+			"tools",
+			"colours",
+			"sizes",
+			"tools",
+			"tools",
+		]);
 		expect([desk.beside, desk.near, desk.shelf]).toEqual([[], [], []]);
 		// What is about the place stands by the view, and every way to a tool with the tools.
 		const withPlace = { ...sketch, panels: of("pen datamodel") };

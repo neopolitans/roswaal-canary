@@ -127,6 +127,23 @@ import { showToast } from "./Toast.jsx";
 const COMMENT_MIN = { w: 160, h: 96 } as const;
 /** Screen pixels past a growable node's edges a dragged wire can be let go to grow it a pin. */
 const GROW_REACH = 24;
+/** And from the middle of a pin that could take it, by what draws it: a pen's tip is seen to be somewhere near where it is. */
+const PIN_REACH = { mouse: 16, pen: 26, touch: 34 } as const;
+
+/** The pin a wire let go at `x`, `y` is meant for: the nearest that could take it, one that has a wire already only from right on it. */
+function pinNear(canvas: HTMLElement | null, x: number, y: number, by: string): HTMLElement | null {
+	const reach = PIN_REACH[by as keyof typeof PIN_REACH] ?? PIN_REACH.mouse;
+	let best: number = reach;
+	let found: HTMLElement | null = null;
+	for (const pin of canvas?.querySelectorAll<HTMLElement>(".pin.compatible") ?? []) {
+		const r = pin.getBoundingClientRect();
+		const far = Math.hypot(x - r.x - r.width / 2, y - r.y - r.height / 2);
+		if (far >= best || (far > r.width && pin.matches(".data.connected"))) continue;
+		best = far;
+		found = pin;
+	}
+	return found;
+}
 
 /** What can be dropped on the canvas: what the panels and the tree drag out. */
 export const DROPPABLE = [
@@ -868,7 +885,16 @@ export function Canvas({
 			// Only a wire being drawn follows the pointer. Set on every move, it
 			// rendered the canvas and every node as a finger panned or a mouse
 			// merely crossed the graph.
-			if (g.kind === "wire") setPointer(world);
+			if (g.kind === "wire") {
+				// Its end is on the pin it would be let go on.
+				const r = pinNear(
+					surface.current,
+					e.clientX,
+					e.clientY,
+					e.pointerType,
+				)?.getBoundingClientRect();
+				setPointer(r ? toWorld(r.x + r.width / 2, r.y + r.height / 2) : world);
+			}
 			if (g.kind === "wire") {
 				const id = growTargetAt(e.clientX, e.clientY, g);
 				setGrowDrop((was) => {
@@ -1002,6 +1028,12 @@ export function Canvas({
 			)
 				store.select([g.anchor], "toggle");
 			if (g.kind === "wire" && !wireHandled.current) {
+				const near = pinNear(surface.current, e.clientX, e.clientY, e.pointerType);
+				if (near) {
+					// The pin's own handler takes it, as if it had been let go right there.
+					near.dispatchEvent(new PointerEvent("pointerup", e));
+					if (gesture.current.kind === "none") return;
+				}
 				const target = document.elementFromPoint(e.clientX, e.clientY);
 				const onNode = target?.closest<HTMLElement>(".node");
 
@@ -1452,16 +1484,20 @@ export function Canvas({
 			// was swallowed by something between here and it.
 			onPointerDownCapture={(e) => {
 				onPointerAt?.(toWorld(e.clientX, e.clientY));
-				if (e.pointerType !== "touch") {
+				if (e.pointerType === "mouse") {
 					if (gesture.current.kind === "none") activePointer.current = e.pointerId;
 					return;
 				}
-				// A finger is captured by whatever it first touched, so a wire
+				// A finger, and in some browsers a pen, is captured by whatever it first touched, so a wire
 				// dragged from a pin would report its release to that same pin
 				// rather than to the one it was dropped on. Let it go, and the
 				// release lands on what is actually under the finger.
 				const touched = e.target as Element;
 				if (touched.hasPointerCapture?.(e.pointerId)) touched.releasePointerCapture(e.pointerId);
+				if (e.pointerType !== "touch") {
+					if (gesture.current.kind === "none") activePointer.current = e.pointerId;
+					return;
+				}
 
 				// The primary pointer is the first finger on glass that has none on it,
 				// so any finger still listed here lifted without its release reaching

@@ -4,10 +4,9 @@ import { offered } from "../../../../app/actions/offers.js";
 import { AtHand } from "../shapes/AtHand.jsx";
 import { HandTools } from "../shapes/HandTools.jsx";
 import { handAt } from "../shapes/handAsks.js";
-import { VIEW_MODES, type ViewMode } from "../viewport/viewModes.js";
+import type { ViewMode } from "../viewport/viewModes.js";
 import { buildTools } from "./buildTools.js";
-import { DESKS, type DeskMode, deskMenu, deskRings } from "./deskTools.js";
-import type { Tool } from "./Tool.jsx";
+import { DESKS, type DeskMode, deskRings } from "./deskTools.js";
 import { useRingKey } from "./useRingKey.js";
 
 /** The longest word sets how wide the ring is. */
@@ -30,12 +29,6 @@ export function DeskRing({
 	onMode?: (mode: ViewMode) => void;
 }) {
 	useRingKey();
-	const modes: readonly Tool[] = onMode
-		? VIEW_MODES.map(({ id, icon, label, title }) => ({
-				...{ id: `mode.${id}`, icon, label, title },
-				run: () => onMode(id),
-			}))
-		: [];
 	const all = () =>
 		buildTools(offered(), mode).map((tool) =>
 			tool.id === "graph.add" && onAdd
@@ -57,7 +50,7 @@ export function DeskRing({
 				given={DESKS[mode].ring.map(({ id }) => id)}
 				rings={() => deskRings(mode, all())}
 				every={all}
-				menu={() => deskMenu(mode, all(), modes)}
+				go={(to) => to !== "script" && onMode?.(to)}
 				sizes={[]}
 			/>
 		</>

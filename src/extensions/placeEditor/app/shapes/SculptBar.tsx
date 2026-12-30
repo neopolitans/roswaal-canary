@@ -32,6 +32,7 @@ import { sayAtHand, useSaidAtHand, useSessionSaid } from "./AtHand.jsx";
 import { BrushLibrary } from "./BrushLibrary.jsx";
 import { BrushPicture } from "./BrushPicture.jsx";
 import { BrushStudio } from "./BrushStudio.jsx";
+import { setBrushTaker } from "./brushAsk.js";
 import { isLine } from "./brushHand.js";
 import { type Follow, isForAir } from "./drawing.js";
 import { useDrawnBox } from "./drawnBox.js";
@@ -332,6 +333,7 @@ export function useSculptParts({ session, controller }: Of & { controller: Viewp
 	const state = useSession(session);
 	const { snap, space, isolated } = useViewport(controller);
 	const { styled, face, last } = useDyes(session);
+	useEffect(() => setBrushTaker((id) => session.takeBrush(id)), [session]);
 	const dataModel = useDataModelTool("sculptures");
 	const { tool, looping, looking, making, mode, open, shapes, pick, grid, follow, brush } = state;
 	const { several, softly, every, rubber, waits, points } = state;

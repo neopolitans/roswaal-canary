@@ -9,10 +9,8 @@ import { buildTools } from "../src/extensions/placeEditor/app/rooms/buildTools.j
 import {
 	DESKS,
 	type DeskMode,
-	deskMenu,
 	deskRings,
 } from "../src/extensions/placeEditor/app/rooms/deskTools.js";
-import { handKeys } from "../src/extensions/placeEditor/app/rooms/handMenu.js";
 import { PLACES, readRings } from "../src/extensions/placeEditor/app/rooms/ownRing.js";
 
 const offers = new Map<string, Offer>(ACTIONS.map(({ id }) => [id, { run: () => undefined }]));
@@ -29,14 +27,6 @@ describe.each(["graph", "map"] as const satisfies readonly DeskMode[])(
 			expect(new Set(ids).size).toBe(ids.length);
 			expect(ids).toHaveLength(DESKS[mode].ring.length + DESKS[mode].more.length);
 			for (const id of ids) expect(id.startsWith(`${mode}.`)).toBe(true);
-		});
-		it("has a letter for each entry of its menu, and no two the same", () => {
-			const parts = deskMenu(mode, all, []);
-			const { keys } = handKeys(parts);
-			const entries = [...parts.over, ...parts.under, ...parts.view, ...parts.own];
-			const said = entries.map(({ id }) => keys.get(id));
-			expect(said).not.toContain(undefined);
-			expect(new Set(said).size).toBe(entries.length);
 		});
 		it("has a ring of one's own, kept beside the others", () => {
 			const own = DESKS[mode].ring.map(({ id }) => id).reverse();

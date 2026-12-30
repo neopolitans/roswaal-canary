@@ -4,7 +4,7 @@ import { offered } from "../../../../app/actions/offers.js";
 import { HandTools } from "../shapes/HandTools.jsx";
 import type { ViewportController } from "../viewport/controller.js";
 import { BUILD_RING, buildRings, buildTools } from "./buildTools.js";
-import { buildMenu, modeTools } from "./handMenu.js";
+import { goFrom } from "./handMenu.js";
 import { sketchedTools } from "./shared.js";
 import { useRingKey } from "./useRingKey.js";
 
@@ -17,7 +17,7 @@ export function BuildRing({ controller }: { controller: ViewportController }) {
 			given={BUILD_RING}
 			rings={() => buildRings(all())}
 			every={all}
-			menu={() => buildMenu(all(), modeTools(controller, "build"))}
+			go={goFrom(controller)}
 			sizes={[]}
 			there={sketchedTools(controller)}
 		/>

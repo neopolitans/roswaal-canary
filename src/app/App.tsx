@@ -273,7 +273,7 @@ import { useShareOn } from "./share/on.js";
 import { openHomeShare } from "./share/open.js";
 import { keepSketches } from "./sketchKeeping.js";
 import { isStaleBuild, STALE_BUILD_MESSAGE } from "./staleBuild.js";
-import { offerStart, type StartWays } from "./startCard/whenShown.js";
+import { offerStart, type StartWays, setStartCard } from "./startCard/whenShown.js";
 import { sideKey, store, tabKey, useDocuments, useEditor, useOutline } from "./store.js";
 import { showToast, Toasts } from "./Toast.jsx";
 import {
@@ -386,6 +386,15 @@ async function refreshLuauTab(path: string): Promise<void> {
 /** True in the website's build: see `pages.ts`. */
 declare const __ROSWAAL_STATIC__: boolean;
 
+/** The first graph of a tree, as it is listed. */
+function firstGraph(tree: readonly TreeEntry[]): TreeEntry | undefined {
+	for (const entry of tree) {
+		if (entry.path.endsWith(".nodescript")) return entry;
+		const inside = entry.children && firstGraph(entry.children);
+		if (inside) return inside;
+	}
+	return undefined;
+}
 /** Its own piece, as most of it is the place editor's, which a project of graphs may never open. */
 const DeskRing = lazy(() =>
 	loadDeskRing().then((m) => ({
@@ -4173,6 +4182,14 @@ export function App() {
 		const { shaping, sketching } = viewport?.getState() ?? {};
 		return shaping ? "sculpt" : sketching ? "sketch" : "place";
 	};
+	/** The last graph that is open; or, with none, the first there is, or a new one. */
+	const goToScripts = () => {
+		const [open] = store.sessionTabs().slice(-1);
+		if (open && store.showGraph(open.path)) return;
+		const first = firstGraph(project.tree);
+		if (first) void onTreeOpen(first);
+		else void createGraphIn(inDir(targetDir));
+	};
 	/** What can be done now, for the search for an action. */
 	const offersNow = (): Offers => ({
 		...windowOffers("editor", {
@@ -4206,6 +4223,8 @@ export function App() {
 									: undefined,
 					}),
 			refresh: { run: () => void refreshTree() },
+			start: { run: () => setStartCard(true) },
+			script: { run: goToScripts },
 			newGraph: { run: () => void createGraphIn(inDir(targetDir)) },
 			newMap: { run: () => void createMapIn(inDir(targetDir)) },
 			compileAll: { run: () => void compileProject() },

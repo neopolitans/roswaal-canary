@@ -80,6 +80,9 @@ import {
 	type RoswaalPreset,
 } from "../core/rbx/sketchbookPresets.js";
 import { readOnlyToScripts } from "../core/robloxEngine.js";
+import { offersOf } from "./actions/offers.js";
+import { SCENE, SCENE_CLASS } from "./actions/scene.js";
+import { useOffers } from "./actions/useOffers.js";
 import {
 	addChange,
 	addChoices,
@@ -1205,6 +1208,40 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				.map((i) => ({ className: classes[nodes[i][0]], name: nodes[i][1] })),
 		);
 	}, [nodes, classes, children, used, added, revealed, model]);
+
+	/**
+	 * What gives the place its mood, by its class: shown in Properties, and put
+	 * in the place first where there is none. The first there is, as only that
+	 * one is drawn.
+	 */
+	const showScene = (key: keyof typeof SCENE) => {
+		if (!place || !nodes) return;
+		const [cls, parent] = SCENE_CLASS[key];
+		const find = (name: string) => {
+			const hits = nodes.flatMap((_, i) => (classOf(i) === name || shownAt(i) === name ? [i] : []));
+			return hits[0] ?? -1;
+		};
+		const there = find(cls);
+		if (there >= 0) return reveal(there, true);
+		const into = find(parent);
+		if (into < 0) return setRefusal(`There is no ${parent} in this place to put ${cls} in.`);
+		void begin().then((yes) => {
+			if (yes) void addClass(place, into, cls);
+		});
+	};
+	useOffers(() =>
+		place && nodes && model === null
+			? offersOf(
+					SCENE,
+					Object.fromEntries(
+						(Object.keys(SCENE) as (keyof typeof SCENE)[]).map((key) => [
+							key,
+							{ run: () => showScene(key) },
+						]),
+					),
+				)
+			: {},
+	);
 
 	/** Lists a service from now on, in this project, in this browser. */
 	const addService = useCallback(

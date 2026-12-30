@@ -21,6 +21,8 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
+import { PLACE_MORE } from "../../../app/actions/more.js";
+import { offersOf } from "../../../app/actions/offers.js";
 import { useOffers } from "../../../app/actions/useOffers.js";
 import { useCaptureOn } from "../../../app/captureOn.js";
 import { cx } from "../../../app/cx.js";
@@ -268,6 +270,9 @@ export function NextViewportBar({
 	const { state } = tiles;
 	const [capturing, setCapturing] = useState(false);
 	const captureOffered = useCaptureOn();
+	useOffers(() =>
+		captureOffered ? offersOf(PLACE_MORE, { capture: { run: () => setCapturing(true) } }) : {},
+	);
 	const now = modeOf(state);
 	const away = now !== "build";
 	useLayoutEffect(() => {

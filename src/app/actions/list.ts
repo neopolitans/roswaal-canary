@@ -5,6 +5,7 @@ import { DESIGN, GRAPH, MAP } from "./graph.js";
 import { knowAll } from "./keys.js";
 import { APP, GRAPH_MORE, MAP_MORE, PANELS, PLACE_MORE } from "./more.js";
 import { HOLD, PLACE, TILE, TURNS, VIEW } from "./place.js";
+import { SCENE } from "./scene.js";
 import { SCULPT, SKETCH } from "./sculpt.js";
 
 export const ACTIONS: readonly Action[] = [
@@ -23,6 +24,7 @@ export const ACTIONS: readonly Action[] = [
 	SKETCH,
 	DESIGN,
 	PANELS,
+	SCENE,
 ].flatMap((table) => Object.values(table) as Action[]);
 knowAll(ACTIONS);
 

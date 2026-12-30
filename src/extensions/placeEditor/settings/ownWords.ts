@@ -33,7 +33,7 @@ export const DRAWING = {
 	},
 	handMenu: {
 		title: "Hand Menu",
-		help: "Everything a mode has, round the pointer. Off, a tap of its key does nothing.",
+		help: "Every menu there is, in rows round the pointer. Off, its key does nothing.",
 		words: ["space", "every tool", "menu at the cursor", "all tools", "letters"],
 		needs: ["nextLayout", "keyboard"],
 	},

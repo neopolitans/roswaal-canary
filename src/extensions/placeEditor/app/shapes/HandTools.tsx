@@ -26,13 +26,14 @@ import { LAYER } from "../../../../app/layers.js";
 import { bloom, type Flower, leaving, wilt } from "../../../../app/motion.js";
 import { type Readout, SliderReadout } from "../../../../app/SliderField.jsx";
 import { fineWords, scrubStep, startScrub } from "../../../../app/scrub.js";
-import { type HandMenuParts, useHandMenu } from "../rooms/handMenu.js";
+import { useHandMenu } from "../rooms/handMenu.js";
+import type { RowMode } from "../rooms/menuRows.js";
 import { placed, type RingMode, useOwnRing, useToolRing } from "../rooms/ownRing.js";
 import { inRings } from "../rooms/parts.js";
 import type { Tool } from "../rooms/Tool.jsx";
 import { ArrangeRing } from "./ArrangeRing.jsx";
 import { sayAtHand } from "./AtHand.jsx";
-import { HandMenu } from "./HandMenu.jsx";
+import { HandMenu, menuGoesOn } from "./HandMenu.jsx";
 import { type HandAsk, handAt, handWas, onHandAsk } from "./handAsks.js";
 import { useHandKey } from "./handKey.js";
 import {
@@ -85,7 +86,7 @@ type Rings = readonly (readonly Tool[])[];
 export function HandTools({
 	mode,
 	given,
-	menu,
+	go,
 	rings: said,
 	every,
 	needed = false,
@@ -95,8 +96,8 @@ export function HandTools({
 	mode: RingMode;
 	/** The first ring as it comes, by the ids of its tools. */
 	given: readonly string[];
-	/** What is round the pointer, asked for as that opens. */
-	menu: () => HandMenuParts;
+	/** Goes to another way of working, for the menu. */
+	go: (mode: RowMode) => void;
 	/** As a function, asked for each time it opens. */
 	rings: Rings | (() => Rings);
 	/** All that can be put in the ring, where that is more than is in the rings. */
@@ -108,6 +109,12 @@ export function HandTools({
 	sizes: readonly SizeOf[];
 }) {
 	const [open, setOpen] = useState<(HandAsk & { nth?: number }) | null>(null);
+	// This way of working was chosen in the menu, which goes on where it was.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: Sculpt becomes Sketch in the same place.
+	useEffect(() => {
+		const at = menuGoesOn(mode === "graph" || mode === "map" ? "script" : mode);
+		if (at) setOpen({ what: "menu", at });
+	}, [mode]);
 	const [arranging, setArranging] = useState(false);
 	const own = useOwnRing(mode);
 	const [ringOn] = useToolRing();
@@ -149,15 +156,7 @@ export function HandTools({
 	}
 	const close = () => setOpen(null);
 	if (open.what === "menu")
-		return (
-			<HandMenu
-				mode={mode}
-				parts={menu()}
-				from={open.at ?? handAt()}
-				keyed={open.keyed}
-				onClose={close}
-			/>
-		);
+		return <HandMenu go={go} from={open.at ?? handAt()} keyed={open.keyed} onClose={close} />;
 	if (open.what === "ring") {
 		const { nth = 0, held } = open;
 		const from = open.at ?? held ?? handAt();

@@ -1496,149 +1496,184 @@
 	display: none;
 }
 
-/* The menu round the pointer: a column at each side, and rows over and under the hand. */
+/* Every menu there is, in rows round the pointer: nothing in them moves. */
 .hand-menu {
 	position: absolute;
-	display: flex;
-	align-items: center;
-	gap: 8px;
+	display: grid;
+	justify-items: center;
+	gap: 6px;
 	max-width: calc(100% - 16px);
-	max-height: calc(100% - 16px);
 	color: var(--fg);
 	outline: 0;
 }
 
-.hand-menu.measured {
+:is(.hand-menu, .hand-drop).measured {
 	visibility: hidden;
 }
 
-.hand-menu-middle {
-	display: grid;
-	justify-items: center;
-	gap: 8px;
-}
-
-:is(.hand-menu-row, .hand-menu-column) {
-	min-width: 0;
-	margin: 0;
-	padding: 4px;
-	background: var(--bg-panel);
-	border: 1px solid var(--border-strong);
-	border-radius: 12px;
-	box-shadow: 0 6px 18px rgb(0 0 0 / 0.3);
-}
-
-.hand-menu-row {
+.hand-row {
 	display: flex;
 	flex-wrap: wrap;
 	justify-content: center;
-	gap: 2px;
-	max-width: 420px;
+	padding: 2px;
+	background: var(--bg-panel);
+	border: 1px solid var(--border-strong);
+	border-radius: 10px;
+	box-shadow: 0 5px 16px rgb(0 0 0 / 0.28);
 }
 
-.hand-menu-column {
-	width: 210px;
-	max-height: calc(100vh - 32px);
-	overflow: auto;
+.hand-row.now {
+	border-color: var(--accent);
 }
 
-.hand-menu-column > b {
-	display: block;
-	padding: 3px 8px 4px;
-	font-size: var(--text-sm);
-	color: var(--fg-muted);
-}
-
-:is(.hand-menu-tile, .hand-menu-line, .hand-menu-dot) {
-	font: inherit;
-	color: inherit;
-	background: none;
-	border: 0;
-	border-radius: 9px;
-	cursor: pointer;
-}
-
-.hand-menu-tile {
-	display: grid;
-	place-items: center;
-	width: 44px;
-	height: 46px;
-	padding: 4px 0 2px;
-}
-
-.hand-menu-tile > small {
-	font-size: 11px;
-	line-height: 1;
-	color: var(--fg-muted);
-	text-decoration: underline;
-}
-
-.hand-menu-line {
+:is(.hand-word, .hand-lead, .hand-hub, .hand-entry) {
 	display: flex;
 	align-items: center;
-	gap: 9px;
-	width: 100%;
-	min-height: 32px;
-	padding: 4px 8px;
+	gap: 7px;
+	font: inherit;
+	font-size: 15px;
+	color: inherit;
+	white-space: nowrap;
+	background: none;
+	border: 0;
+	border-radius: 7px;
+	cursor: pointer;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+.hand-word {
+	height: 38px;
+	padding: 0 13px;
+}
+
+:is(.hand-word, .hand-lead) > .icon {
+	color: var(--accent);
+}
+
+.hand-lead {
+	height: 38px;
+	padding: 0 13px;
+	font-weight: 600;
+	color: var(--accent);
+	border-right: 1px solid var(--border-strong);
+	border-radius: 7px 0 0 7px;
+}
+
+.hand-row.now > .hand-lead,
+.hand-row.now > .hand-lead > .icon {
+	color: var(--fg);
+}
+
+.hand-row.now > .hand-lead,
+.hand-hub {
+	background: color-mix(in srgb, var(--accent) 30%, var(--bg-panel));
+}
+
+.hand-middle {
+	display: flex;
+	align-items: center;
+	gap: 68px;
+}
+
+.hand-hub {
+	justify-content: center;
+	min-width: 128px;
+	height: 52px;
+	padding: 0 18px;
+	font-size: 16px;
+	font-weight: 600;
+	color: var(--fg);
+	border: 2px solid var(--accent);
+	border-radius: 11px;
+}
+
+.hand-word.open {
+	background: color-mix(in srgb, var(--accent) 34%, var(--bg-panel));
+}
+
+.hand-drop {
+	position: absolute;
+	display: grid;
+	grid-template-rows: repeat(var(--down, 1), auto);
+	grid-auto-flow: column;
+	min-width: 210px;
+	max-width: calc(100% - 16px);
+	max-height: calc(100% - 16px);
+	padding: 5px;
+	overflow: auto;
+	color: var(--fg);
+	background: var(--bg-panel);
+	border: 1px solid var(--accent);
+	border-radius: 10px;
+	box-shadow: 0 10px 30px rgb(0 0 0 / 0.45);
+}
+
+.hand-drop > p {
+	margin: 0;
+	padding: 7px 10px;
+	color: var(--fg-muted);
+}
+
+.hand-entry {
+	gap: 10px;
+	min-height: 34px;
+	padding: 3px 10px;
 	text-align: left;
 }
 
-.hand-menu-line > kbd {
+.hand-entry > kbd {
 	margin-left: auto;
+	padding-left: 18px;
 	font: inherit;
 	font-size: var(--text-sm);
-	white-space: nowrap;
 	color: var(--fg-muted);
 }
 
-.hand-menu .now {
-	background: color-mix(in srgb, var(--accent) 22%, transparent);
+.hand-entry.now {
+	background: color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
-.hand-menu .off {
-	opacity: 0.45;
+.hand-entry.off {
+	color: var(--fg-muted);
 }
 
-.hand-menu-dot {
-	display: grid;
-	place-items: center;
-	width: 50px;
-	height: 50px;
-	margin-top: 24px;
-	background: var(--bg-panel);
-	border: 1px solid var(--accent);
-	border-radius: 50%;
+.hand-entry.hot {
+	background: color-mix(in srgb, var(--accent) 34%, var(--bg-panel));
 }
 
-.hand-menu button:focus-visible {
+.tool-ring-ground :is(.hand-word, .hand-lead, .hand-hub, .hand-entry):focus-visible {
 	outline: 2px solid var(--accent);
 	outline-offset: -2px;
 }
 
-/* A glyph's name, over it, for the pointer or the keyboard on it. */
-:is(.hand-menu-tile, .hand-menu-dot) {
-	position: relative;
-}
-
-:is(.hand-menu-tile, .hand-menu-dot):is(:hover, :focus-visible)::after {
-	position: absolute;
-	bottom: calc(100% + 4px);
-	left: 50%;
-	z-index: 1;
-	padding: 2px 8px;
-	font-size: var(--text-sm);
-	white-space: nowrap;
-	content: attr(data-name);
-	background: var(--bg-panel);
-	border: 1px solid var(--border-strong);
-	border-radius: 7px;
-	transform: translateX(-50%);
-	pointer-events: none;
-}
-
 @media (hover: hover) {
-	.hand-menu :is(.hand-menu-tile, .hand-menu-line, .hand-menu-dot):hover {
+	:is(.hand-word, .hand-lead, .hand-entry):hover {
 		background: color-mix(in srgb, var(--accent) 34%, var(--bg-panel));
+	}
+}
+
+@media (pointer: coarse) {
+	:is(.hand-word, .hand-lead, .hand-entry) {
+		min-height: 44px;
+	}
+}
+
+/* A narrow or a low window: the words closer, and all of the rows still there. */
+@media (max-width: 1080px), (max-height: 560px) {
+	:is(.hand-word, .hand-lead) {
+		height: 34px;
+		padding: 0 8px;
+		font-size: 14px;
+	}
+
+	.hand-menu {
+		gap: 4px;
+	}
+
+	.hand-middle {
+		gap: 24px;
 	}
 }
 

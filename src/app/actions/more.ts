@@ -11,6 +11,18 @@ export const APP = actions("any", {
 		words: ["search", "command", "what can I do"],
 		keys: ["Shift+Space", "F1"],
 	},
+	start: {
+		name: "Getting Started",
+		icon: "star",
+		words: ["welcome", "begin", "introduction"],
+		keys: [],
+	},
+	script: {
+		name: "Script",
+		icon: "graph",
+		words: ["graphs", "nodes", "go to the graph", "visual scripting"],
+		keys: [],
+	},
 	settings: { name: "Settings", icon: "settings", words: ["options", "preferences"], keys: [] },
 	keys: {
 		name: "Keys",
@@ -123,6 +135,12 @@ export const PLACE_MORE = actions("place", {
 		name: "Tile",
 		icon: "tile",
 		words: ["Tiled duplicates", "array", "repeat", "grid", "stairs", "ring"],
+		keys: [],
+	},
+	capture: {
+		name: "Capture…",
+		icon: "vpCapture",
+		words: ["picture", "screenshot", "video", "record", "film"],
 		keys: [],
 	},
 	inPlace: { name: "Duplicate in Place", icon: "duplicate", words: ["copy", "clone"], keys: [] },

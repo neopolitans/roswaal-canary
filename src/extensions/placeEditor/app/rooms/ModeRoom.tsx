@@ -14,7 +14,7 @@ import { ViewBall } from "../ViewBall.jsx";
 import type { ViewportController, ViewportState } from "../viewport/controller.js";
 import { Shelf, Standing } from "./Blocks.jsx";
 import { Dock } from "./Dock.jsx";
-import { modeMenu, modeTools, useHandMenu } from "./handMenu.js";
+import { goFrom, useHandMenu } from "./handMenu.js";
 import { useToolRing } from "./ownRing.js";
 import { arrange, type Block } from "./parts.js";
 import { HAND_MENU, RING, SEARCH, sketchedTools } from "./shared.js";
@@ -146,7 +146,7 @@ export function ModeRoom({
 				mode={parts.mode}
 				given={parts.ring}
 				rings={ring}
-				menu={() => modeMenu(parts, modeTools(controller, parts.mode))}
+				go={goFrom(controller)}
 				needed={room === "table"}
 				sizes={parts.sizes}
 				there={sketchedTools(controller)}

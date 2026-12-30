@@ -289,6 +289,8 @@ const BEFORE = 0.95;
 const CUT_BEFORE = 0.3;
 /** So many moves of the drafting tools are gone back over. */
 const DRAFT_STEPS = 60;
+/** A step of the wheel takes them so many times as far off. */
+const FAR_STEP = 1.08;
 /** What a tool is laid against is asked of so many pixels beside each other: the hill and not a stone on it. */
 const FACED = 26;
 const NO_MARKS: readonly V3[] = [];
@@ -472,6 +474,7 @@ export class SketchSession {
 				return draft.ways;
 			},
 			set: (ways) => (ways.lies ? this.draftLies(ways.lies) : this.draftSet(ways)),
+			push: (steps) => this.draftPush(steps),
 			look: () => this.draftLook(),
 			away: () => this.draftAway(),
 		});
@@ -495,9 +498,9 @@ export class SketchSession {
 
 	private stateNow(): SketchState {
 		const { book, hands, pen } = this;
-		const { kind, out, ways, plane } = this.draft;
+		const { kind, out, ways, mark } = this.draft;
 		return {
-			draft: kind && { kind, out, ways, size: plane?.size ?? 1 },
+			draft: kind && { kind, out, ways, size: mark },
 			on: this.on,
 			tool: this.tool,
 			edit:
@@ -915,6 +918,15 @@ export class SketchSession {
 		eye: () => this.host.look().eye,
 		ray: (x, y) => this.host.ray(x, y) as V3,
 		page: (p) => this.pageOf(p),
+		room: () => {
+			const box = this.host.canvas()?.getBoundingClientRect();
+			const shot = this.host.shot();
+			if (!box || !shot) return null;
+			const [w, h] = [shot.width, shot.height];
+			// Clear of the columns at the sides, the bar at the top and their own at the foot, where there is that much.
+			const [x, y] = [Math.min(120, w * 0.12), Math.min(110, h * 0.12)];
+			return [box.left + x, box.top + y * 0.6, box.left + w - x, box.top + h - y];
+		},
 		marks: () => (this.planes.joins && !this.book.hidden ? this.marksThere() : NO_MARKS),
 	});
 	/** The ends and corners of all that is shown, found once for each sketch there is. */
@@ -967,9 +979,14 @@ export class SketchSession {
 		const { draft } = this;
 		if (!draws(this.tool)) this.take(this.kind);
 		if (this.open) this.setOpen(null);
-		if (draft.kind === kind && kind !== "square") {
+		// One that is out is put away; the right angle is the other one first.
+		if (draft.out.includes(kind) && (kind !== "square" || draft.isSlim)) {
 			if (draft.out.length < 2) return this.draftAway();
 			draft.away(kind);
+			return this.changed();
+		}
+		if (kind === "square" && draft.out.includes(kind)) {
+			draft.flip();
 			return this.changed();
 		}
 		const middle = draft.isOut ? this.draftMiddle() : null;
@@ -980,20 +997,40 @@ export class SketchSession {
 			const shot = this.host.shot();
 			if (!flat || !shot) return;
 			const deep = Math.max(0.1, dot(sub(flat.o, shot.eye), shot.forward));
+			// Those that were out come along.
+			const others = draft.ways.single ? [] : draft.out.filter((one) => one !== kind);
 			draft.lay(kind, flat, flat.up, 2 * shot.tan * deep);
+			for (const one of others) draft.change(one);
+			if (others.length > 0) draft.take(kind);
 			this.draftFrom = this.host.from?.() ?? null;
 		}
 		this.guided = null;
 		this.changed();
 	}
-	/** The tool that is out, on what one looks at now. */
+	/** Those that are out, on what one looks at now. */
 	draftHere(): void {
-		const { kind } = this.draft;
-		if (!kind) return;
+		const { out } = this.draft;
+		if (out.length === 0) return;
+		const all = [...out];
 		this.draftAway();
-		this.draftWith(kind);
+		for (const kind of all) this.draftWith(kind);
+	}
+	/** All that are out put away; or, with none, those that were out last. */
+	draftAll(): void {
+		if (this.draft.isOut) return this.draftAway();
+		for (const kind of this.draftLast) this.draftWith(kind);
+	}
+	private draftLast: readonly DraftKind[] = ["arm"];
+	/** Nearer, or further off: `steps` as those of a wheel. */
+	draftPush(steps: number): void {
+		const was = this.draft.step();
+		this.draft.push(FAR_STEP ** steps);
+		this.draft.letGo();
+		this.draftStepped(was);
+		this.host.redrawLine();
 	}
 	draftAway(): void {
+		if (this.draft.out.length > 0) this.draftLast = [...this.draft.out];
 		this.draft.away();
 		// What is not there is not put back.
 		this.draftPast = [];
@@ -1514,6 +1551,7 @@ export class SketchSession {
 		},
 		push(steps: number): void {
 			if (session.gridKey) session.gridKey.used = true;
+			if (session.draft.isOut) return session.draftPush(steps);
 			session.moveFlat((sheet, along) => pushed(sheet, along, steps, session.host.snap()));
 		},
 	}))(this);

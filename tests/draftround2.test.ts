@@ -14,7 +14,8 @@ import {
 	POSES,
 	type Pose,
 	pieceAt,
-	rescaled,
+	remarked,
+	roomOf,
 	runFrom,
 	runSaid,
 	runTo,
@@ -125,8 +126,8 @@ describe("a tool in the hand", () => {
 		expect([sizeBy(40, -1), sizeBy(40, 1), sizeBy(1, -1), sizeBy(10, 1)]).toEqual([
 			25, 50, 0.5, 20,
 		]);
-		const t = rescaled(flat("ruler", { x: 2, y: 4 }), 40, 20);
-		expect([t.x, t.y, t.long]).toEqual([4, 8, 28]);
+		const t = remarked(flat("ruler", { x: 2, y: 4 }), 40, -1);
+		expect([t.x, t.y, t.big, t.long]).toEqual([2, 4, 25 / 40, 22.5]);
 	});
 });
 
@@ -225,7 +226,6 @@ describe("on the sheet", () => {
 	});
 	it("several are out at once, and the one that is touched is in hand", async () => {
 		const own = open(null, "air");
-		own.session.draftSet({ keeps: true });
 		own.session.draftWith("arm");
 		const arm = lying(own);
 		own.session.draftWith("compass");
@@ -238,7 +238,62 @@ describe("on the sheet", () => {
 		expect(own.session.getState().draft?.kind).toBe("arm");
 		own.session.draftWith("arm");
 		expect(own.session.getState().draft?.out).toEqual(["compass"]);
-		own.session.draftSet({ keeps: false });
+		// All are put away at once, and are there again by the same button.
+		own.session.draftWith("ruler");
+		own.session.draftAll();
+		expect(own.session.getState().draft).toBeNull();
+		own.session.draftAll();
+		expect(own.session.getState().draft?.out).toEqual(["compass", "ruler"]);
+		// One at a time, where that is asked.
+		own.session.draftSet({ single: true });
+		own.session.draftWith("protractor");
+		expect(own.session.getState().draft?.out).toEqual(["protractor"]);
+		own.session.draftSet({ single: false });
+		own.session.draftAway();
+	});
+	it("the right angle is the other one at a second press, and is away at the third", () => {
+		const own = open(null, "air");
+		own.session.draftWith("square");
+		expect(own.session.draft.isSlim).toBe(false);
+		own.session.draftWith("square");
+		expect(own.session.draft.isSlim).toBe(true);
+		own.session.draftWith("square");
+		expect(own.session.getState().draft).toBeNull();
+	});
+	it("each is put where none lies yet", () => {
+		const own = open(null, "air");
+		for (const kind of ["arm", "ruler", "square", "protractor", "compass"] as const)
+			own.session.draftWith(kind);
+		const seen = own.session.draft.seen();
+		if (!seen) throw new Error("none");
+		const { what } = seen;
+		const page = ([u, v]: At) => {
+			const { o, x, y, size } = what.sheet;
+			return own.session["pageOf"](add(add(o, x, u * size), y, v * size));
+		};
+		const tools = [what, ...seen.beside];
+		expect(tools).toHaveLength(5);
+		// And all of each is in the view, but of the first, which is as it always is.
+		for (const { kind, pose } of tools.filter(({ kind }) => kind !== "arm"))
+			for (const [x0, y0, x1, y1] of roomOf(kind, pose)) {
+				const [a, b] = [page([x0, y0]), page([x1, y1])];
+				expect(Math.min(a[0], b[0]), kind).toBeGreaterThan(0);
+				expect(Math.max(a[0], b[0]), kind).toBeLessThan(1000);
+				expect(Math.min(a[1], b[1]), kind).toBeGreaterThan(0);
+				expect(Math.max(a[1], b[1]), kind).toBeLessThan(800);
+			}
+		// In so narrow a view the last has no room of its own; the others have.
+		const four = tools.filter(({ kind }) => kind !== "compass");
+		for (const [i, one] of four.entries())
+			for (const other of four.slice(i + 1))
+				for (const a of roomOf(one.kind, one.pose))
+					for (const b of roomOf(other.kind, other.pose))
+						expect(
+							a[0] >= b[2] - 1e-9 ||
+								b[0] >= a[2] - 1e-9 ||
+								a[1] >= b[3] - 1e-9 ||
+								b[1] >= a[3] - 1e-9,
+						).toBe(true);
 		own.session.draftAway();
 	});
 	it("what was kept of how they behave is read, and what is no such thing is as at first", () => {

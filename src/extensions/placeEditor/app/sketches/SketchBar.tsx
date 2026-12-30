@@ -300,10 +300,10 @@ export function useSketchParts({ session }: Of) {
 				icon: "draftRuler",
 				label: "Drafting",
 				title: state.draft
-					? "Put the drafting tool away"
+					? `Put the drafting tools away (${state.draft.out.length} out)`
 					: "A ruler, a right angle, a compass and more",
 				on: state.draft !== null,
-				run: () => (state.draft ? session.draftAway() : session.draftWith("arm")),
+				run: () => session.draftAll(),
 			},
 		],
 		panels: [

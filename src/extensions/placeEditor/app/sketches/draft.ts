@@ -11,6 +11,7 @@ import {
 	dragged,
 	type Edge,
 	edgeAt,
+	freePlace,
 	type Hold,
 	holdSaid,
 	keysOf,
@@ -21,12 +22,12 @@ import {
 	type Pose,
 	pieceAt,
 	type Run,
-	rescaled,
+	remarked,
+	roomOf,
 	runFrom,
 	runPlaces,
 	runSaid,
 	runTo,
-	sizeBy,
 	sizeFor,
 	startOf,
 } from "../../../../core/sketches/drafting.js";
@@ -52,6 +53,8 @@ export interface DraftSeen {
 	lit: Edge | null;
 	/** The grip the hand is on. */
 	grip: Hold | null;
+	/** It is in hand, or under it: it shows all its grips, and not only that to move it by. */
+	near: boolean;
 	/** Where a line begun here would begin. */
 	start: V3 | null;
 	glass: Glass;
@@ -62,6 +65,8 @@ export interface DraftHost {
 	ray(x: number, y: number): V3;
 	/** Where a place is on the page. */
 	page(p: V3): readonly [number, number];
+	/** The part of the page that is free for them: its left, its top, its right and its foot. */
+	room?(): readonly [number, number, number, number] | null;
 	/** The ends and corners of what is drawn, which tools and lines are drawn to: none, where lines are not to join. */
 	marks?(): readonly V3[];
 }
@@ -85,6 +90,15 @@ const WORKED = { least: 9, most: 150 };
 const ON_SHEET = 0.35;
 /** A pixel leans the sheet by so much, in degrees; and by steps, by so many. */
 const LEANS = { pixel: 0.4, step: 15 };
+/** A pixel up takes the sheet so many times as far off. */
+const GOES = 1.007;
+/** How near a tool comes to the eye, and how far off it goes, studs. */
+const [NEAREST, FURTHEST] = [0.5, 20000];
+/** A distance in round studs: 7.5, 42, 380. */
+const rounded = (v: number): number => {
+	const by = v < 10 ? 0.5 : v < 100 ? 1 : v < 1000 ? 10 : 50;
+	return Math.round(v / by) * by;
+};
 /** More marks than this are not looked through at each move of the hand. */
 const LOOKED = 6000;
 /** So far from the middle of the view, in measures, a tool that is taken again is brought there. */
@@ -184,25 +198,31 @@ export class Draft {
 		const first = POSES[kind];
 		const by = (v: number) => Math.round(v * 2) / 2;
 		const { slim } = this.poses[kind];
-		this.poses[kind] = { ...first, slim, x: first.x + by(x), y: first.y + by(y) };
+		const own = { ...first, slim, x: first.x + by(x), y: first.y + by(y) };
+		// On none of those that are out.
+		const there = this.out
+			.filter((one) => one !== kind)
+			.flatMap((one) => roomOf(one, this.poses[one]));
+		this.poses[kind] = freePlace(kind, own, there, this.viewed(), this.sheet?.size);
 		this.laid.add(kind);
 	}
 	private clear(): void {
 		this.over = this.start = this.startOff = this.said = null;
 	}
-	/** Another tool on the sheet that is there: where it lay, or by `middle`, the middle of the view, where that is far from there. Those that are out stay beside it, if they are to. */
+	/** One more tool on the sheet that is there: where it lay, or by `middle`, the middle of the view, where that is far from there. */
 	change(kind: DraftKind, middle: At | null = null): void {
-		if (kind === "square" && this.kind === kind)
-			this.poses.square = { ...this.poses.square, slim: !this.poses.square.slim };
-		else {
-			const { x, y } = this.poses[kind];
-			const off = middle ? Math.hypot(x - middle[0], y - middle[1]) : 0;
-			if (!this.out.includes(kind) && (!this.laid.has(kind) || off > NEAR_BY))
-				this.put(kind, middle ?? [0, 0]);
-		}
+		const { x, y } = this.poses[kind];
+		const off = middle ? Math.hypot(x - middle[0], y - middle[1]) : 0;
+		if (kind === "square") this.poses.square = { ...this.poses.square, slim: false };
+		if (!this.out.includes(kind) && (!this.laid.has(kind) || off > NEAR_BY))
+			this.put(kind, middle ?? [0, 0]);
 		this.kind = kind;
-		this.out = this.ways.keeps ? [...this.out.filter((one) => one !== kind), kind] : [kind];
+		this.out = this.ways.single ? [kind] : [...this.out.filter((one) => one !== kind), kind];
 		this.clear();
+	}
+	/** One that is out is the one in hand. */
+	take(kind: DraftKind): void {
+		if (this.out.includes(kind)) this.kind = kind;
 	}
 	/** One is put away, and those beside it stay; without one, all of them. */
 	away(kind?: DraftKind): void {
@@ -211,15 +231,43 @@ export class Draft {
 		this.held = this.run = null;
 		this.clear();
 	}
-	/** Finer numbers on it, or coarser. */
-	resize(by: 1 | -1): void {
-		const { sheet } = this;
-		if (!sheet) return;
-		const size = sizeBy(sheet.size, by);
-		for (const kind of Object.keys(this.poses) as DraftKind[])
-			this.poses[kind] = rescaled(this.poses[kind], sheet.size, size);
-		this.sheet = { ...sheet, size };
+	get isSlim(): boolean {
+		return this.poses.square.slim;
+	}
+	/** The right angle that is out is the other one. */
+	flip(): void {
+		this.poses.square = { ...this.poses.square, slim: !this.poses.square.slim };
+		this.kind = "square";
 		this.clear();
+	}
+	/** Finer numbers on the one in hand, or coarser. */
+	resize(by: 1 | -1): void {
+		const { sheet, kind } = this;
+		if (!sheet || !kind) return;
+		this.poses[kind] = remarked(this.pose, sheet.size, by);
+		this.clear();
+	}
+	/** Studs to a mark of the one in hand. */
+	get mark(): number {
+		return this.isOut ? (this.sheet?.size ?? 1) * this.pose.big : 1;
+	}
+	/** How far off it is, studs. */
+	get distance(): number {
+		const { place } = this;
+		return place ? Math.hypot(...sub(place, this.host.eye())) : 0;
+	}
+	/** The sheet, and all that lies on it, so many times as far off: along the way one looks at the one in hand. */
+	push(times: number, snap = false): void {
+		const { sheet, place } = this;
+		if (!sheet || !place) return;
+		const eye = this.host.eye();
+		const way = sub(place, eye);
+		const now = Math.hypot(...way);
+		let to = Math.max(NEAREST, Math.min(FURTHEST, now * times));
+		if (snap) to = Math.max(NEAREST, rounded(to));
+		this.sheet = { ...sheet, o: add(sheet.o, way, to / now - 1) };
+		this.start = this.startOff = null;
+		this.say([this.pose.x, this.pose.y], `${Math.round(to * 10) / 10} studs away`);
 	}
 
 	/** All of it as it is now; and back to how it was. */
@@ -246,6 +294,21 @@ export class Draft {
 	/** Those that are out, the one in hand first. */
 	private get all(): DraftKind[] {
 		return this.kind ? [this.kind, ...this.out.filter((one) => one !== this.kind)] : [];
+	}
+	/** What of the sheet is in the view, clear of the bars round it; null where not all of the view is on it. */
+	private viewed(): readonly [number, number, number, number] | null {
+		const page = this.host.room?.();
+		if (!page) return null;
+		const [left, top, right, foot] = page;
+		const at = [
+			[left, top],
+			[right, top],
+			[right, foot],
+			[left, foot],
+		].map(([x, y]) => this.under(x, y, false)?.at);
+		if (at.some((one) => !one)) return null;
+		const [us, vs] = [0, 1].map((k) => at.map((one) => (one as At)[k]));
+		return [Math.min(...us), Math.min(...vs), Math.max(...us), Math.max(...vs)];
 	}
 	/** Where a place of the page is on the sheet, and how far the hand reaches there; null off it. */
 	private under(x: number, y: number, touch: boolean): { at: At; reach: number } | null {
@@ -361,11 +424,12 @@ export class Draft {
 		this.sheet = sheet;
 		Object.assign(this.poses, held.all);
 		if (held.hold === "tilt") return this.lean(x, y, ways.turn !== other);
+		if (held.hold === "far") return this.push(GOES ** (held.page[1] - y), ways.line !== other);
 		const here = this.under(x, y, false);
 		if (!here) return;
 		const by: Partial<Record<Hold, boolean>> = { move: ways.move, turn: ways.turn, ray: ways.turn };
 		const snap = (by[held.hold] ?? ways.line) !== other;
-		const to = { kind, marks: this.marks, reach: here.reach };
+		const to = { kind, marks: this.marks, reach: here.reach, size: sheet.size };
 		const pose = dragged(held.was, held.hold, held.from, here.at, snap, to);
 		this.poses[kind] = pose;
 		if (held.hold === "move") this.reachOut(kind);
@@ -469,6 +533,7 @@ export class Draft {
 			sheet,
 			lit: over?.kind === kind ? over.lit : null,
 			grip: held && kind === own ? held.hold : over?.kind === kind ? over.grip : null,
+			near: kind === own || over?.kind === kind,
 			start: kind === own && !held && !this.run ? this.begins : null,
 			glass: this.ways.glass,
 			said: kind === own ? this.said : null,

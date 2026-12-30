@@ -3,13 +3,16 @@
 import { describe, expect, it } from "vitest";
 import {
 	type At,
+	bigOf,
+	DRAFT_KINDS,
 	dragged,
-	edges,
 	grips,
 	outOf,
 	POSES,
-	rimOf,
-	squareSides,
+	pieceAt,
+	runFrom,
+	runSaid,
+	runTo,
 } from "../src/core/sketches/drafting.js";
 import { facesOf, LIES, outOfThree, turnedAbout } from "../src/core/sketches/laid.js";
 import { POINT } from "../src/core/sketches/line.js";
@@ -62,21 +65,28 @@ describe("a tool that is laid", () => {
 });
 
 describe("its size", () => {
-	it("is pulled by a grip, and all its edges go with it", () => {
-		for (const kind of ["square", "protractor"] as const) {
-			const t = { ...POSES[kind], x: 0, y: 0 };
+	it("is pulled by a grip, whichever tool it is, with its marks, and says plain numbers", () => {
+		for (const kind of DRAFT_KINDS) {
+			const t = { ...POSES[kind], x: 3, y: 1 };
 			const grip = grips(kind, t).find(({ hold }) => hold === "big");
 			if (!grip) throw new Error("no grip");
 			const from = outOf(t, grip.at);
-			const now = dragged(t, "big", from, [from[0] * 2, from[1] * 2], true, {
-				...{ kind, marks: [], reach: 0.3 },
-			});
-			expect(now.big).toBeCloseTo(2, 1);
-			const side = kind === "square" ? squareSides(now)[0] : rimOf(now).r;
-			expect(side * 2).toBeCloseTo(Math.round(side * 2), 9);
-			const [first] = edges(kind, now);
-			expect("round" in first ? first.round : first.hi).toBeCloseTo(side, 9);
+			const to: At = [t.x + (from[0] - t.x) * 2.1, t.y + (from[1] - t.y) * 2.1];
+			const how = { kind, marks: [], reach: 0.3, size: 4 };
+			expect(dragged(t, "big", from, to, true, how).big, kind).toBe(2);
+			expect(dragged(t, "big", from, to, false, how).big).toBeCloseTo(2.1, 9);
+			// Every grip is where it is drawn.
+			const now = { ...t, big: 2 };
+			for (const { hold, at } of grips(kind, now))
+				expect(pieceAt(kind, now, outOf(now, at), 0.5), `${kind} ${hold}`).toBe(hold);
 		}
+		expect(bigOf(1.3, 5, true) * 5).toBe(6);
+	});
+	it("tells a line's true length", () => {
+		const t = { ...POSES.ruler, x: 0, y: 0, big: 2.5 };
+		const run = runFrom("ruler", t, [2.5, 0], 0.4, true);
+		if (!run) throw new Error("no line");
+		expect(runSaid("ruler", runTo("ruler", run, [12.5, 0], true), 4)).toBe("40 studs · 0°");
 	});
 });
 
@@ -193,6 +203,30 @@ describe("in Sketch", () => {
 		expect(dot(now.x, sheet.x)).toBeCloseTo(1, 9);
 		own.session.step("undo");
 		expect(dot(lying(own).sheet.n, sheet.n)).toBeCloseTo(1, 9);
+	});
+	it("goes nearer and further off along the way one looks, as large in studs as it was", async () => {
+		const own = here();
+		own.session.draftWith("ruler");
+		const { pose, page, sheet } = lying(own);
+		const was = own.session.draft.place as V3;
+		const seen = page([pose.x, pose.y]);
+		const grip = grips("ruler", pose).find(({ hold }) => hold === "far");
+		if (!grip) throw new Error("no grip");
+		const from = page(outOf(pose, grip.at));
+		await draw(own, [from, [from[0], from[1] - 100]]);
+		const now = own.session.draft.place as V3;
+		const [a, b] = [was, now].map((p) => length(sub(p, see.eye)));
+		expect(b).toBeGreaterThan(a * 1.7);
+		// Seen at the same place, and a round number of studs away.
+		const at = lying(own).page([lying(own).pose.x, lying(own).pose.y]);
+		expect(Math.hypot(at[0] - seen[0], at[1] - seen[1])).toBeLessThan(0.01);
+		expect(b * 2).toBeCloseTo(Math.round(b * 2), 6);
+		expect(lying(own).sheet.size).toBe(sheet.size);
+		own.session.draftPush(-3);
+		expect(length(sub(own.session.draft.place as V3, see.eye))).toBeLessThan(b);
+		own.session.step("undo");
+		own.session.step("undo");
+		expect(length(sub(own.session.draft.place as V3, was))).toBeLessThan(1e-6);
 	});
 	it("the Tool Plaza is told which are out, and can put them away", () => {
 		const own = here();

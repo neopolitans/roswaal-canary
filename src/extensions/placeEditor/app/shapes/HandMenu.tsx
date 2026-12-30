@@ -5,7 +5,7 @@
  * go of. A way of working chosen here leaves it open.
  */
 
-import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { setFinding } from "../../../../app/actions/open.js";
 import { cx } from "../../../../app/cx.js";
@@ -384,7 +384,7 @@ export function HandMenu({
 	};
 	const again = lately.entries[0];
 	const dropped = open ? wordAt.get(open) : undefined;
-	const headings = new Set(dropped?.entries.flatMap(({ of }) => of ?? [])).size;
+	const columns = columnsOf(dropped?.entries ?? [], rowsIn);
 	const hint = dropped?.entries.find(({ id }) => id === told);
 	const says = hint && ((hint.in && hint.in !== mode ? null : hint.can()?.why) ?? hint.says);
 	return createPortal(
@@ -462,46 +462,44 @@ export function HandMenu({
 					className={cx("hand-drop", !dropAt && "measured")}
 					role="menu"
 					aria-label={dropped.name}
-					style={
-						{
-							...dropAt,
-							"--down": Math.min(rowsIn, dropped.entries.length + headings),
-						} as React.CSSProperties
-					}
+					style={dropAt ?? undefined}
 				>
 					<div className="hand-list">
 						{dropped.entries.length === 0 && <p>Nothing yet</p>}
-						{dropped.entries.map((entry, i) => {
-							const can = entry.in && entry.in !== mode ? {} : entry.can();
-							const heads = entry.of && entry.of !== dropped.entries[i - 1]?.of;
-							return (
-								<Fragment key={entry.id}>
-									{heads && (
-										<span className="hand-of" role="presentation">
-											{entry.of}
-										</span>
-									)}
-									<button
-										type="button"
-										onPointerEnter={() => setTold(entry.id)}
-										onFocus={() => setTold(entry.id)}
-										role="menuitem"
-										data-entry={entry.id}
-										className={cx("hand-entry", can?.why && "off", can?.on && "now")}
-										aria-disabled={!!can?.why || undefined}
-										onClick={() => choose(entry)}
-									>
-										{entry.brush ? (
-											<HandBrush id={entry.brush} />
-										) : (
-											<Icon name={entry.icon} size={18} />
-										)}
-										<span>{entry.label}</span>
-										{entry.keys && <kbd>{entry.keys}</kbd>}
-									</button>
-								</Fragment>
-							);
-						})}
+						{columns.map((column) => (
+							<div key={column[0].id} className="hand-column">
+								{column.map(({ id, head, entry }) => {
+									if (!entry)
+										return (
+											<span key={id} className="hand-of" role="presentation">
+												{head}
+											</span>
+										);
+									const can = entry.in && entry.in !== mode ? {} : entry.can();
+									return (
+										<button
+											key={id}
+											type="button"
+											onPointerEnter={() => setTold(entry.id)}
+											onFocus={() => setTold(entry.id)}
+											role="menuitem"
+											data-entry={entry.id}
+											className={cx("hand-entry", can?.why && "off", can?.on && "now")}
+											aria-disabled={!!can?.why || undefined}
+											onClick={() => choose(entry)}
+										>
+											{entry.brush ? (
+												<HandBrush id={entry.brush} />
+											) : (
+												<Icon name={entry.icon} size={18} />
+											)}
+											<span>{entry.label}</span>
+											{entry.keys && <kbd>{entry.keys}</kbd>}
+										</button>
+									);
+								})}
+							</div>
+						))}
 					</div>
 					{/* Always there, so that nothing moves as the hand goes over them. */}
 					{dropped.entries.some((one) => one.says) && <p className="hand-says">{says}</p>}
@@ -510,6 +508,36 @@ export function HandMenu({
 		</div>,
 		document.body,
 	);
+}
+
+interface Slot {
+	id: string;
+	/** A heading; empty over the rest of a group that goes on beside itself, so that its rows are level with the others'. */
+	head?: string;
+	entry?: Entry;
+}
+/** The entries in columns of `rows` at most. What is under one heading stays together, from the top of a column where it has not the room under what is there. */
+export function columnsOf(entries: readonly Entry[], rows: number): Slot[][] {
+	const columns: Slot[][] = [];
+	let i = 0;
+	while (i < entries.length) {
+		const { of } = entries[i];
+		let j = i;
+		while (j < entries.length && entries[j].of === of) j++;
+		const heads = of === undefined ? 0 : 1;
+		const last = columns.at(-1);
+		const fits = last && last.length + heads + (j - i) <= rows;
+		for (let from = i, first = true; from < j; first = false) {
+			const column: Slot[] = fits && last ? last : [];
+			if (heads) column.push({ id: `${of} ${from}`, head: first ? of : "" });
+			const many = fits ? j - from : Math.min(j - from, Math.max(1, rows - heads));
+			for (const entry of entries.slice(from, from + many)) column.push({ id: entry.id, entry });
+			from += many;
+			if (!fits) columns.push(column);
+		}
+		i = j;
+	}
+	return columns;
 }
 
 /** A brush by what it draws, as the library shows it. */

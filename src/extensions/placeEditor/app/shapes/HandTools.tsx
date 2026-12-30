@@ -50,6 +50,9 @@ import {
 } from "./ringPlace.js";
 import { isWhole, LONG, rangeOf, type SizeOf, sizeSaid } from "./SizeNumber.jsx";
 
+/** A hand that is gone from nearer to the window's edge than this went over it, in pixels. */
+const EDGE = 12;
+
 /** A part of the ring. `opens`: another ring, in the same place. */
 interface RingPart {
 	icon: IconName;
@@ -141,6 +144,16 @@ export function HandTools({
 		const how = { capture: true, passive: true } as const;
 		addEventListener("pointermove", moved, how);
 		addEventListener("pointerdown", moved, how);
+		// Gone from the page, it is nowhere: what a key opens then is in the middle, and not at the edge it left by.
+		const left = (e: MouseEvent) => {
+			if (e.relatedTarget) return;
+			const { clientX: x, clientY: y } = e;
+			const pen = (e as PointerEvent).pointerType !== "mouse";
+			// A pen that is lifted leaves too, and is still where it was.
+			if (pen && x > EDGE && y > EDGE && x < innerWidth - EDGE && y < innerHeight - EDGE) return;
+			handWas({ x: innerWidth / 2, y: innerHeight / 2 });
+		};
+		addEventListener("pointerout", left, how);
 		// Its own key again puts it away.
 		const unhear = onHandAsk((ask) => {
 			if (ask.what !== "ring" || opens.current)
@@ -149,6 +162,7 @@ export function HandTools({
 		return () => {
 			removeEventListener("pointermove", moved, how);
 			removeEventListener("pointerdown", moved, how);
+			removeEventListener("pointerout", left, how);
 			unhear();
 		};
 	}, []);

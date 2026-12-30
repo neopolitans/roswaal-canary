@@ -12,8 +12,8 @@ import {
 	knob,
 	outOf,
 	type Pose,
+	ROUND,
 	RULER,
-	rimOf,
 	squareSides,
 	whole,
 } from "../../../../core/sketches/drafting.js";
@@ -27,7 +27,7 @@ const [WARM, KNOB, BLUE] = ["#ffd479", "#173a55", "#6cc4dc"];
 /** Draws `seen` with `pen`. `put`: where a place of the sheet is in the picture; null behind the camera. */
 export function drawDraft(
 	pen: CanvasRenderingContext2D,
-	{ kind, pose: t, sheet, lit, grip, glass: how, said }: DraftSeen,
+	{ kind, pose: t, sheet, lit, grip, near, glass: how, said }: DraftSeen,
 	put: (at: At) => readonly [number, number] | null,
 	saidAt: readonly [number, number] | null,
 	from: readonly [number, number] | null,
@@ -67,12 +67,13 @@ export function drawDraft(
 	/** Words that lie on the sheet, `turn` from the tool's own way, and never upside down. */
 	const word = (text: string, at: At, turn: number, size: number, own = t) => {
 		let a = own.a + turn;
+		const unit = 0.1 * t.big;
 		const p = outOf(own, at);
-		const [o, q0] = [put(p), put([p[0] + Math.cos(a) * 0.1, p[1] + Math.sin(a) * 0.1])];
+		const [o, q0] = [put(p), put([p[0] + Math.cos(a) * unit, p[1] + Math.sin(a) * unit])];
 		if (!o || !q0) return;
 		if (q0[0] < o[0] - 0.01) a += Math.PI;
-		const q = put([p[0] + Math.cos(a) * 0.1, p[1] + Math.sin(a) * 0.1]);
-		const r = put([p[0] + Math.sin(a) * 0.1, p[1] - Math.cos(a) * 0.1]);
+		const q = put([p[0] + Math.cos(a) * unit, p[1] + Math.sin(a) * unit]);
+		const r = put([p[0] + Math.sin(a) * unit, p[1] - Math.cos(a) * unit]);
 		if (!q || !r) return;
 		const [ax, ay, bx, by] = [q[0] - o[0], q[1] - o[1], r[0] - o[0], r[1] - o[1]];
 		// Too small to be read, it is only in the way.
@@ -86,7 +87,7 @@ export function drawDraft(
 		pen.fillText(text, 0, 0);
 		pen.restore();
 	};
-	const studs = (v: number) => (Math.round(v * sheet.size * 1000) / 1000).toString();
+	const studs = (v: number) => (Math.round(v * sheet.size * t.big * 1000) / 1000).toString();
 	const ticks = (o: At, d: At, n: At, many: number, long = 0.62) => {
 		for (let i = 0; i <= many * 2; i++) {
 			const s = i / 2;
@@ -173,7 +174,7 @@ export function drawDraft(
 		round(turner.at, turner.r, angle(t.a), 0.38);
 	}
 	if (kind === "protractor" && turner) {
-		const { r: rim, hand } = rimOf(t);
+		const { r: rim, hand } = ROUND;
 		glass(ring([0, 0], rim, 0, Math.PI), ring([0, 0], rim * 0.52, 0.5, Math.PI - 0.5));
 		ink();
 		for (let i = 0; i <= 36; i++) {
@@ -192,12 +193,12 @@ export function drawDraft(
 		round(turner.at, turner.r, angle(t.a), 0.34);
 	}
 	if (kind === "compass") {
-		const own: Pose = { ...t, x: 0, y: 0, a: 0 };
+		const own: Pose = { ...t, x: 0, y: 0, a: 0, big: 1 };
 		const [h, f, needle] = [hinge(t), foot(t), [t.x, t.y] as At];
 		pen.setLineDash([4, 6]);
 		pen.strokeStyle = "#c9ecf799";
 		pen.lineWidth = 1.2;
-		if (path(ring(needle, t.r), true, own)) pen.stroke();
+		if (path(ring(needle, t.r * t.big), true, own)) pen.stroke();
 		pen.setLineDash([]);
 		pen.lineCap = "round";
 		for (const [end, dye] of [
@@ -212,9 +213,9 @@ export function drawDraft(
 				pen.strokeStyle = colour;
 				line(h, end, own);
 			}
-		round(h, 0.8, studs(t.r), 0.6, own);
+		round(h, 0.8 * t.big, studs(t.r), 0.6, own);
 		for (const end of [needle, f])
-			if (path(ring(end, 0.22), true, own)) {
+			if (path(ring(end, 0.22 * t.big), true, own)) {
 				pen.fillStyle = "#fff";
 				pen.fill();
 			}
@@ -232,11 +233,15 @@ export function drawDraft(
 				[lit.o[0] + lit.d[0] * lit.hi, lit.o[1] + lit.d[1] * lit.hi],
 			);
 	}
+	// As large as a hand likes them, and smaller where the tool is, so that none lies on the next.
+	const [zero, one] = [put(outOf(t, [0, 0])), put(outOf(t, [1, 0]))];
+	const wide = zero && one ? Math.hypot(one[0] - zero[0], one[1] - zero[1]) : 20;
+	const size = Math.max(7, Math.min(12, wide * 0.62));
 	for (const { hold, at } of grips(kind, t)) {
-		const own = put(outOf(t, at));
+		const own = near || hold === "move" ? put(outOf(t, at)) : null;
 		// The round ends say how they are turned: a mark by them says that they turn.
 		if (own && hold !== "turn" && hold !== "ray")
-			drawGrip(pen, own, hold, ways(put, t, at), grip === hold);
+			drawGrip(pen, own, hold, ways(put, t, at), grip === hold, size);
 		else if (own && grip === hold) {
 			pen.strokeStyle = WARM;
 			pen.lineWidth = 3;
@@ -264,6 +269,7 @@ const GRIP_SAID: Readonly<Record<Hold, string>> = {
 	high: "Length",
 	big: "Size",
 	tilt: "Lean",
+	far: "Nearer or Further",
 };
 /** The tool's own ways to the right and up at a place of it, on the page, 1 long. */
 function ways(put: Put, t: Pose, at: At): readonly [Spot, Spot] {
@@ -283,24 +289,26 @@ function drawGrip(
 	hold: Hold,
 	[right, up]: readonly [Spot, Spot],
 	on: boolean,
+	size: number,
 ): void {
+	const k = size / 12;
 	pen.beginPath();
-	pen.arc(x, y, on ? 14 : 12, 0, Math.PI * 2);
+	pen.arc(x, y, on ? size + 2 : size, 0, Math.PI * 2);
 	pen.fillStyle = on ? WARM : KNOB;
 	pen.fill();
-	pen.lineWidth = 2;
+	pen.lineWidth = 1 + k;
 	pen.strokeStyle = on ? "#fff" : BLUE;
 	pen.stroke();
 	pen.strokeStyle = on ? "#10222f" : "#fff";
 	pen.lineCap = pen.lineJoin = "round";
 	const arrow = ([dx, dy]: Spot) => {
-		const [ex, ey] = [x + dx * 8, y + dy * 8];
+		const [ex, ey] = [x + dx * 8 * k, y + dy * 8 * k];
 		pen.beginPath();
 		pen.moveTo(x, y);
 		pen.lineTo(ex, ey);
-		pen.moveTo(ex - dx * 3 - dy * 3, ey - dy * 3 + dx * 3);
+		pen.moveTo(ex - (dx + dy) * 3 * k, ey - (dy - dx) * 3 * k);
 		pen.lineTo(ex, ey);
-		pen.lineTo(ex - dx * 3 + dy * 3, ey - dy * 3 - dx * 3);
+		pen.lineTo(ex - (dx - dy) * 3 * k, ey - (dy + dx) * 3 * k);
 		pen.stroke();
 	};
 	const both = ([dx, dy]: Spot) => {
@@ -313,13 +321,19 @@ function drawGrip(
 		return [dx / l, dy / l];
 	};
 	if (hold === "big") return both(slant(1));
+	if (hold === "far") {
+		// One thing twice, near and far.
+		pen.strokeRect(x - 7 * k, y - k, 8 * k, 8 * k);
+		pen.strokeRect(x + 2 * k, y - 6 * k, 4.5 * k, 4.5 * k);
+		return;
+	}
 	if (hold === "tilt") {
 		// A sheet, seen as it leans.
 		pen.beginPath();
-		pen.moveTo(x - 7, y + 5);
-		pen.lineTo(x + 3, y + 5);
-		pen.lineTo(x + 7, y - 5);
-		pen.lineTo(x - 3, y - 5);
+		pen.moveTo(x - 7 * k, y + 5 * k);
+		pen.lineTo(x + 3 * k, y + 5 * k);
+		pen.lineTo(x + 7 * k, y - 5 * k);
+		pen.lineTo(x - 3 * k, y - 5 * k);
 		pen.closePath();
 		pen.stroke();
 		return;

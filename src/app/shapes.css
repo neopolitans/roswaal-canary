@@ -1631,12 +1631,23 @@
 }
 
 .hand-list {
-	display: grid;
-	grid-template-rows: repeat(var(--down, 1), auto);
-	grid-auto-flow: column;
+	display: flex;
+	align-items: flex-start;
+	gap: 6px;
 	min-height: 0;
 	padding: 5px;
 	overflow: auto;
+}
+
+.hand-column {
+	display: flex;
+	flex: 1 0 auto;
+	flex-direction: column;
+}
+
+.hand-column + .hand-column {
+	padding-left: 6px;
+	border-left: 1px solid var(--border);
 }
 
 .hand-list > p {
@@ -1646,8 +1657,9 @@
 }
 
 .hand-of {
-	align-self: end;
-	padding: 6px 10px 2px;
+	box-sizing: border-box;
+	height: 28px;
+	padding: 8px 10px 0;
 	font-size: var(--text-sm);
 	font-weight: 600;
 	color: var(--accent);

@@ -14,8 +14,10 @@ export interface DraftWays {
 	turn: boolean;
 	/** A line along it is so many halves long. */
 	line: boolean;
-	/** One that is taken stays beside the next. */
-	keeps: boolean;
+	/** One that is taken puts the last one away. */
+	single: boolean;
+	/** The bar with all of them is there while one is out. */
+	bar: boolean;
 	/** Undo brings a tool back to where it was, among the lines. */
 	undoes: boolean;
 	glass: Glass;
@@ -26,7 +28,8 @@ const FIRST: DraftWays = {
 	move: false,
 	turn: true,
 	line: true,
-	keeps: false,
+	single: false,
+	bar: true,
 	undoes: true,
 	glass: "soft",
 };
@@ -42,14 +45,15 @@ export function waysRead(text: string | null): DraftWays {
 	} catch {
 		// As at first.
 	}
-	const on = (which: "move" | "turn" | "line" | "keeps" | "undoes"): boolean =>
+	const on = (which: "move" | "turn" | "line" | "single" | "bar" | "undoes"): boolean =>
 		typeof found[which] === "boolean" ? (found[which] as boolean) : FIRST[which];
 	return {
 		lies: LIES.find((one) => one === found.lies) ?? FIRST.lies,
 		move: on("move"),
 		turn: on("turn"),
 		line: on("line"),
-		keeps: on("keeps"),
+		single: on("single"),
+		bar: on("bar"),
 		undoes: on("undoes"),
 		glass: GLASS.find((one) => one === found.glass) ?? FIRST.glass,
 	};

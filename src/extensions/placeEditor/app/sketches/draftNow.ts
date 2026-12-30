@@ -8,6 +8,8 @@ export interface DraftOffer {
 	readonly out: readonly DraftKind[];
 	readonly ways: DraftWays;
 	set(ways: Partial<DraftWays>): void;
+	/** Nearer by so many steps, or further off. */
+	push(steps: number): void;
 	/** Back to the view one had as they were laid. */
 	look(): void;
 	away(): void;

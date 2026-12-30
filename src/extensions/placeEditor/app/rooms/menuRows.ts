@@ -26,7 +26,7 @@ import { CATEGORIES } from "../../../../app/settingsSorting.js";
 import { BUILTIN_NODES } from "../../../../core/nodes/index.js";
 import { SKETCHBOOK_PRESETS } from "../../../../core/rbx/sketchbookPresets.js";
 import { brushTaker } from "../shapes/brushAsk.js";
-import { OWN_SETS } from "../shapes/brushHand.js";
+import { brushHand, OWN_SETS } from "../shapes/brushHand.js";
 import { DRAFTS, LAID } from "../sketches/DraftTray.jsx";
 import { type DraftOffer, drafting } from "../sketches/draftNow.js";
 import type { DraftWays } from "../sketches/draftWays.js";
@@ -152,7 +152,7 @@ const DRAFT_STEPS = [
 	["move", "Move on a Grid", "tileGrid", "From half a mark to the next"],
 	["turn", "Turn by 15°", "vpRotate", "And lean by as much"],
 	["line", "Lengths of Half a Mark", "draftRuler", "Lines, rulers and circles"],
-	["keeps", "Keep Each Tool Out", "pin", "Several beside each other"],
+	["single", "One Tool at a Time", "pin", "Else several lie beside each other"],
 ] as const satisfies readonly (readonly [keyof DraftWays, string, IconName, string])[];
 const word = (name: string, icon: IconName, ...entries: Entry[]): Word => ({ name, icon, entries });
 const all = (table: object, inMode?: RowMode, but: readonly Action[] = []): Entry[] =>
@@ -163,17 +163,20 @@ const all = (table: object, inMode?: RowMode, but: readonly Action[] = []): Entr
 /** Every brush of those sets, in the library's own order. */
 const brushes = (...sets: string[]): Entry[] =>
 	OWN_SETS.filter(({ name, within }) => sets.includes(within ?? name)).flatMap(({ brushes }) =>
-		brushes.map(({ id, name }) => ({
-			id: `brush.${id}`,
-			label: name,
-			icon: "shapesBrush" as const,
-			brush: id,
-			keys: "",
-			in: "sculpt" as const,
-			can: () => (modeNow() === "sculpt" && brushTaker() ? {} : null),
-			run: () => brushTaker()?.(id),
-		})),
+		brushesOf(brushes),
 	);
+/** Those brushes, each taken by a press. `as`: what else they are here, where the menu has them twice. */
+const brushesOf = (all: readonly { id: string; name: string }[], as = ""): Entry[] =>
+	all.map(({ id, name }) => ({
+		id: `brush.${as && `${as}.`}${id}`,
+		label: name,
+		icon: "shapesBrush" as const,
+		brush: id,
+		keys: "",
+		in: "sculpt" as const,
+		can: () => (modeNow() === "sculpt" && brushTaker() ? {} : null),
+		run: () => brushTaker()?.(id),
+	}));
 
 /** Those under a heading. */
 const of = (name: string, ...entries: Entry[]): Entry[] =>
@@ -515,12 +518,21 @@ export const MODE_ROWS: readonly (Row & { mode: RowMode })[] = [
 					SCULPT.bare,
 				].map((one) => s(one)),
 			),
-			word(
-				"Brushes",
-				"shapesBrush",
-				s(SCULPT.brush, "The Library…"),
-				...brushes("Ink", "Weather and Fire"),
-			),
+			{
+				name: "Brushes",
+				icon: "shapesBrush",
+				// The library and what one had in hand lately: that is another each time.
+				get entries() {
+					const { recent, liked } = brushHand();
+					return [
+						{ ...s(SCULPT.brush, "Brush Library…"), of: "Library" },
+						...of("Recent Brushes", ...brushesOf(recent.slice(0, 6), "recent")),
+						...of("Favourites", ...brushesOf(liked.slice(0, 6), "liked")),
+						...of("Ink", ...brushes("Ink")),
+						...of("Weather and Fire", ...brushes("Weather and Fire")),
+					];
+				},
+			},
 			word("Cloth and Festival", "star", ...brushes("Festival", "Cloth")),
 			word("Rope and Hair", "landsFollow", ...brushes("Rope", "Hair", "Fur and Feathers")),
 			word("Water", "sketchWash", ...brushes("Water")),
@@ -573,6 +585,18 @@ export const MODE_ROWS: readonly (Row & { mode: RowMode })[] = [
 					}),
 				),
 				{ ...k(SKETCH.draftSnap), label: "All Steps", of: "How They Go" },
+				drafted("draft.bar", "Show Their Bar", "layout", "At the foot, while one is out", "Go", {
+					on: (now) => now.ways.bar,
+					run: (now) => now.set({ bar: !now.ways.bar }),
+				}),
+				drafted("draft.near", "Nearer", "plus", "And with it all that lie beside it", "Go", {
+					out: true,
+					run: (now) => now.push(-3),
+				}),
+				drafted("draft.further", "Further", "minus", "And with it all that lie beside it", "Go", {
+					out: true,
+					run: (now) => now.push(3),
+				}),
 				drafted("draft.look", "Back to It", "undo", "The view you had as you laid it", "Go", {
 					out: true,
 					run: (now) => now.look(),

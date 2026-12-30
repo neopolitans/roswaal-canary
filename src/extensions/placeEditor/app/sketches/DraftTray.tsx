@@ -14,7 +14,7 @@ import type { SketchSession, SketchState } from "./session.js";
 export const DRAFTS: readonly (readonly [DraftKind, Action, string])[] = [
 	["arm", SKETCH.arm, "Turn it by its round head"],
 	["ruler", SKETCH.ruler, "Pull its end to make it longer"],
-	["square", SKETCH.angle, "Press again for the other one"],
+	["square", SKETCH.angle, "Press again for the one of 30 and 60 degrees"],
 	["protractor", SKETCH.protractor, "Pull its hand to an angle, and draw along it"],
 	["compass", SKETCH.compass, "Hold it by its top. Pull the pencil round"],
 ];
@@ -74,7 +74,7 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 	useEffect(() => {
 		if (!isOut) setOpen(false);
 	}, [isOut]);
-	if (!draft) return null;
+	if (!draft?.ways.bar) return null;
 	const { ways, out, kind: own } = draft;
 	const tick = (label: string, which: Exclude<keyof DraftWays, "glass" | "lies">) => (
 		<TickRow
@@ -94,10 +94,7 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 						aria-pressed={out.includes(kind)}
 						aria-label={name}
 						title={`${name}. ${title}`}
-						// One is always out here: Put Away is what takes it.
-						onClick={() =>
-							(own !== kind || kind === "square" || out.length > 1) && session.draftWith(kind)
-						}
+						onClick={() => session.draftWith(kind)}
 					>
 						<Icon name={icon} size={22} />
 					</button>
@@ -146,8 +143,25 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 							on={state.joins}
 							set={(on) => session.join(on)}
 						/>
-						{tick("Keep each tool out", "keeps")}
+						{tick("One tool at a time", "single")}
 						{tick("Undo moves tools too", "undoes")}
+					</SettingGroup>
+					<SettingGroup name="In the Place">
+						<div className="draft-row">
+							<span>Distance</span>
+							<span className="draft-size">
+								<button type="button" aria-label="Nearer" onClick={() => session.draftPush(-2)}>
+									<Icon name="minus" size={16} />
+								</button>
+								<output>Nearer, further</output>
+								<button type="button" aria-label="Further" onClick={() => session.draftPush(2)}>
+									<Icon name="plus" size={16} />
+								</button>
+							</span>
+						</div>
+						<p className="draft-said">
+							Or by its grip, or G and a scroll. Its other grips turn, lean and enlarge it.
+						</p>
 					</SettingGroup>
 					<SettingGroup name="Look">
 						<div className="draft-row">
@@ -178,6 +192,8 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 								))}
 							</span>
 						</div>
+						{tick("Show this bar", "bar")}
+						<p className="draft-said">Off, the Tool Plaza brings it back.</p>
 					</SettingGroup>
 				</div>
 			)}

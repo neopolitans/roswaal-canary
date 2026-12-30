@@ -8,7 +8,7 @@
 
 /** What the browser's own menu is of use on: writing, and links. */
 const ITS_OWN =
-	'input:not([type="range"], [type="checkbox"], [type="color"], [type="button"]), textarea, [contenteditable=""], [contenteditable="true"], a[href]';
+	'input:not([type="range"], [type="checkbox"], [type="button"]), textarea, [contenteditable=""], [contenteditable="true"], a[href]';
 
 /** Whether the browser's menu is kept away: `by` is what the page was pressed with last; `its`, on something it is of use on. */
 export const keptAway = (by: string, its: boolean, heard: boolean): boolean =>

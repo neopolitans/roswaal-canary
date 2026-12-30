@@ -19,6 +19,8 @@ export const FOUND_BY: Readonly<Record<string, readonly [tags: string, note?: st
 		"light festival street rope party",
 		"Draw from one post to the next: it hangs between.",
 	],
+	"bamboo-blind": ["shade screen window veranda sudare slats", "Draw along the top of an opening."],
+	"rolled-blind": ["shade rolled up veranda eaves sudare bamboo", "Draw along the eaves."],
 	"noren-curtain": ["shop door entrance indigo hanging cloth", "Draw along the top of a doorway."],
 	bunting: [
 		"flags party triangles rope hanging",

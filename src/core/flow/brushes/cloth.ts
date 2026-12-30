@@ -17,6 +17,18 @@ import {
 	tip,
 } from "./making.js";
 
+/** What a blind hangs from, end to end. */
+const BLIND_ROD = layer({
+	shape: "round",
+	piece: 2.4,
+	w0: 0.14,
+	w1: 0.14,
+	w2: 0.14,
+	tip: 0,
+	c1: "#5d432c",
+	c2: "#4d3724",
+});
+
 export const CLOTH = [
 	brush("Silk", {
 		piece: 1.3,
@@ -345,6 +357,64 @@ export const FESTIVAL = [
 					c2: "#7b4f33",
 				}),
 			],
+		},
+		STILL,
+	),
+	// Split bamboo on two cords, let down; and rolled up under its bands, as over a veranda.
+	copied(
+		"Bamboo Blind",
+		{
+			list: [
+				tip(
+					"Blind",
+					[1.6, 3, 0.16],
+					[
+						block([0, -0.02, 0], [1.6, 2.76, 0.04], "#a97f47"),
+						...[1.18, 0.62, 0.06, -0.5, -1.06].map((y, i) =>
+							block([0, y, 0], [1.6, 0.3, 0.08], i % 2 ? "#c79a5b" : "#d3a868"),
+						),
+						...[-0.45, 0.45].map((x) => block([x, 0, 0], [0.07, 2.84, 0.12], "#3a2f28")),
+						rod([0, -1.44, 0], 0.12, 1.6, "#7d5a34", "x"),
+					],
+				),
+			],
+			turn: 90,
+			at: "head",
+			upright: true,
+			gap: 0,
+		},
+		{
+			lie: "free",
+			hang: hung({ by: "ends", mount: "bracket", thick: 0.12, size: 0.5, c: "#5d432c" }),
+			strays: { colour: 0.05 },
+			also: [BLIND_ROD],
+		},
+		STILL,
+	),
+	copied(
+		"Rolled Blind",
+		{
+			list: [
+				tip(
+					"Roll",
+					[1.6, 0.9, 0.56],
+					[
+						block([0, 0.3, 0], [1.6, 0.3, 0.06], "#a97f47"),
+						rod([0, -0.16, 0], 0.54, 1.6, "#cf9f56", "x"),
+						...[-0.45, 0.45].map((x) => rod([x, -0.16, 0], 0.6, 0.16, "#2c2522", "x")),
+					],
+				),
+			],
+			turn: 90,
+			at: "head",
+			upright: true,
+			gap: 0,
+		},
+		{
+			lie: "free",
+			hang: hung({ by: "ends", mount: "bracket", thick: 0.12, size: 0.5, c: "#5d432c" }),
+			strays: { colour: 0.05 },
+			also: [BLIND_ROD],
 		},
 		STILL,
 	),

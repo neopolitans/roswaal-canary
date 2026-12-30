@@ -151,6 +151,7 @@ beforeEach(() => {
 describe("every brush that hangs", () => {
 	it("is one of those that should", () => {
 		expect(HANGING.map(({ id }) => id).sort()).toEqual([
+			"bamboo-blind",
 			"bunting",
 			"carp-streamers",
 			"hanging-cable",
@@ -159,6 +160,7 @@ describe("every brush that hangs", () => {
 			"noren-curtain",
 			"paper-chain",
 			"paper-streamers",
+			"rolled-blind",
 			"shop-signs",
 			"shrine-rope",
 			"wish-slips",

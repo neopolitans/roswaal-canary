@@ -9,13 +9,46 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.34",
+		date: "2026-12-30",
+		headline:
+			"Release candidate 34: every tool at your hand, wherever you work, and a drafting desk in Sketch.",
+		added: [
+			"**The Hand Menu.** Tap `Space`, or hold it, and every menu there is stands round your pointer, in rows that never move: tools, brushes as they draw, nodes, effects, views and Settings. Press a word, slide to what you want and let go. Build, Sculpt, Sketch and Script have a row each, and it stays open as you go from one to the next.",
+			"**The Tool Ring everywhere**, on `V`: in Build, in graphs and in node maps too. Choose what is at each place of it, for each way of working.",
+			"**Drafting tools** in Sketch: an arm of two rulers, a ruler, a right angle, a protractor and a compass. Lay one in the place and begin a line at its edge: it runs true, in studs.",
+			"**Getting Started**, a first card for whoever is new, and in Roswaal's menu: a theme, the hand you draw with, and shortcuts that match your background.",
+			"**Shortcuts that match your background**: five sets of keys and mouse buttons. In Settings › Controls › Keys.",
+			"**A script in DataModel opens as a graph** with a double tap.",
+			"**Bamboo Blind** and **Rolled Blind** in Sculpt: 177 brushes in 14 sets.",
+			"**Harbour High Contrast**, and **Match High Contrast**, which goes by day and by night.",
+			"**Follow Line** in Sculpt: what hangs from a line can turn with it, or hang straight down.",
+			"The search finds the sky, the weather, water, light and every effect by name, and puts one in the place where there is none.",
+			"A note says how far off it is, on a faint paper round the pen. `G` and a scroll moves it nearer or further.",
+		],
+		changed: [
+			"A ring drawn round something in a note is as far off as what is in it.",
+			"A wire connects to a pin near where you let go of it.",
+			"The Tool Ring and the Hand Menu have a page of their own: Settings › Controls › Tool Ring and Menu.",
+			"In Sketch and Sculpt, Layers and DataModel stand under the view's own buttons, and Pen is **Pen Setup**.",
+			"**Match System** and **Match Classic System** are the new names of the two themes that go with your device.",
+			"In a note only what is surely a shape is made clean. Large handwriting stays as you wrote it.",
+		],
+		fixed: [
+			"A curtain or a string of flags held still at its end fell off its posts, to the wall behind.",
+			"A pen held over the view turned it by shaking, with `Space` down.",
+			"The browser's own menu opened over Properties as a pen rested there.",
+			"Parts made in Roswaal had no collision group, which Roblox Studio logged as an error for each.",
+		],
+	},
+	{
 		version: "1.1.0-rc.33",
 		date: "2026-12-29",
 		headline:
 			"Release candidate 33: draw in 3D with Sketch, make with Sculpt, and look from every device you own.",
 		added: [
 			"**Sketch**, beside Build at the top: write notes and draw in the 3D view itself, in the air, on surfaces and on papers, with layers. It is kept beside your place, and is never part of it unless you ask for that.",
-			"**Sculpt**: draw a line, and a brush lays parts along it. 177 brushes in 14 sets, from rope, cloth and hair to fences, walls and trees. What you make can be changed again later, by its line.",
+			"**Sculpt**: draw a line, and a brush lays parts along it. 175 brushes in 14 sets, from rope, cloth and hair to fences, walls and trees. What you make can be changed again later, by its line.",
 			"**Waves, foam, falls and streams** in Sculpt: 42 water brushes, made of parts.",
 			"**Stabiliser** in Sketch, under Size and Strength: Off, 1 to 15, then S1 to S5, in a list that shows each one drawing. The line comes after your hand and is evener for it. A ring at your hand and one at the line's end show the brush's size, with a thread between them.",
 			"**Share View (experimental), in the installed Roswaal.** Tablets, phones and other computers in your home network look at the open place from cameras of their own, each by a code and a press on your computer, and draw in its sketch where you let them. While its window is open your computer can be reached from your home network; closing the window closes it. It is only ever your choice: Roswaal never turns it on, opens it or lets a device in by itself. Switch it on in Settings › Place Editor › Editing › Share View.",

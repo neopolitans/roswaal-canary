@@ -58,6 +58,11 @@ export function settingsPage(): DocPage {
 					],
 					[
 						"",
+						"Tool Ring and Menu",
+						"What is in the ring, what the Hand Menu shows, and where a size's number stands",
+					],
+					[
+						"",
 						"Mouse, Pen and Touch",
 						"Scrolling, the camera's way round, the colour picker, and the buttons on a phone or a tablet",
 					],
@@ -378,6 +383,29 @@ export function settingsPage(): DocPage {
 						"Your keyboard's, so keys are shown as it has them printed. Found by itself until you choose.",
 					],
 					["Your keys", "**Save** them as a file, **Open** one, or **Reset all**."],
+				],
+			},
+			{ t: "h", level: 3, text: "Tool Ring and Menu" },
+			{
+				t: "table",
+				head: ["Setting", "What it does"],
+				rows: [
+					["Tool Ring", "On by default. Off, its key does nothing."],
+					[
+						"What Is in the Ring",
+						"**Build**, **Sculpt**, **Sketch** or **Graphs**: goes there, to choose what is at each place.",
+					],
+					[
+						"Tap Inside the Ring",
+						"On by default: the middle puts it away, or goes back from More. Off, only its button does.",
+					],
+					["Hand Menu", "On by default. Off, its key does nothing."],
+					["Icons by the Words", "On by default."],
+					["Rows in the Hand Menu", "**All** ways of working, the default, or **This One** alone."],
+					[
+						"Size Number",
+						"Where it stands as a size follows your hand: **At the Pointer**, the default, **In the Middle** or **Hidden**.",
+					],
 				],
 			},
 			{ t: "h", level: 3, text: "Mouse, Pen and Touch" },

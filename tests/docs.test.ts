@@ -288,7 +288,11 @@ describe("Sketch and Sculpt's page", () => {
 			water: count,
 		});
 		const notes = RELEASES.find(({ version }) => version === "1.1.0-rc.33")?.added ?? [];
-		expect(notes.some((one) => one.includes(`${brushes.size} brushes in `))).toBe(true);
+		// Those there are now are said by the latest that added any.
+		const said = RELEASES.flatMap(({ added = [] }) => added).find((one) =>
+			/\d+ brushes in /.test(one),
+		);
+		expect(said).toContain(`${brushes.size} brushes in `);
 		expect(notes.some((one) => one.includes(`${count} water brushes`))).toBe(true);
 	});
 

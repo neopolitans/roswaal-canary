@@ -35,7 +35,7 @@ export function useDataModelTool(root: Root): Tool[] {
 			title:
 				root === "sketches"
 					? "The sketch's layers and notes, and all of the place"
-					: "The sculptures, and all of the place",
+					: "The shapes, and all of the place",
 			on,
 			run: () => {
 				toggleCard("datamodel");

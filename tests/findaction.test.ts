@@ -127,7 +127,7 @@ describe("what cannot be done", () => {
 	});
 
 	it("shows what can be done by that word here, before what has it for a name elsewhere", () => {
-		expect(names("draw").slice(0, 2).sort()).toEqual(["Sculpt", "Sketch"]);
+		expect(names("draw").slice(0, 2).sort()).toEqual(["Shape", "Sketch"]);
 		expect(names("draw")).toContain("Draw");
 	});
 

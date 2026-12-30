@@ -36,7 +36,7 @@ export const SAYS: Readonly<Record<string, string>> = {
 	"map.realign": "Sets the whole map out in rows again",
 	"sculpt.loop": "Ties a line round something: draw across it",
 	"sculpt.make": "Puts what you drew in the place as parts",
-	"sculpt.back": "Lets go of what is in hand, and then leaves Sculpt",
+	"sculpt.back": "Lets go of what is in hand, and then leaves Shape",
 	"sculpt.grid": "A flat to draw on, wherever there is nothing",
 	"sculpt.nextPlane": "The grid upright, level or to the side",
 	"sculpt.square": "Turns the view to look straight at the grid",

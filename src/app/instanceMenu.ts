@@ -167,14 +167,14 @@ export const EDIT_SHAPE_ENTRY: InstanceActionEntry = {
 	label: "Edit Shape",
 	icon: "shapes",
 	action: "editShape",
-	title: "Change it in Sculpt",
+	title: "Change it in Shape",
 };
 /** What is picked laid along the lines of a new brush, in Shapes. */
 export const BRUSH_TIP_ENTRY: InstanceActionEntry = {
 	label: "Use as Brush Tip",
 	icon: "shapesBrush",
 	action: "brushTip",
-	title: "Draw lines of it in Sculpt",
+	title: "Draw lines of it in Shape",
 };
 /** The picked instances as a .rbxm, downloaded. */
 export const SAVE_MODEL_ENTRY: InstanceActionEntry = {

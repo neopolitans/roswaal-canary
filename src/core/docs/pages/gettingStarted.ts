@@ -266,7 +266,7 @@ export function gettingStartedPage(): DocPage {
 										text:
 											"Click the Roswaal mark at the top left. The projects panel lists the ones " +
 											"you have opened before: click one to switch. **⋯** on one, then **Note and Tags…**, " +
-											"is for a few words on where you stopped, and for tags: **Build**, **Sculpt**, " +
+											"is for a few words on where you stopped, and for tags: **Build**, **Shape**, " +
 											"**Sketch**, or a word of your own. The pin at a picture's corner puts a project first.",
 										window: WALK_EDITOR,
 										point: "The mark",
@@ -349,7 +349,7 @@ export function gettingStartedPage(): DocPage {
 											"Or **Open place…** for a `.rbxl` or `.rbxlx`. It shows how many scripts " +
 											"Rojo can sync and how many only the place can hold, and asks which to bring " +
 											"in. [Editing a place](editing-a-place) has the rest, and " +
-											"[Sketch and Sculpt](sketch-and-sculpt) is for drawing in it.",
+											"[Sketch and Shape](sketch-and-shape) is for drawing in it.",
 										window: WALK_PROJECT_MENU_WEB,
 										point: "Open place…",
 									},

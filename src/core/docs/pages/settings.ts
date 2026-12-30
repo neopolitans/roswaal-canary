@@ -73,7 +73,7 @@ export function settingsPage(): DocPage {
 						"Whether your place can be changed, and how things are selected",
 					],
 					["", "Gizmos", "The handles' size and every colour drawn over a place"],
-					["", "Drawing", "Where Sculpt's and Sketch's tools are, and which hand draws"],
+					["", "Drawing", "Where Shape's and Sketch's tools are, and which hand draws"],
 					[
 						"",
 						"Pencil Settings",
@@ -188,7 +188,7 @@ export function settingsPage(): DocPage {
 						"`tags`",
 						"",
 						"none",
-						"What was made in the project, for the projects panel: `Build`, `Sculpt`, `Sketch`, `Legendary` and words of your own, 12 at most. Change them there, with **⋯** on the project, then **Note and Tags…**.",
+						"What was made in the project, for the projects panel: `Build`, `Shape`, `Sketch`, `Legendary` and words of your own, 12 at most. Change them there, with **⋯** on the project, then **Note and Tags…**.",
 					],
 					[
 						"`note`",
@@ -300,11 +300,11 @@ export function settingsPage(): DocPage {
 					["New Layout", "On by default. Off brings back the Legacy Layout."],
 					[
 						"Room",
-						"Where the tools stand in Sculpt and Sketch. **Desk**, the default on a computer: every tool at one side, clear of the hand that draws. **Scene**: everything on a shelf under the scene. **Table**, the default on a tablet: a few tools, and the rest in the ring. A phone has Table.",
+						"Where the tools stand in Shape and Sketch. **Desk**, the default on a computer: every tool at one side, clear of the hand that draws. **Scene**: everything on a shelf under the scene. **Table**, the default on a tablet: a few tools, and the rest in the ring. A phone has Table.",
 					],
 					[
 						"Names on Tools",
-						"On by default: each tool in Sculpt and Sketch has its name under it, where there is the height.",
+						"On by default: each tool in Shape and Sketch has its name under it, where there is the height.",
 					],
 					[
 						"Variables panel",
@@ -319,8 +319,8 @@ export function settingsPage(): DocPage {
 						"How tall each entry is in every menu and list of actions, 20 to 64 pixels. Until set, it fits the window and what you use: at least 44 for a pen or a finger. A finger never has less.",
 					],
 					[
-						"Sketches and Sculptures in DataModel",
-						"On by default: what you drew in Sketch and made in Sculpt is listed under the place, with an eye to hide each. Double-click a note to go to where you drew it.",
+						"Sketches and Shapes in DataModel",
+						"On by default: what you drew in Sketch and made in Shape is listed under the place, with an eye to hide each. Double-click a note to go to where you drew it.",
 					],
 					[
 						"DataModel row height",
@@ -393,7 +393,7 @@ export function settingsPage(): DocPage {
 					["Tool Ring", "On by default. Off, its key does nothing."],
 					[
 						"What Is in the Ring",
-						"**Build**, **Sculpt**, **Sketch** or **Graphs**: goes there, to choose what is at each place.",
+						"**Build**, **Shape**, **Sketch** or **Graphs**: goes there, to choose what is at each place.",
 					],
 					[
 						"Tap Inside the Ring",
@@ -589,7 +589,7 @@ export function settingsPage(): DocPage {
 			{ t: "h", level: 3, text: "Pencil Settings" },
 			{
 				t: "p",
-				text: "Draw on the sheet at the top: every line on it changes as you change a setting. Your pen has its own settings, and your finger or mouse has others. **Pencil Settings…** in Sketch's and Sculpt's **Pen** opens this page.",
+				text: "Draw on the sheet at the top: every line on it changes as you change a setting. Your pen has its own settings, and your finger or mouse has others. **Pencil Settings…** in Sketch's and Shape's **Pen** opens this page.",
 			},
 			{
 				t: "table",
@@ -597,7 +597,7 @@ export function settingsPage(): DocPage {
 				rows: [
 					[
 						"Pressure",
-						"Press for darker in Sketch, and wider in Sculpt. **Soft** for a light hand, **Firm** for a heavy one. Off, every line is as strong as its pencil.",
+						"Press for darker in Sketch, and wider in Shape. **Soft** for a light hand, **Firm** for a heavy one. Off, every line is as strong as its pencil.",
 					],
 					[
 						"Line Start",

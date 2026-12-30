@@ -15,7 +15,7 @@ import { partPath, wayTo } from "./ringPlace.js";
 
 const NAMES: Readonly<Record<RingMode, string>> = {
 	build: "Build",
-	sculpt: "Sculpt",
+	sculpt: "Shape",
 	sketch: "Sketch",
 	graph: "Graphs",
 	map: "Node Maps",

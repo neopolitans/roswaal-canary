@@ -18,7 +18,7 @@ export const VIEW_MODES: readonly ViewModeLook[] = [
 	{ id: "build", label: "Build", icon: "instance", title: "Pick, move and change what is here" },
 	{
 		id: "sculpt",
-		label: "Sculpt",
+		label: "Shape",
 		icon: "shapes",
 		title: "Draw paths, ropes and rings out of parts",
 	},

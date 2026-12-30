@@ -561,9 +561,9 @@ describe("the place from a second window", () => {
 		const [a, b] = await Promise.all([act(1, 0, first), act(1, 0, first)]);
 		expect(a).toEqual(b);
 		expect(await w.value("Ball", "CFrame")).toMatchObject({ position: [-9, 3, 0] });
-		w.off("Sculpt is out in the editor's window. Press Done there first.");
+		w.off("Shape is out in the editor's window. Press Done there first.");
 		expect(await act(2, 1, move(1))).toEqual({
-			...{ ok: false, why: "Sculpt is out in the editor's window. Press Done there first." },
+			...{ ok: false, why: "Shape is out in the editor's window. Press Done there first." },
 		});
 		w.off(null);
 		// Drawn before it was heard that the one before it is not there.

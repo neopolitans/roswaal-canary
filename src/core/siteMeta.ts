@@ -56,7 +56,7 @@ export interface PageMeta {
 }
 
 /** The author's line for what Roswaal is: what a chat shows under a link to the front page. */
-export const SITE_LINE = "Sketch, sculpt, build, script. Flowing as one workspace.";
+export const SITE_LINE = "Sketch, shape, build, script. Flowing as one workspace.";
 
 /** The same for a search engine, which is also told what people look for. */
 export const SITE_DESCRIPTION = `${SITE_LINE} Free, for Roblox places, with nothing to install.`;

@@ -281,14 +281,14 @@ async function look(url, room, size, hand) {
 			wrong.push(`${room} ${size} ${hand}: a press on the line did not pick it in Edit`);
 		await check("Sketch with a line picked in Edit");
 		await each("Sketch in Edit", ["layers", "pen", "colour", "datamodel"]);
-		await mode("Sculpt");
+		await mode("Shape");
 		await line(0.55);
-		await check("Sculpt");
-		await each("Sculpt", ["brush", "pen", "colour", "datamodel"]);
+		await check("Shape");
+		await each("Shape", ["brush", "pen", "colour", "datamodel"]);
 		if (await tool("grid")) {
 			await page.ask(`document.querySelector(".vp-flat > .vp-chip")?.click()`);
 			await wait(500);
-			await check("Sculpt with the grid's plane open");
+			await check("Shape with the grid's plane open");
 			await tool("grid");
 		}
 		await tool("edit");

@@ -1,15 +1,15 @@
-/** The `sketch-and-sculpt` page of the documentation: drawing in the place, and making parts by drawing. `buildSite` places it. */
+/** The `sketch-and-shape` page of the documentation: drawing in the place, and making parts by drawing. `buildSite` places it. */
 
 import type { DocPage } from "../site.js";
 
-/** How many brushes Sculpt comes with, and in how many sets its library has them: `docs.test.ts` holds both to the library itself. */
+/** How many brushes Shape comes with, and in how many sets its library has them: `docs.test.ts` holds both to the library itself. */
 export const DOCS_BRUSHES = { count: 177, sets: 14, water: 42 };
 
 export function sketchAndSculptPage(): DocPage {
 	return {
-		slug: "sketch-and-sculpt",
+		slug: "sketch-and-shape",
 		narrow: true,
-		title: "Sketch and Sculpt",
+		title: "Sketch and Shape",
 		summary:
 			"Draw and write in your place, and make ropes, fences, cloth and water by drawing them.",
 		blocks: [
@@ -17,13 +17,13 @@ export function sketchAndSculptPage(): DocPage {
 				t: "p",
 				text:
 					"**Sketch** is for notes and drawings, in the 3D view itself. They are kept beside your " +
-					"place, and are no part of it. **Sculpt** makes parts: you draw a line, and a brush " +
+					"place, and are no part of it. **Shape** makes parts: you draw a line, and a brush " +
 					"lays pieces along it.",
 			},
 			{
 				t: "p",
 				text:
-					"Open a place in the [Place Editor](place-in-3d), and press **Sculpt** or **Sketch** beside **Build** at the top{{, or `5` and `6` in Build}}. " +
+					"Open a place in the [Place Editor](place-in-3d), and press **Shape** or **Sketch** beside **Build** at the top{{, or `5` and `6` in Build}}. " +
 					"A mouse, a pen and a finger all draw. Once you have used a pen, fingers move the view instead; " +
 					"**Fingers draw too**, in **Pen**, changes that. " +
 					"{{`Space` and a drag turn the view, and `Enter` goes back to Build.}}",
@@ -77,7 +77,11 @@ export function sketchAndSculptPage(): DocPage {
 					"**Go to Sketch View**, in Layers and in a note's menu, takes you to where you drew it, to go on with it. **Go Back** returns you.",
 				],
 			},
-			{ t: "h", level: 2, text: "Sculpt" },
+			{ t: "h", level: 2, text: "Shape" },
+			{
+				t: "p",
+				text: "Draw a line, and build along it. In release candidate 33 this was called Sculpt.",
+			},
 			{
 				t: "ol",
 				items: [
@@ -101,7 +105,7 @@ export function sketchAndSculptPage(): DocPage {
 					["**Rub Out**{{, `X`}}", "Takes part of a line, or all of it"],
 					[
 						"**Edit**{{, `1`}}",
-						"Press a sculpture, then drag its points. Move, Rotate and Scale are for all of it, and **Numbers** has its values",
+						"Press a shape, then drag its points. Move, Rotate and Scale are for all of it, and **Numbers** has its values",
 					],
 					["**Grid**{{, `G`}}", "A flat to draw on, which you can turn and move"],
 				],
@@ -116,13 +120,13 @@ export function sketchAndSculptPage(): DocPage {
 				t: "p",
 				text:
 					"With flags, lanterns, posts and the like, the button beside it says **Straight** or **Follow Line**: " +
-					"they go straight down or up, or turn as the line bends. Each brush remembers which, and so does each sculpture.",
+					"they go straight down or up, or turn as the line bends. Each brush remembers which, and so does each shape.",
 			},
 			{ t: "h", level: 3, text: "Changing one later" },
 			{
 				t: "p",
 				text:
-					"Pick it and choose **Edit Shape** in its menu, or press it in Sculpt with **Edit**. It is a line again, with its " +
+					"Pick it and choose **Edit Shape** in its menu, or press it in Shape with **Edit**. It is a line again, with its " +
 					"brush, colours and width. If its parts were changed by hand since, Roswaal says so.",
 			},
 			{ t: "h", level: 2, text: "In both" },
@@ -130,9 +134,9 @@ export function sketchAndSculptPage(): DocPage {
 				t: "ul",
 				items: [
 					"**The Tool Ring** has every tool, right at your hand{{: `V`, or a right-click}}. A pen's button opens it too. It is in Build, in graphs and in node maps as well{{, on the same key}}. **More**, then **Arrange**, lets you choose what is at each place, for each mode by itself.{{ Move towards a tool and press `V` again to take it.}}",
-					"**The Tool Plaza** has every menu there is, in rows round the pointer, wherever you work{{: tap `Space`, or hold it with the pointer still}}. Press a word, slide to what you want and let go. A line under them says what a thing does. The rows never move, so your hand learns them; the grip at the top moves all of it. **Build**, **Sculpt**, **Sketch** and **Script** have a row each{{, and `1` to `4` go to them}}; what is of another goes there first. {{Type to search all of it. A drag with `Space` turns the view. }}Settings can turn it off.",
+					"**The Tool Plaza** has every menu there is, in rows round the pointer, wherever you work{{: tap `Space`, or hold it with the pointer still}}. Press a word, slide to what you want and let go. A line under them says what a thing does. The rows never move, so your hand learns them; the grip at the top moves all of it. **Build**, **Shape**, **Sketch** and **Script** have a row each{{, and `1` to `4` go to them}}; what is of another goes there first. {{Type to search all of it. A drag with `Space` turns the view. }}Settings can turn it off.",
 					"**Pencil Settings** has pressure, lean, grain and the Stabiliser. See [Settings](settings#h-place-editor).",
-					"**DataModel** lists your sketches and sculptures under the place, each with a small picture. **Focus**{{, `F`,}} goes to where you made the one you pick.",
+					"**DataModel** lists your sketches and shapes under the place, each with a small picture. **Focus**{{, `F`,}} goes to where you made the one you pick.",
 				],
 			},
 			{ t: "h", level: 2, text: "What is kept where" },
@@ -149,10 +153,10 @@ export function sketchAndSculptPage(): DocPage {
 						"Only if you ask: **Sketches in Studio** as you export the place, or **With its notes** in **Save as RBXM…** for the notes by a model",
 					],
 					[
-						"A sculpture after Done",
+						"A shape after Done",
 						"In the place, as parts. Its Model keeps how it was drawn in an attribute, so it can be changed after Studio has saved it too",
 					],
-					["A sculpture before Done", "In this browser, until you go on with it"],
+					["A shape before Done", "In this browser, until you go on with it"],
 				],
 			},
 			{ t: "h", level: 2, text: "Second View" },

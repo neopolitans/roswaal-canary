@@ -11,7 +11,7 @@
 import { KIND_LABEL, type ProjectFacts, type ProjectKind, projectKind } from "./projectKind.js";
 
 /** Roswaal's own, in the order of the 3D view's modes. */
-export const MADE_TAGS = ["Build", "Sculpt", "Sketch"] as const;
+export const MADE_TAGS = ["Build", "Shape", "Sketch"] as const;
 export type MadeTag = (typeof MADE_TAGS)[number];
 
 /** Roswaal's golden one. It says nothing but itself, and is anybody's to give. */
@@ -24,6 +24,9 @@ export type ProjectTag = MadeTag | typeof LEGENDARY | (string & {});
 /** The most on one project, and the longest a tag may be. */
 export const TAGS_MOST = 12;
 export const TAG_LONGEST = 24;
+
+/** What one of Roswaal's own was called before, which projects tagged then still say. */
+const CALLED: ReadonlyMap<string, MadeTag> = new Map([["sculpt", "Shape"]]);
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -42,7 +45,8 @@ export function cleanTag(text: string): ProjectTag | null {
 		.trim();
 	const short = [...tidy].slice(0, TAG_LONGEST).join("").trim();
 	if (short === "") return null;
-	return ROSWAALS.find((one) => same(one, short)) ?? short;
+	const now = CALLED.get(short.toLowerCase());
+	return now ?? ROSWAALS.find((one) => same(one, short)) ?? short;
 }
 
 /** Tags as `roswaal.json` may hold them: what is no word is left out, and so is one said twice. */
@@ -62,7 +66,7 @@ export function cleanTags(value: unknown): ProjectTag[] {
 export const isRoswaals = (tag: string): boolean => ROSWAALS.includes(tag);
 
 /** The tags that have a sign and a colour, by the class those go by. */
-export type TagId = ProjectKind | "build" | "sculpt" | "sketch" | "legendary";
+export type TagId = ProjectKind | "build" | "shape" | "sketch" | "legendary";
 
 /** A tag as a tile shows it. */
 export interface TileTag {
@@ -75,7 +79,7 @@ export interface TileTag {
 export const TAG_GLYPH = {
 	legendary: "star",
 	build: "instance",
-	sculpt: "shapes",
+	shape: "shapes",
 	sketch: "sketch",
 	place: "instance",
 	graphs: "graph",

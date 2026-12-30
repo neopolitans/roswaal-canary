@@ -37,7 +37,7 @@ export const WHERE_SAID: Readonly<Record<Where, string>> = {
 	graph: "in a graph",
 	map: "in a node map",
 	place: "in a place",
-	sculpt: "in Sculpt",
+	sculpt: "in Shape",
 	sketch: "in Sketch",
 	tile: "while tiling",
 	design: "in Node Design",

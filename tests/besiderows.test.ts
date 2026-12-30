@@ -72,7 +72,7 @@ describe("the rows", () => {
 			"    Drawing 1",
 			"    Note 1",
 			"  Front (Paper)",
-			"Sculptures",
+			"Shapes",
 			"  Rail",
 		]);
 		expect(new Set(rows.map(({ id }) => id)).size).toBe(rows.length);
@@ -80,7 +80,7 @@ describe("the rows", () => {
 		expect(rows[2]).toMatchObject({ hidden: false, unseen: true });
 	});
 	it("say so where there is nothing yet", () => {
-		expect(told(rowsOf({ pages: [] }))).toEqual(["Sketches (None yet)", "Sculptures (None yet)"]);
+		expect(told(rowsOf({ pages: [] }))).toEqual(["Sketches (None yet)", "Shapes (None yet)"]);
 	});
 	it("fold, each by itself", () => {
 		const sketch = sketchOf();
@@ -92,7 +92,7 @@ describe("the rows", () => {
 		]);
 		expect(told(rowsOf(sketch, { shut: new Set(["sketches"]) }))).toEqual([
 			"Sketches",
-			"Sculptures (None yet)",
+			"Shapes (None yet)",
 		]);
 	});
 	it("list so many of thousands, and more for each press", () => {

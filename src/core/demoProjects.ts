@@ -33,7 +33,7 @@ export interface DemoProject {
 	/** What Roswaal sees in it: a place, graphs, or Lune scripts. */
 	kind: ProjectKind;
 	/**
-	 * What was made in it, Roswaal's own tags first ("Build", "Sculpt",
+	 * What was made in it, Roswaal's own tags first ("Build", "Shape",
 	 * "Sketch": they are on its picture), then what else is in it, most
 	 * telling first: under the name there is room for about three.
 	 */
@@ -102,7 +102,7 @@ export const DEMO_PROJECTS: DemoProject[] = [
 		what: "She stands in the sea with water in her hands. Walk up to her and look around.",
 		target: "roblox",
 		kind: "place",
-		tags: ["Build", "Sculpt", "Water"],
+		tags: ["Build", "Shape", "Water"],
 		graphs: 0,
 		size: "2 MB",
 		detail: "Low detail",
@@ -115,7 +115,7 @@ export const DEMO_PROJECTS: DemoProject[] = [
 		what: "Aemoria, the Goddess of Divine Water, in all her detail.",
 		target: "roblox",
 		kind: "place",
-		tags: ["Build", "Sculpt", "Legendary", "Water"],
+		tags: ["Build", "Shape", "Legendary", "Water"],
 		graphs: 0,
 		size: "9 MB",
 		place: "place.rbxl",

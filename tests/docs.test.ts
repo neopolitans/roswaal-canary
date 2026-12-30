@@ -259,7 +259,7 @@ describe("ranking a docs search", () => {
 					.slice(0, 5)
 					.map((hit) => hit.entry.slug),
 				query,
-			).toContain("sketch-and-sculpt");
+			).toContain("sketch-and-shape");
 	});
 
 	it("puts what explains it before the technical pages that mention it", () => {
@@ -275,7 +275,7 @@ describe("ranking a docs search", () => {
 	});
 });
 
-describe("Sketch and Sculpt's page", () => {
+describe("Sketch and Shape's page", () => {
 	const { sets } = new BrushHand(null);
 	const water = sets.filter(({ within }) => within === "Water");
 
@@ -325,7 +325,7 @@ describe("Sketch and Sculpt's page", () => {
 
 	it("leads to places that are there, on the other pages too", () => {
 		const site = buildSite(createRegistry(), new Set(BUILTIN_NODES.map((d) => d.id)));
-		for (const slug of ["sketch-and-sculpt", "getting-started", "settings"]) {
+		for (const slug of ["sketch-and-shape", "getting-started", "settings"]) {
 			const text = JSON.stringify(findPage(site, slug)?.blocks);
 			for (const [, to, id] of text.matchAll(/\]\(([a-z0-9-]+)#([a-z0-9-]+)\)/g)) {
 				const ids = (findPage(site, to)?.blocks ?? []).flatMap((block) =>

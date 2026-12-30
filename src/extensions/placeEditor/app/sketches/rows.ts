@@ -1,6 +1,6 @@
 /**
  * The rows beside a place in DataModel: "Sketches", its layers and papers with
- * each note and drawing on them, and "Sculptures", the shapes made in Sculpt.
+ * each note and drawing on them, and "Shapes", those made in Shape.
  * None of a sketch is an instance of the place, and its rows say so by their
  * look (`BesideRows.tsx`); a sculpture is, and its row here is a second way
  * to it.
@@ -219,7 +219,7 @@ export function besideRows(asked: RowsAsked): BesideRow[] {
 			}
 		}
 	}
-	if (root("sculptures", "Sculptures", "shapes", shapes.length > 0))
+	if (root("sculptures", "Shapes", "shapes", shapes.length > 0))
 		listed("sculptures", shapes, 1, (shape) => shapeRowOf(shape, 1));
 	return out;
 }

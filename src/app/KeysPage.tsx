@@ -29,7 +29,7 @@ import "./keysPage.css";
 const PLACES: readonly (readonly [Where, string])[] = [
 	["place", "Place"],
 	["graph", "Graph"],
-	["sculpt", "Sculpt"],
+	["sculpt", "Shape"],
 	["sketch", "Sketch"],
 	["map", "Node map"],
 	["tile", "Tiling"],

@@ -31,7 +31,11 @@ describe("a word as a tag", () => {
 	});
 
 	it("is Roswaal's own however it is typed", () => {
-		expect(["sketch", "SCULPT", " build "].map(cleanTag)).toEqual(["Sketch", "Sculpt", "Build"]);
+		expect(["sketch", "SHAPE", " build "].map(cleanTag)).toEqual(["Sketch", "Shape", "Build"]);
+	});
+
+	it("is Shape in a project tagged as it was called before, Sculpt, and once where both are said", () => {
+		expect(cleanTags(["City", "Sculpt", "Shape"])).toEqual(["Shape", "City"]);
 	});
 });
 
@@ -72,11 +76,11 @@ describe("what a tile shows", () => {
 	});
 
 	it("goes from Legendary by what it was made with and what is in it to one's own words and counts", () => {
-		const tags = ["City", "Sketch", "Build", "Legendary", "Sculpt"];
+		const tags = ["City", "Sketch", "Build", "Legendary", "Shape"];
 		expect(labels("lune", tags, ["2 graphs"])).toEqual([
 			"Legendary",
 			"Build",
-			"Sculpt",
+			"Shape",
 			"Sketch",
 			"Lune",
 			"City",

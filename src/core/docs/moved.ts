@@ -13,6 +13,8 @@ export const MOVED_PAGES: Readonly<Record<string, string>> = {
 	"building-and-rojo": "compiling-for-roblox",
 	// There was one, the Place Editor, which is a part of Roswaal like any other.
 	extensions: "place-in-3d",
+	// Sculpt was renamed Shape in 1.1.0-rc.34.
+	"sketch-and-sculpt": "sketch-and-shape",
 };
 
 /** Where Roswaal Technical is published. */

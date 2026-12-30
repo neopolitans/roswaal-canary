@@ -53,10 +53,10 @@ describe("a page's preview tags", () => {
 			stable,
 		);
 		expect(tag(html, "og:description")).toBe(
-			"Sketch, sculpt, build, script. Flowing as one workspace.",
+			"Sketch, shape, build, script. Flowing as one workspace.",
 		);
 		expect(tag(html, "description")).toBe(
-			"Sketch, sculpt, build, script. Flowing as one workspace. Free, for Roblox places, with nothing to install.",
+			"Sketch, shape, build, script. Flowing as one workspace. Free, for Roblox places, with nothing to install.",
 		);
 		expect(tag(html, "theme-color")).toBe("#1f5f8a");
 		expect(tag(html, "og:image:alt")).toContain("Aemoria, the Goddess of Divine Water");

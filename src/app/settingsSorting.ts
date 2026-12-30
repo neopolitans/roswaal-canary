@@ -199,7 +199,7 @@ export const CATEGORIES: readonly Category[] = [
 				id: "drawing",
 				title: "Drawing",
 				kept: "browser",
-				groups: [{ title: "Sculpt and Sketch", ids: ["drawingHand", "besideRows"] }],
+				groups: [{ title: "Shape and Sketch", ids: ["drawingHand", "besideRows"] }],
 			},
 			{
 				id: "pencil",

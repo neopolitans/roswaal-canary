@@ -3338,7 +3338,7 @@ export class ViewportController {
 		const { editable, shaping, tiling, profiling } = this.state;
 		if (!this.place?.stamp) return "No place is open in the editor's window.";
 		if (!editable || !this.mover) return "Place editing is off in the editor's window.";
-		if (shaping) return "Sculpt is out in the editor's window. Press Done there first.";
+		if (shaping) return "Shape is out in the editor's window. Press Done there first.";
 		if (tiling) return "Something is being tiled in the editor's window. Finish that first.";
 		if (this.isolation)
 			return "The editor's window shows one thing alone. Go back to the place there.";

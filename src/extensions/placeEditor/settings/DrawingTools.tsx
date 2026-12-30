@@ -117,7 +117,7 @@ export function RingMiddleRow() {
 
 const RINGS = [
 	["build", "Build"],
-	["sculpt", "Sculpt"],
+	["sculpt", "Shape"],
 	["sketch", "Sketch"],
 	["graph", "Graphs"],
 ] as const;

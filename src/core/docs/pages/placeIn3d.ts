@@ -45,7 +45,7 @@ export function placeIn3dPage(): DocPage {
 						"Moving, turning and setting down parts, snaps, saving",
 					],
 					[
-						"[Sketch and Sculpt](sketch-and-sculpt)",
+						"[Sketch and Shape](sketch-and-shape)",
 						"Notes and drawings in your place, and ropes, fences, cloth and water made by drawing",
 					],
 					[
@@ -371,9 +371,9 @@ export function placeEditorMovingPage(): DocPage {
 				t: "p",
 				text:
 					"**Focus**{{, or `F`,}} brings what is picked near. " +
-					"A note or a drawing from **Sketch** is seen from where you drew it, and a sculpture from **Sculpt** from where you made it. " +
+					"A note or a drawing from **Sketch** is seen from where you drew it, and one made in **Shape** from where you made it. " +
 					"Again brings it near, and once more goes back. " +
-					"A sculpture made before 1.1.0 is seen from its front.",
+					"A shape made before 1.1.0 is seen from its front.",
 			},
 			{ t: "h", level: 2, text: "Isolate" },
 			{

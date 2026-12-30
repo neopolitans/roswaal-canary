@@ -68,7 +68,7 @@ describe("the front page", () => {
 		// each tag: its sign, one drawing, then its word
 		for (const [name, to] of [
 			["Sketch", "#s1"],
-			["Sculpt", "#s2"],
+			["Shape", "#s2"],
 			["Build", "#s5"],
 			["Script", "#s7"],
 		])
@@ -84,7 +84,7 @@ describe("the front page", () => {
 		const heads = [...html.matchAll(/<span class="num"[^>]*>(\d) of 9<\/span><h2[^>]*>([^<]*)</g)];
 		expect(heads.map((m) => `${m[1]} ${m[2]}`)).toEqual([
 			"1 Sketch in Space",
-			"2 Sculpt Freely",
+			"2 Shape Freely",
 			"3 Define Brushes",
 			"4 Draw Water",
 			"5 Build Places",

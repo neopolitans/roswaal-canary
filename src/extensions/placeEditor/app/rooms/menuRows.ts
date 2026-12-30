@@ -432,7 +432,7 @@ export const MODE_ROWS: readonly (Row & { mode: RowMode })[] = [
 	},
 	{
 		mode: "sculpt",
-		name: "Sculpt",
+		name: "Shape",
 		icon: "shapes",
 		words: [
 			word(

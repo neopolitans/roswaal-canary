@@ -72,9 +72,9 @@ export const VIEW = actions("place", {
 		keys: ["4"],
 	},
 	shapes: {
-		name: "Sculpt",
+		name: "Shape",
 		icon: "shapes",
-		words: ["Shapes", "draw", "draw parts", "rope", "path"],
+		words: ["Shapes", "Sculpt", "sculpture", "draw", "draw parts", "rope", "path"],
 		keys: ["5"],
 	},
 	sketches: {

@@ -6,16 +6,16 @@ import type { SettingWords } from "../../manifest.js";
 export const DRAWING = {
 	room: {
 		title: "Room",
-		help: "Where the tools stand in Sculpt and Sketch.",
+		help: "Where the tools stand in Shape and Sketch.",
 		words: [
-			...["Sculpt and Sketch tools", "bars", "toolbar", "where the tools are", "sides"],
+			...["Shape and Sketch tools", "sculpt", "bars", "toolbar", "where the tools are", "sides"],
 			...["above the bar", "layout", "desk", "scene", "table", "shelf"],
 		],
 		needs: ["nextLayout"],
 	},
 	toolNames: {
 		title: "Names on Tools",
-		help: "Under each tool in Sculpt and Sketch, where there is the height.",
+		help: "Under each tool in Shape and Sketch, where there is the height.",
 		words: ["labels", "icons", "text under icons", "captions"],
 		needs: ["nextLayout"],
 	},

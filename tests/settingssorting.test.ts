@@ -77,7 +77,7 @@ Place Editor
   Handles: gizmoSize keepPivotEdit
   Colours: gizmoColours gizmoCustom gizmoEdges
  Drawing
-  Sculpt and Sketch: drawingHand besideRows
+  Shape and Sketch: drawingHand besideRows
  Pencil Settings
   Your Pen: pencilTry pencilPressure pencilStart pencilLean pencilGrain pencilSteady
  Graphics

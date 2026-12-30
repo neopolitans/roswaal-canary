@@ -186,11 +186,11 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 			view,
 		),
 	shapes: (view) => ({
-		label: "Sculpt",
+		label: "Shape",
 		icon: "shapes",
 		title: view.shapesKept
-			? hint("Sculpt: go on with the shapes that are not in the place yet", VIEW.shapes)
-			: hint("Sculpt: draw paths, ropes and rings out of parts", VIEW.shapes),
+			? hint("Shape: go on with the shapes that are not in the place yet", VIEW.shapes)
+			: hint("Shape: draw paths, ropes and rings out of parts", VIEW.shapes),
 	}),
 	sketches: () => ({
 		label: "Sketch",

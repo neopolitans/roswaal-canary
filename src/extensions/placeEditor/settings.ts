@@ -726,7 +726,7 @@ export const PLACE_EDITING: readonly SettingGroup[] = [
 		settings: [
 			{
 				key: "besideRows",
-				title: "Sketches and Sculptures in DataModel",
+				title: "Sketches and Shapes in DataModel",
 				help: "Lists them under the place.",
 				words: ["explorer", "notes", "drawings", "layers", "shapes", "tree"],
 				type: "boolean",

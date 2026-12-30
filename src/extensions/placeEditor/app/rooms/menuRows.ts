@@ -27,6 +27,9 @@ import { BUILTIN_NODES } from "../../../../core/nodes/index.js";
 import { SKETCHBOOK_PRESETS } from "../../../../core/rbx/sketchbookPresets.js";
 import { brushTaker } from "../shapes/brushAsk.js";
 import { OWN_SETS } from "../shapes/brushHand.js";
+import { DRAFTS, LAID } from "../sketches/DraftTray.jsx";
+import { type DraftOffer, drafting } from "../sketches/draftNow.js";
+import type { DraftWays } from "../sketches/draftWays.js";
 import { RENDER_MODES } from "../viewport/view.js";
 
 /** The ways of working, a row each. */
@@ -117,6 +120,40 @@ const each = (label: string, all: Partial<Record<RowMode | "map", Action>>): Ent
 		},
 	};
 };
+/** One of what the drafting tools do. `out`: only while one is. */
+const drafted = (
+	...[id, label, icon, says, of, does]: [
+		id: string,
+		label: string,
+		icon: IconName,
+		says: string,
+		of: string,
+		does: {
+			on?: (now: DraftOffer) => boolean;
+			run: (now: DraftOffer) => void;
+			out?: boolean;
+		},
+	]
+): Entry => ({
+	...{ id, label, icon, says, of },
+	in: "sketch",
+	can: () => {
+		const now = drafting();
+		if (!now) return null;
+		if (does.out && now.out.length === 0) return { why: "No drafting tool is out" };
+		return does.on ? { on: does.on(now) } : {};
+	},
+	run: () => {
+		const now = drafting();
+		if (now) does.run(now);
+	},
+});
+const DRAFT_STEPS = [
+	["move", "Move on a Grid", "tileGrid", "From half a mark to the next"],
+	["turn", "Turn by 15°", "vpRotate", "And lean by as much"],
+	["line", "Lengths of Half a Mark", "draftRuler", "Lines, rulers and circles"],
+	["keeps", "Keep Each Tool Out", "pin", "Several beside each other"],
+] as const satisfies readonly (readonly [keyof DraftWays, string, IconName, string])[];
 const word = (name: string, icon: IconName, ...entries: Entry[]): Word => ({ name, icon, entries });
 const all = (table: object, inMode?: RowMode, but: readonly Action[] = []): Entry[] =>
 	(Object.values(table) as Action[])
@@ -518,8 +555,32 @@ export const MODE_ROWS: readonly (Row & { mode: RowMode })[] = [
 			word(
 				"Drafting",
 				"draftRuler",
-				...[SKETCH.arm, SKETCH.ruler, SKETCH.angle, SKETCH.protractor].map((one) => k(one)),
-				...[SKETCH.compass, SKETCH.draftSnap].map((one) => k(one)),
+				...DRAFTS.map(([kind, action]) => ({
+					...k(action),
+					of: "Tools",
+					can: () => (drafting() ? { on: drafting()?.out.includes(kind) } : null),
+				})),
+				...LAID.map(([lies, label, icon, says]) =>
+					drafted(`draft.${lies}`, label, icon, says, "They Lie", {
+						on: (now) => now.ways.lies === lies,
+						run: (now) => now.set({ lies }),
+					}),
+				),
+				...DRAFT_STEPS.map(([which, label, icon, says]) =>
+					drafted(`draft.${which}`, label, icon, says, "How They Go", {
+						on: (now) => now.ways[which],
+						run: (now) => now.set({ [which]: !now.ways[which] }),
+					}),
+				),
+				{ ...k(SKETCH.draftSnap), label: "All Steps", of: "How They Go" },
+				drafted("draft.look", "Back to It", "undo", "The view you had as you laid it", "Go", {
+					out: true,
+					run: (now) => now.look(),
+				}),
+				drafted("draft.away", "Put Away", "close", "Every tool that is out", "Go", {
+					out: true,
+					run: (now) => now.away(),
+				}),
 			),
 			word(
 				"Line",

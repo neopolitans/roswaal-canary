@@ -138,7 +138,7 @@ describe("a tool in the hand", () => {
 		}
 		expect(pieceAt("ruler", at("ruler"), [5, 0.75], 0.3)).toBe("move");
 		const t = at("compass");
-		expect(pieceAt("compass", t, hinge(t), 0.3)).toBe("open");
+		expect(pieceAt("compass", t, hinge(t), 0.3)).toBe("move");
 		expect(pieceAt("compass", t, [0, 0], 0.3)).toBe("move");
 		expect(pieceAt("compass", t, foot(t), 0.3)).toBe("draw");
 	});
@@ -151,10 +151,16 @@ describe("a tool in the hand", () => {
 		expect(turned.a / DEGREE).toBeCloseTo(120, 9);
 		expect(holdSaid("turn", turned, 1)).toBe("120°");
 	});
-	it("the compass opens by its top, in studs", () => {
-		const open = dragged(at("compass"), "open", [0, 0], [3.1, 5], true);
+	it("the compass's pencil goes where the hand does, by halves", () => {
+		const t = at("compass");
+		const pencil = foot(t);
+		const from: At = [pencil[0] + 1, pencil[1]];
+		const open = dragged(t, "open", from, [1, 6.1], true);
 		expect(open.r).toBe(6);
+		close(foot(open), [0, 6]);
 		expect(holdSaid("open", open, 0.5)).toBe("3 studs");
+		const free = dragged(t, "open", from, [4.2, 3], false);
+		close(foot(free), [3.2, 3]);
 	});
 	it("is about as large as half the view, however far off it lies, and in round studs", () => {
 		for (const high of [2, 11, 60, 400, 9000]) {

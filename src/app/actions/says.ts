@@ -56,7 +56,7 @@ export const SAYS: Readonly<Record<string, string>> = {
 	"sketch.angle": "Two of them: press again for the other one",
 	"sketch.protractor": "Pull its hand to an angle, and draw along it",
 	"sketch.compass": "True circles and arcs, by their radius in studs",
-	"sketch.draftSnap": "By halves and by 15 degrees, or any place at all",
+	"sketch.draftSnap": "Moving, turning and lengths: by steps, or any at all",
 	"sketch.join": "Lines begun near others go on from them",
 	"sketch.square": "Turns the view to look straight at the paper",
 	"sketch.look": "Every drag turns the view, and none draws",

@@ -1,11 +1,12 @@
-/** The drafting tools beside each other, while one of them lies in the place, and how they behave. */
+/** The drafting tools beside each other, while one of them lies in the place: which are out, how they lie, and how they behave. */
 
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Action } from "../../../../app/actions/action.js";
 import { SKETCH } from "../../../../app/actions/sculpt.js";
 import { cx } from "../../../../app/cx.js";
-import { Icon } from "../../../../app/icons.jsx";
+import { Icon, type IconName } from "../../../../app/icons.jsx";
 import type { DraftKind } from "../../../../core/sketches/drafting.js";
+import type { Lies } from "../../../../core/sketches/laid.js";
 import { SettingGroup, TickRow } from "../shapes/SettingRow.jsx";
 import type { DraftWays, Glass } from "./draftWays.js";
 import type { SketchSession, SketchState } from "./session.js";
@@ -15,7 +16,14 @@ export const DRAFTS: readonly (readonly [DraftKind, Action, string])[] = [
 	["ruler", SKETCH.ruler, "Pull its end to make it longer"],
 	["square", SKETCH.angle, "Press again for the other one"],
 	["protractor", SKETCH.protractor, "Pull its hand to an angle, and draw along it"],
-	["compass", SKETCH.compass, "Open it by its top. Pull the pencil round"],
+	["compass", SKETCH.compass, "Hold it by its top. Pull the pencil round"],
+];
+/** How they lie, and what a line drawn then does. */
+export const LAID: readonly (readonly [Lies, string, IconName, string])[] = [
+	["facing", "Facing", "vpAxes", "Square to you, as you look now"],
+	["level", "Level", "tileGrid", "Flat, as on a table"],
+	["upright", "Upright", "note", "As on a wall, facing you"],
+	["surface", "Surface", "sketchWash", "Against what is there. Lines land on it"],
 ];
 const GLASS: readonly (readonly [Glass, string])[] = [
 	["clear", "Clear"],
@@ -23,6 +31,31 @@ const GLASS: readonly (readonly [Glass, string])[] = [
 	["full", "Dark"],
 ];
 const studs = (v: number): string => `${Math.round(v * 1000) / 1000}`;
+
+const Press = ({
+	on,
+	title,
+	onClick,
+	children,
+	open,
+}: {
+	on?: boolean;
+	open?: boolean;
+	title: string;
+	onClick: () => void;
+	children: ReactNode;
+}) => (
+	<button
+		type="button"
+		className={cx("draft-word", (on || open) && "on")}
+		aria-pressed={on}
+		aria-expanded={open}
+		title={title}
+		onClick={onClick}
+	>
+		{children}
+	</button>
+);
 
 export function DraftTray({ session, state }: { session: SketchSession; state: SketchState }) {
 	const { draft } = state;
@@ -43,7 +76,7 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 	}, [isOut]);
 	if (!draft) return null;
 	const { ways, out, kind: own } = draft;
-	const tick = (label: string, which: Exclude<keyof DraftWays, "glass">) => (
+	const tick = (label: string, which: Exclude<keyof DraftWays, "glass" | "lies">) => (
 		<TickRow
 			label={label}
 			on={ways[which]}
@@ -52,49 +85,59 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 	);
 	return (
 		<div ref={tray} className="draft-tray" role="toolbar" aria-label="Drafting tools">
-			{DRAFTS.map(([kind, { name, icon }, title]) => (
-				<button
-					key={kind}
-					type="button"
-					className={cx(own === kind ? "on" : out.includes(kind) && "out")}
-					aria-pressed={out.includes(kind)}
-					aria-label={name}
-					title={`${name}. ${title}`}
-					// One is always out here: Put Away is what takes it.
-					onClick={() =>
-						(own !== kind || kind === "square" || out.length > 1) && session.draftWith(kind)
-					}
-				>
-					<Icon name={icon} size={22} />
-				</button>
-			))}
-			<span className="draft-line" />
-			<button
-				type="button"
-				className={cx("draft-word", open && "on")}
-				aria-expanded={open}
-				title="Steps, joining, size and how clear they are"
-				onClick={() => setOpen(!open)}
-			>
-				Options
-			</button>
-			<button
-				type="button"
-				className="draft-word"
-				title="On what you look at now"
-				onClick={() => session.draftHere()}
-			>
-				Lay Here
-			</button>
-			<button type="button" className="draft-word" onClick={() => session.draftAway()}>
-				Put Away
-			</button>
+			<span className="draft-group">
+				{DRAFTS.map(([kind, { name, icon }, title]) => (
+					<button
+						key={kind}
+						type="button"
+						className={cx(own === kind ? "on" : out.includes(kind) && "out")}
+						aria-pressed={out.includes(kind)}
+						aria-label={name}
+						title={`${name}. ${title}`}
+						// One is always out here: Put Away is what takes it.
+						onClick={() =>
+							(own !== kind || kind === "square" || out.length > 1) && session.draftWith(kind)
+						}
+					>
+						<Icon name={icon} size={22} />
+					</button>
+				))}
+			</span>
+			{state.on !== "paper" && (
+				<span className="draft-group" role="group" aria-label="How it lies">
+					{LAID.map(([lies, name, icon, title]) => (
+						<Press
+							key={lies}
+							on={ways.lies === lies}
+							title={`${name}. ${title}. Press again to lay it anew`}
+							onClick={() => session.draftLies(lies)}
+						>
+							<Icon name={icon} size={18} />
+							{name}
+						</Press>
+					))}
+				</span>
+			)}
+			<span className="draft-group">
+				<Press title="The view you had as you laid it" onClick={() => session.draftLook()}>
+					Back to It
+				</Press>
+				<Press title="In the middle of what you look at now" onClick={() => session.draftHere()}>
+					Bring Here
+				</Press>
+				<Press open={open} title="Steps, joining, marks and glass" onClick={() => setOpen(!open)}>
+					Options
+				</Press>
+				<Press title="Esc" onClick={() => session.draftAway()}>
+					Put Away
+				</Press>
+			</span>
 			{open && (
 				<div className="draft-options" role="group" aria-label="Drafting options">
 					<SettingGroup name="By Steps">
 						{tick("Move on a grid", "move")}
-						{tick("Turn by 15°", "turn")}
-						{tick("Lines of half a mark", "line")}
+						{tick("Turn and lean by 15°", "turn")}
+						{tick("Lengths of half a mark", "line")}
 						<p className="draft-said">Shift does it the other way.</p>
 					</SettingGroup>
 					<SettingGroup name="On the Sheet">

@@ -36,6 +36,8 @@ export interface Pose {
 	/** How long the ruler is, or the arm's two are. */
 	long: number;
 	high: number;
+	/** How many times as large as at first the right angle is, or the protractor. */
+	big: number;
 }
 const [LONG, HIGH] = [14, 10];
 export const POSES: Readonly<Record<DraftKind, Pose>> = {
@@ -46,7 +48,7 @@ export const POSES: Readonly<Record<DraftKind, Pose>> = {
 	compass: { ...pose(0, 0), a: Math.PI / 9 },
 };
 function pose(x: number, y: number): Pose {
-	return { x, y, a: 0, ray: 0, r: 4, slim: false, long: LONG, high: HIGH };
+	return { x, y, a: 0, ray: 0, r: 4, slim: false, long: LONG, high: HIGH, big: 1 };
 }
 
 /** How wide the arm's rulers are, and the ruler. */
@@ -55,8 +57,15 @@ export const RULER = { wide: 1.5 };
 /** The shortest and the longest a ruler is pulled to. */
 export const LENGTHS = { least: 4, most: 80 };
 export const ROUND = { r: 5, hand: 7.6 };
-export const squareSides = ({ slim }: Pose): At =>
-	slim ? [12, 12 * Math.tan(Math.PI / 6)] : [9, 9];
+export const squareSides = ({ slim, big }: Pose): At =>
+	slim ? [12 * big, 12 * big * Math.tan(Math.PI / 6)] : [9 * big, 9 * big];
+/** How far the protractor's rim is from its middle, and the end of its hand. */
+export const rimOf = ({ big }: Pose): { r: number; hand: number } => ({
+	r: ROUND.r * big,
+	hand: ROUND.r * big + ROUND.hand - ROUND.r,
+});
+/** How large the right angle and the protractor are pulled at most, and at least. */
+const BIG = { least: 0.34, most: 6 };
 
 const TURN = Math.PI * 2;
 export const DEGREE = Math.PI / 180;
@@ -93,12 +102,14 @@ export function edges(kind: DraftKind, t: Pose): Edge[] {
 				...sides(insideOf(t)),
 			];
 		}
-		case "protractor":
+		case "protractor": {
+			const { r, hand } = rimOf(t);
 			return [
-				line([0, 0], [1, 0], -ROUND.r, ROUND.r),
-				line([0, 0], [Math.cos(t.ray), Math.sin(t.ray)], 0, ROUND.hand - 0.6),
-				{ round: ROUND.r },
+				line([0, 0], [1, 0], -r, r),
+				line([0, 0], [Math.cos(t.ray), Math.sin(t.ray)], 0, hand - 0.6),
+				{ round: r },
 			];
+		}
 		default:
 			return [];
 	}
@@ -107,14 +118,14 @@ export function edges(kind: DraftKind, t: Pose): Edge[] {
 /** The corners of the opening in the right angle. */
 export function insideOf(t: Pose): readonly [At, At, At] {
 	const [a, b] = squareSides(t);
-	const [w, l] = [FRAME, Math.hypot(a, b)];
+	const [w, l] = [frameOf(t), Math.hypot(a, b)];
 	return [
 		[w, w],
 		[a - (w * a) / b - (w * l) / b, w],
 		[w, b - (w * b) / a - (w * l) / a],
 	];
 }
-const FRAME = 1.5;
+const frameOf = ({ big }: Pose): number => 1.5 * Math.min(1, big);
 const sides = (corners: readonly At[]): Edge[] =>
 	corners.map((o, i) => {
 		const to = corners[(i + 1) % corners.length];
@@ -134,7 +145,7 @@ export function knob(kind: DraftKind, t: Pose): { at: At; r: number } | null {
 	if (kind === "arm") return { at: [-1.75, -1.75], r: 1.6 };
 	if (kind === "ruler") return { at: [t.long - 0.9, RULER.wide / 2], r: 0.62 };
 	if (kind === "square") return { at: [squareSides(t)[0] * 0.68, 0.75], r: 0.55 };
-	return kind === "protractor" ? { at: [-3.9, 0.75], r: 0.55 } : null;
+	return kind === "protractor" ? { at: [1.1 - rimOf(t).r, 0.75], r: 0.55 } : null;
 }
 
 /**
@@ -156,18 +167,31 @@ export function grips(kind: DraftKind, t: Pose): { hold: Hold; at: At }[] {
 			own.push({ hold: "long", at: [t.long + 0.7, RULER.wide / 2] });
 			break;
 		case "square":
-			own.push({ hold: "move", at: [FRAME / 2, FRAME / 2] });
+			own.push({ hold: "move", at: [frameOf(t) / 2, frameOf(t) / 2] });
+			own.push({ hold: "big", at: [squareSides(t)[0] + 0.8, 0] });
 			break;
-		case "protractor":
-			own.push({ hold: "move", at: [3.9, 0.75] });
-			own.push({ hold: "ray", at: [Math.cos(t.ray) * ROUND.hand, Math.sin(t.ray) * ROUND.hand] });
+		case "protractor": {
+			const { r, hand } = rimOf(t);
+			own.push({ hold: "move", at: [r - 1.1, 0.75] });
+			own.push({ hold: "ray", at: [Math.cos(t.ray) * hand, Math.sin(t.ray) * hand] });
+			own.push({ hold: "big", at: [r + 0.8, 0] });
 			break;
+		}
 		default:
-			own.push({ hold: "open", at: into(t, hinge(t)) });
 			own.push({ hold: "move", at: [0, -1.1] });
+			own.push({ hold: "open", at: [t.r + 1.1, 0] });
 	}
+	own.push({ hold: "tilt", at: TILTS[kind] });
 	return own;
 }
+/** Where one takes hold of it to lean its sheet, clear of all else. */
+const TILTS: Readonly<Record<DraftKind, At>> = {
+	arm: [-4.2, -1.75],
+	ruler: [-0.9, RULER.wide / 2],
+	square: [-0.8, -0.8],
+	protractor: [0, -1],
+	compass: [-1.5, -1.1],
+};
 /** The places of it that are laid on a mark: its corners and ends, or its needle. */
 export function keysOf(kind: DraftKind, t: Pose): At[] {
 	const [a, b] = squareSides(t);
@@ -198,7 +222,7 @@ function inside(kind: DraftKind, t: Pose, [x, y]: At): boolean {
 			return !(x > o[0] && y > o[1] && (x - o[0]) / (u[0] - o[0]) + (y - o[1]) / (v[1] - o[1]) < 1);
 		}
 		default:
-			return kind === "protractor" && y > 0 && Math.hypot(x, y) < ROUND.r;
+			return kind === "protractor" && y > 0 && Math.hypot(x, y) < rimOf(t).r;
 	}
 }
 
@@ -293,7 +317,7 @@ function markOn(edge: Edge, t: Pose, s: number, marks: Marks, reach: number): nu
 	return best;
 }
 
-export type Hold = "move" | "turn" | "ray" | "open" | "long" | "high";
+export type Hold = "move" | "turn" | "ray" | "open" | "long" | "high" | "big" | "tilt";
 /** The grip nearest to a place, near enough to be meant. */
 export function gripAt(kind: DraftKind, t: Pose, at: At, reach: number): Hold | null {
 	const own = into(t, at);
@@ -314,7 +338,8 @@ export function pieceAt(kind: DraftKind, t: Pose, at: At, reach: number): Hold |
 	if (kind === "compass") {
 		const [h, f, needle] = [hinge(t), foot(t), [t.x, t.y] as At];
 		if (far(at, f) < reach * 1.5) return "draw";
-		if (far(at, h) < Math.max(0.8, reach * 1.6)) return "open";
+		// By its top, as one holds a compass.
+		if (far(at, h) < Math.max(0.8, reach * 1.6)) return "move";
 		if (far(at, needle) < reach * 1.5) return "move";
 		const leg = (a: At, b: At): number => {
 			const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
@@ -363,14 +388,27 @@ export function dragged(
 			const long = stepOf(was[hold] + now - off, true);
 			return { ...was, [hold]: Math.max(LENGTHS.least, Math.min(LENGTHS.most, long)) };
 		}
+		case "big": {
+			const by = far(at, [was.x, was.y]) / Math.max(0.1, far(from, [was.x, was.y]));
+			// So many halves of a measure along its foot.
+			const side = to?.kind === "protractor" ? ROUND.r : squareSides({ ...was, big: 1 })[0];
+			const big = stepOf(was.big * by * side, snap) / side;
+			return { ...was, big: Math.max(BIG.least, Math.min(BIG.most, big)) };
+		}
+		case "tilt":
+			return was;
 		default: {
-			const r = Math.max(0.5, Math.min(40, x * 2));
-			// Open to a mark, what it draws goes through that.
-			for (const one of to?.marks ?? NONE) {
-				const own = far(one, [was.x, was.y]);
-				if (to && Math.abs(own - r) < to.reach * 0.6 && own >= 0.5) return { ...was, r: own };
-			}
-			return { ...was, r: Math.max(0.5, stepOf(r, snap)) };
+			// The pencil goes where the hand does, or onto a mark there.
+			const pencil = foot(was);
+			const p: At = [pencil[0] + at[0] - from[0], pencil[1] + at[1] - from[1]];
+			const met = to && markAt(to.marks, p, to.reach);
+			const [dx, dy] = met ? [met[0] - was.x, met[1] - was.y] : [p[0] - was.x, p[1] - was.y];
+			const r = Math.hypot(dx, dy);
+			return {
+				...was,
+				a: whole(Math.atan2(dy, dx)),
+				r: Math.max(0.5, Math.min(60, met ? r : stepOf(r, snap))),
+			};
 		}
 	}
 }
@@ -490,9 +528,9 @@ export function runTo(
 	return { ...run, to: Math.max(lo, Math.min(hi, to)) };
 }
 /** Its places on the sheet, from where it was begun: close enough together that a curve is one. */
-export function runPlaces({ edge, t, from, to }: Run): At[] {
+export function runPlaces({ edge, t, from, to }: Run, least = 8): At[] {
 	const round = "round" in edge;
-	const many = Math.max(8, round ? Math.ceil(Math.abs(to - from) / (3 * DEGREE)) : 8);
+	const many = Math.max(least, round ? Math.ceil(Math.abs(to - from) / (3 * DEGREE)) : 8);
 	return Array.from({ length: many + 1 }, (_, i): At => {
 		const s = from + ((to - from) * i) / many;
 		return round
@@ -536,7 +574,12 @@ export function rescaled(t: Pose, was: number, now: number): Pose {
 	const by = was / now;
 	const long = (v: number) =>
 		Math.max(LENGTHS.least, Math.min(LENGTHS.most, Math.round(v * by * 2) / 2));
-	return { ...t, x: t.x * by, y: t.y * by, long: long(t.long), high: long(t.high) };
+	return {
+		...t,
+		...{ x: t.x * by, y: t.y * by, long: long(t.long), high: long(t.high) },
+		...{ r: Math.max(0.5, Math.min(60, t.r * by)) },
+		big: Math.max(BIG.least, Math.min(BIG.most, t.big * by)),
+	};
 }
 /** Studs to a measure, so that a tool is about half as large as `high`, the studs the view is high there. */
 export function sizeFor(high: number): number {

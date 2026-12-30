@@ -1307,15 +1307,14 @@
 	left: auto;
 }
 
-/* The drafting tools beside each other, over the view, while one lies in it. */
+/* The drafting tools beside each other, at the foot of the view while one lies in it: where the tools of the other ways of working are too. */
 .draft-tray {
 	position: absolute;
-	top: calc(var(--chrome-top) + 2px);
+	bottom: calc(var(--draft-foot, 62px) + env(safe-area-inset-bottom, 0px));
 	left: 50%;
 	z-index: 4;
 	display: flex;
 	align-items: center;
-	gap: 2px;
 	padding: 4px;
 	color: var(--fg);
 	background: var(--bg-panel);
@@ -1326,7 +1325,19 @@
 	transform: translateX(-50%);
 }
 
-.draft-tray > button {
+.draft-group {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.draft-group + .draft-group {
+	margin-left: 8px;
+	padding-left: 8px;
+	border-left: 1px solid var(--border-strong);
+}
+
+.draft-group > button {
 	display: grid;
 	place-items: center;
 	min-width: 40px;
@@ -1340,30 +1351,35 @@
 	cursor: pointer;
 }
 
-.draft-tray > .draft-word {
-	padding: 0 12px;
+.draft-group > .draft-word {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 0 10px;
 }
 
-.draft-tray > button.on {
+.draft-group > button.on {
 	background: color-mix(in srgb, var(--accent) 30%, var(--bg-panel));
 }
 
-.draft-tray > button.out {
+.draft-group > button.out {
 	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);
 }
 
-.draft-tray > button:focus-visible {
+.draft-group > button:focus-visible {
 	outline: 2px solid var(--accent);
 	outline-offset: -2px;
 }
 
 .draft-options {
 	position: absolute;
-	top: calc(100% + 8px);
 	right: 0;
+	bottom: calc(100% + 8px);
 	display: grid;
 	gap: 14px;
 	width: 288px;
+	max-height: calc(100vh - 220px);
+	overflow-y: auto;
 	padding: 14px;
 	background: var(--bg-panel);
 	border: 1px solid var(--border-strong);
@@ -1437,25 +1453,31 @@
 	outline-offset: -2px;
 }
 
-.draft-line {
-	width: 1px;
-	height: 24px;
-	margin: 0 4px;
-	background: var(--border-strong);
-}
-
 @media (hover: hover) {
-	.draft-tray > button:not(.on):hover {
+	.draft-group > button:not(.on):hover {
 		background: color-mix(in srgb, var(--accent) 16%, transparent);
 	}
 }
 
-@media (max-width: 760px) {
+@media (max-width: 1180px) {
 	.draft-tray {
-		max-width: calc(100% - 16px);
+		flex-wrap: wrap;
+		justify-content: center;
+		row-gap: 4px;
+		width: max-content;
+		max-width: min(520px, calc(100% - 16px));
 	}
 
-	.draft-tray > button {
+	.draft-group:nth-child(2) {
+		margin-left: 0;
+		padding-left: 0;
+		border-left: 0;
+	}
+}
+
+@media (max-width: 760px) {
+
+	.draft-group > button {
 		min-width: 34px;
 	}
 
@@ -1464,7 +1486,7 @@
 		transform: translateX(50%);
 	}
 
-	.draft-tray > .draft-word {
+	.draft-group > .draft-word {
 		padding: 0 9px;
 	}
 }

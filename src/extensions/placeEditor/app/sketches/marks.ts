@@ -57,6 +57,7 @@ export class SketchMarks extends Overlay {
 				draft,
 				([u, v]) => seen(add(add(o, x, u * size), y, v * size)),
 				draft.said && seen(draft.said.at),
+				draft.start && seen(draft.start),
 			);
 		}
 		if (edit) this.drawEdit(pen, shot, edit);

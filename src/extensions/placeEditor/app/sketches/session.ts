@@ -15,6 +15,7 @@ import type { CleanShape } from "../../../../core/flow/tidy/shapes.js";
 import { perfected } from "../../../../core/flow/tidy/shapes.js";
 import { Built, type BuiltBlock } from "../../../../core/sketches/built.js";
 import type { DraftKind } from "../../../../core/sketches/drafting.js";
+import { facesOf, type Lies, outOfThree } from "../../../../core/sketches/laid.js";
 import { layerAt, withLayer, withLinesOf } from "../../../../core/sketches/layers.js";
 import { JOINT } from "../../../../core/sketches/line.js";
 import { lineMarks } from "../../../../core/sketches/lineMarks.js";
@@ -99,6 +100,7 @@ import type { ViewShot } from "../viewport/marquee.js";
 import { LineRows, type PencilLook, type PencilPage } from "../viewport/pencil.js";
 import type { SketchBook } from "./book.js";
 import { Draft, type DraftStep } from "./draft.js";
+import { offerDrafting } from "./draftNow.js";
 import type { DraftWays } from "./draftWays.js";
 import { type EditMode, LineEdit } from "./lineEdit.js";
 import { type SketchMarked, SketchMarks } from "./marks.js";
@@ -167,6 +169,8 @@ export interface SketchHost
 	from?(): DrawnFrom;
 	/** Its eye to that very place, turned that way, in a moment: true once it is there, false where something else has moved it meanwhile. */
 	goTo?(to: Omit<DrawnFrom, "fov">): Promise<boolean>;
+	/** The place under a point of the page, as it is this moment; null for the sky. */
+	met?(x: number, y: number): V3 | null;
 	/** `visit`, out of Isolate first where the thing is not of what is isolated. */
 	visit?(id: string): void;
 	/** It is there now, where it is still on its way. */
@@ -285,7 +289,11 @@ const BEFORE = 0.95;
 const CUT_BEFORE = 0.3;
 /** So many moves of the drafting tools are gone back over. */
 const DRAFT_STEPS = 60;
+/** What a tool is laid against is asked of so many pixels beside each other: the hill and not a stone on it. */
+const FACED = 26;
 const NO_MARKS: readonly V3[] = [];
+/** Places of a line along a tool, where it lies on what is behind that. */
+const LANDED = 96;
 const lineMarked = new WeakMap<SketchLine, { paper: Paper | null; at: readonly V3[] }>();
 /** The places of a line that another is drawn to, found once for each where it lies. */
 function marksOfLine(line: SketchLine, paper: Paper | null): readonly V3[] {
@@ -455,8 +463,21 @@ export class SketchSession {
 			this.pen = penOf(this.hand);
 			this.tell();
 		});
+		const { draft } = this;
+		this.unoffer = offerDrafting({
+			get out() {
+				return draft.kind ? draft.out : [];
+			},
+			get ways() {
+				return draft.ways;
+			},
+			set: (ways) => (ways.lies ? this.draftLies(ways.lies) : this.draftSet(ways)),
+			look: () => this.draftLook(),
+			away: () => this.draftAway(),
+		});
 		this.show();
 	}
+	private readonly unoffer: () => void;
 	private readonly unhear: () => void;
 	private readonly unhearPen: () => void;
 	private handIs(hand: HandKind): void {
@@ -677,7 +698,10 @@ export class SketchSession {
 		const ruled = draft === "run" ? this.draft.plane : null;
 		// One that begins on a mark is there exactly, and on the sheet that is on.
 		const begins = draft === "mark" ? this.draft.begins : null;
-		const flat = ruled ?? (begins && this.on !== "paper" ? this.draft.plane : null);
+		// With a tool out every line is where the tools are: on their sheet, or on what lies behind it.
+		const lands = this.draftLands;
+		const lain = this.on === "paper" || lands || !this.draft.isOut ? null : this.draft.plane;
+		const flat = lain && (begins ? { ...lain, o: begins } : lain);
 		if (lineCount(book.sketch) >= SKETCH_MOST.lines) {
 			this.say(`${SKETCH_MOST.lines.toLocaleString("en-GB")} lines is the most.`);
 			return true;
@@ -687,7 +711,7 @@ export class SketchSession {
 		const sheet = paper ? this.sheetFor(e, eye) : null;
 		// Along a tool that lies beside every paper, a line is in the place itself.
 		const page = paper && (sheet || !ruled) ? sheet : this.loosePage();
-		const inAir = isAir(this.on) || (flat !== null && !page?.paper);
+		const inAir = !lands && (isAir(this.on) || (flat !== null && !page?.paper));
 		if (!page) return false;
 		const shot = host.shot();
 		if (!shot) return false;
@@ -752,7 +776,7 @@ export class SketchSession {
 		// With no stabiliser its places are the hand's own, as they come.
 		const steady = !along && this.pen.steady > 0 ? new SteadiedStroke(...asked) : null;
 		const line = along ? along.make() : (steady ?? new SketchStroke(...asked));
-		if (begins && flat && line.air) {
+		if (!ruled && flat && line.air) {
 			line.air.chosen = this.planes.draftFlat(add(flat.o, flat.n, 0), flat.n);
 			line.air.start = line.air.from = null;
 		}
@@ -857,7 +881,13 @@ export class SketchSession {
 		done = false,
 	): void {
 		const { along } = stroke;
-		const places = along && this.draft.along(e.clientX, e.clientY, this.isOther(e));
+		const places =
+			along &&
+			this.draft.along(
+				...([e.clientX, e.clientY, this.isOther(e)] as const),
+				// On the ground it goes up and down with that.
+				this.draftLands ? LANDED : undefined,
+			);
 		if (!along || !places) return;
 		const { firm } = along;
 		const pressure = firm.reduce((sum, one) => sum + one, 0) / Math.max(1, firm.length) || 0.5;
@@ -936,6 +966,7 @@ export class SketchSession {
 		this.land();
 		const { draft } = this;
 		if (!draws(this.tool)) this.take(this.kind);
+		if (this.open) this.setOpen(null);
 		if (draft.kind === kind && kind !== "square") {
 			if (draft.out.length < 2) return this.draftAway();
 			draft.away(kind);
@@ -949,7 +980,8 @@ export class SketchSession {
 			const shot = this.host.shot();
 			if (!flat || !shot) return;
 			const deep = Math.max(0.1, dot(sub(flat.o, shot.eye), shot.forward));
-			draft.lay(kind, flat, shot.up as V3, 2 * shot.tan * deep);
+			draft.lay(kind, flat, flat.up, 2 * shot.tan * deep);
+			this.draftFrom = this.host.from?.() ?? null;
 		}
 		this.guided = null;
 		this.changed();
@@ -993,8 +1025,51 @@ export class SketchSession {
 		this.draftWas = null;
 		this.host.redrawLine();
 	}
-	/** What a tool put down now lies on, in the middle of the view. */
-	private draftFlat(): { o: V3; n: V3 } | null {
+	/** The view one had as the tools were laid. */
+	private draftFrom: DrawnFrom | null = null;
+	/** Back to that. */
+	draftLook(): void {
+		const { draftFrom, host } = this;
+		if (!draftFrom || !this.draft.isOut) return;
+		if (this.square) this.square = null;
+		void host.goTo?.(draftFrom);
+		this.tell();
+	}
+	/** Lines along a tool, and all others while one is out, lie on what is there behind it. */
+	private get draftLands(): boolean {
+		if (!this.draft.isOut || this.on === "paper") return false;
+		return this.on === "surface" || this.draft.ways.lies === "surface";
+	}
+	/** How the tools lie: those that are out are turned that way at once, and stay where they are. */
+	draftLies(lies: Lies): void {
+		const was = this.draft.step();
+		this.draft.set({ lies });
+		const { place } = this.draft;
+		if (place && this.on !== "paper") {
+			const { n, up } = this.draftFaces(...this.pageOf(place));
+			this.draft.reface(n, up);
+			this.draftFrom = this.host.from?.() ?? this.draftFrom;
+			this.draftStepped(was);
+		}
+		this.changed();
+	}
+	/** The way out of a sheet laid at a point of the page now, and up on it. */
+	private draftFaces(x: number, y: number): { n: V3; up: V3 } {
+		const { host } = this;
+		const shot = host.shot();
+		const back = unit(host.look().back);
+		const up = (shot?.up ?? [0, 1, 0]) as V3;
+		const met = [
+			[0, 0],
+			[FACED, 0],
+			[0, FACED],
+		].map(([u, v]) => host.met?.(x + u, y + v) ?? null);
+		const [a, b, c] = met;
+		const face = a && b && c ? outOfThree(a, b, c, back) : null;
+		return facesOf(this.draft.ways.lies, back, up, face) as { n: V3; up: V3 };
+	}
+	/** What a tool put down now lies on: before what is in the middle of the view, and turned as is asked. */
+	private draftFlat(): { o: V3; n: V3; up: V3 } | null {
 		const { host, book } = this;
 		const box = host.canvas()?.getBoundingClientRect();
 		const shot = host.shot();
@@ -1006,19 +1081,10 @@ export class SketchSession {
 			const paper = paperUnder(book.sketch, book.page, eye, ray)?.paper;
 			const n = paper && unit(cross(paper.right, paper.up));
 			const o = paper && n && onPlane(eye, ray, paper.at, n);
-			if (o && n) return { o, n };
+			if (o && n) return { o, n, up: shot.up as V3 };
 		}
-		if (this.deep && this.lookAir()) {
-			const now = performance.now();
-			const plane =
-				this.on === "note"
-					? this.planes.noteAt(x, y, now)
-					: this.planes.guess(x, y, REACH.pen, now).plane;
-			const o = plane && onPlane(eye, ray, plane.o, plane.n);
-			if (o && plane && Math.abs(dot(unit(ray), plane.n)) > 0.12) return { o, n: plane.n };
-		}
-		const o = onPlane(eye, ray, target, back);
-		return o && { o, n: back };
+		const o = host.met?.(x, y) ?? onPlane(eye, ray, target, back);
+		return o && { o, ...this.draftFaces(x, y) };
 	}
 
 	/** Every part of the hand's line that is done: a step, and its clean shape one more. */
@@ -2345,6 +2411,7 @@ export class SketchSession {
 		this.over = true;
 		this.unhear();
 		this.unhearPen();
+		this.unoffer();
 		this.marks.remove();
 		for (const timer of [this.saidTimer, this.peeks, this.tidyTimer, this.landing])
 			clearTimeout(timer);

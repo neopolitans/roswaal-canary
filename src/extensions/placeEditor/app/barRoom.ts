@@ -93,6 +93,9 @@ interface Kept {
 	fit: WeakMap<Element, { room: number; many: number; tall: number }>;
 }
 
+/** The least the drafting tools stand off the foot: over Show Keys. */
+const FOOT = 62;
+
 /** Everything of a view in its place, once. */
 class Placing {
 	private readonly size: { w: number; h: number };
@@ -298,6 +301,9 @@ class Placing {
 			const how = { side, w: el.offsetWidth, h, from: top, to: top + h, wish: top };
 			return this.stand(el, how, [...bars, round]);
 		});
+		// What is laid over the foot stands on what is there already: the drafting tools (rooms.css).
+		const lowest = Math.min(size.h, ...foot.map(({ y }) => y));
+		this.set(this.view, { "--draft-foot": px(Math.max(FOOT, size.h - lowest + GAP)) });
 		const left = clear("left", 44, 44, [...this.cards, ...open]);
 		// The plane that is drawn on is said at the top, beside the ball or a card that is open.
 		const flat = clear("right", 200, 44, [...this.cards, ...open, ...bars, round]);
@@ -347,7 +353,13 @@ class Watching {
 	stop(): void {
 		this.deaf();
 		this.sizes?.disconnect();
-		for (const name of ["--clear-left", "--clear-right", "--ball-off", "--flat-right"])
+		for (const name of [
+			"--clear-left",
+			"--clear-right",
+			"--ball-off",
+			"--flat-right",
+			"--draft-foot",
+		])
 			this.view.style.removeProperty(name);
 	}
 }

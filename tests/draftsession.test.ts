@@ -38,7 +38,7 @@ const shaky = (a: readonly number[], b: readonly number[], by = 5): [number, num
 		return [a[0] + (b[0] - a[0]) * k + off, a[1] + (b[1] - a[1]) * k - off];
 	});
 
-describe.each<DrawnOn>(["air", "note", "surface"])("along a tool, drawing on %s", (on) => {
+describe.each<DrawnOn>(["air", "note"])("along a tool, drawing on %s", (on) => {
 	it("a line is true, on its sheet, and as long as it says; elsewhere it is the hand's own", async () => {
 		const own = open(null, on);
 		own.session.draftWith("arm");

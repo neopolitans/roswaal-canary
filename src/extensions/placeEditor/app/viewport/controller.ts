@@ -4989,6 +4989,12 @@ export class ViewportController {
 			// What was picked in DataModel is no more what one works on.
 			begins: () => !this.state.beside?.startsWith("layer:") && this.pickBeside(null),
 			goTo: (to) => this.eyeTo(to),
+			met: (x, y) => {
+				const [box, eye] = [canvas.getBoundingClientRect(), this.eye()];
+				const ray = this.rayAt(x - box.left, y - box.top, box);
+				const met = this.metAlong(eye, ray);
+				return met && [0, 1, 2].map((a) => eye[a] + ray[a] * met.t);
+			},
 			visit: (id) => this.goToSketch(id),
 			arrive: () => this.arriving?.(),
 			shuts: () => performance.now() - this.menuShut < 100,

@@ -48,7 +48,7 @@ const STANDS = [
 	".vp-col .vp-box, .vp-near, .vp-shelf, .vp-view-box, .vp-view-card, .vp-gizmo",
 	".mode-panel, .cp:not(.cp--inline), .vp-flat > .vp-chip, .vp-flat > .vp-options-pop",
 	".vp-row > *, .vp-bar, .vp-rail, .vp-stick, .dock .card, .show-keys",
-	".floating-tools > .tool-group, .floating-tools .view-modes",
+	".floating-tools > .tool-group, .floating-tools .view-modes, .draft-tray",
 ].join(", ");
 
 /** In the page: what lies on what. */
@@ -276,6 +276,10 @@ async function look(url, room, size, hand) {
 			await tool("on.paper");
 			await check("Sketch with papers");
 			await tool("on.note");
+		}
+		if (await tool("draft")) {
+			await check("Sketch with a drafting tool out");
+			await tool("draft");
 		}
 		// A line picked in Edit has five tools more.
 		await tool("edit");

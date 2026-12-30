@@ -111,7 +111,7 @@ describe("a tool in the hand", () => {
 		expect([needle.x, needle.y]).toEqual([expect.closeTo(5.2, 9), expect.closeTo(5.2, 9)]);
 		// It is opened to one, and turned to one.
 		expect(
-			dragged(flat("compass"), "open", [0, 0], [3.05, 2], true, to("compass", [[0, 6.21]])).r,
+			dragged(flat("compass"), "open", [4, 0], [0.1, 6.1], true, to("compass", [[0, 6.21]])).r,
 		).toBeCloseTo(6.21, 9);
 		const mark: At = [Math.cos(0.5) * 8, Math.sin(0.5) * 8];
 		const turned = dragged(

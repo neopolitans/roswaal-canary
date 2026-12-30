@@ -12,8 +12,8 @@ import {
 	knob,
 	outOf,
 	type Pose,
-	ROUND,
 	RULER,
+	rimOf,
 	squareSides,
 	whole,
 } from "../../../../core/sketches/drafting.js";
@@ -27,9 +27,10 @@ const [WARM, KNOB, BLUE] = ["#ffd479", "#173a55", "#6cc4dc"];
 /** Draws `seen` with `pen`. `put`: where a place of the sheet is in the picture; null behind the camera. */
 export function drawDraft(
 	pen: CanvasRenderingContext2D,
-	{ kind, pose: t, sheet, lit, grip, start, glass: how, said }: DraftSeen,
+	{ kind, pose: t, sheet, lit, grip, glass: how, said }: DraftSeen,
 	put: (at: At) => readonly [number, number] | null,
 	saidAt: readonly [number, number] | null,
+	from: readonly [number, number] | null,
 ): void {
 	const base = pen.getTransform();
 	/** The way through places in the tool's own measure; false where any of it is behind the camera. */
@@ -167,25 +168,27 @@ export function drawDraft(
 			insideOf(t),
 		);
 		ink();
-		ticks([0, 0], [1, 0], [0, 1], t.slim ? 8 : 6, 0.42);
+		ticks([0, 0], [1, 0], [0, 1], Math.max(2, Math.floor(a * 0.34) * 2), 0.42);
 		ticks([0, 0], [0, 1], [1, 0], Math.floor(b * 0.3) * 2, 0.42);
 		round(turner.at, turner.r, angle(t.a), 0.38);
 	}
 	if (kind === "protractor" && turner) {
-		glass(ring([0, 0], ROUND.r, 0, Math.PI), ring([0, 0], 2.6, 0.5, Math.PI - 0.5));
+		const { r: rim, hand } = rimOf(t);
+		glass(ring([0, 0], rim, 0, Math.PI), ring([0, 0], rim * 0.52, 0.5, Math.PI - 0.5));
 		ink();
 		for (let i = 0; i <= 36; i++) {
 			const a = i * 5 * DEGREE;
-			const [c, s, l] = [Math.cos(a), Math.sin(a), i % 3 ? 4.75 : 4.5];
+			const [c, s, l] = [Math.cos(a), Math.sin(a), i % 3 ? rim - 0.25 : rim - 0.5];
 			pen.lineWidth = i % 3 ? 0.9 : 1.4;
-			line([c * l, s * l], [c * ROUND.r, s * ROUND.r]);
-			if (i % 6 === 0 && i && i < 36) word(`${i * 5}`, [c * 4.1, s * 4.1], a - Math.PI / 2, 0.42);
+			line([c * l, s * l], [c * rim, s * rim]);
+			if (i % 6 === 0 && i && i < 36)
+				word(`${i * 5}`, [c * (rim - 0.9), s * (rim - 0.9)], a - Math.PI / 2, 0.42);
 		}
 		const [c, s] = [Math.cos(t.ray), Math.sin(t.ray)];
 		pen.strokeStyle = WARM;
 		pen.lineWidth = 2.5;
-		line([0, 0], [c * (ROUND.hand - 0.6), s * (ROUND.hand - 0.6)]);
-		round([c * ROUND.hand, s * ROUND.hand], 0.6, angle(t.ray), 0.42);
+		line([0, 0], [c * (hand - 0.6), s * (hand - 0.6)]);
+		round([c * hand, s * hand], 0.6, angle(t.ray), 0.42);
 		round(turner.at, turner.r, angle(t.a), 0.34);
 	}
 	if (kind === "compass") {
@@ -232,7 +235,7 @@ export function drawDraft(
 	for (const { hold, at } of grips(kind, t)) {
 		const own = put(outOf(t, at));
 		// The round ends say how they are turned: a mark by them says that they turn.
-		if (own && hold !== "turn" && hold !== "ray" && hold !== "open")
+		if (own && hold !== "turn" && hold !== "ray")
 			drawGrip(pen, own, hold, ways(put, t, at), grip === hold);
 		else if (own && grip === hold) {
 			pen.strokeStyle = WARM;
@@ -242,7 +245,6 @@ export function drawDraft(
 			pen.stroke();
 		}
 	}
-	const from = start && put(start);
 	if (from) drawStart(pen, from);
 	const name = grip && !said ? GRIP_SAID[grip] : null;
 	const by = name ? grips(kind, t).find(({ hold }) => hold === grip) : null;
@@ -257,9 +259,11 @@ const GRIP_SAID: Readonly<Record<Hold, string>> = {
 	move: "Move",
 	turn: "Turn",
 	ray: "Angle",
-	open: "Open",
+	open: "Radius",
 	long: "Length",
 	high: "Length",
+	big: "Size",
+	tilt: "Lean",
 };
 /** The tool's own ways to the right and up at a place of it, on the page, 1 long. */
 function ways(put: Put, t: Pose, at: At): readonly [Spot, Spot] {
@@ -303,8 +307,25 @@ function drawGrip(
 		arrow([dx, dy]);
 		arrow([-dx, -dy]);
 	};
+	const slant = (k: number): Spot => {
+		const [dx, dy] = [right[0] + up[0] * k, right[1] + up[1] * k];
+		const l = Math.hypot(dx, dy) || 1;
+		return [dx / l, dy / l];
+	};
+	if (hold === "big") return both(slant(1));
+	if (hold === "tilt") {
+		// A sheet, seen as it leans.
+		pen.beginPath();
+		pen.moveTo(x - 7, y + 5);
+		pen.lineTo(x + 3, y + 5);
+		pen.lineTo(x + 7, y - 5);
+		pen.lineTo(x - 3, y - 5);
+		pen.closePath();
+		pen.stroke();
+		return;
+	}
 	if (hold !== "high") both(right);
-	if (hold !== "long") both(up);
+	if (hold !== "long" && hold !== "open") both(up);
 }
 /** Where a line begun now would begin. */
 function drawStart(pen: CanvasRenderingContext2D, [x, y]: Spot): void {

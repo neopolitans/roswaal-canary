@@ -194,9 +194,9 @@ export const SKETCH = actions(
 			keys: [],
 		},
 		draftSnap: {
-			name: "Drafting Tools Snap",
+			name: "Drafting Steps",
 			icon: "vpSnap",
-			words: ["half studs", "15 degrees", "free"],
+			words: ["drafting tools", "half studs", "15 degrees", "drafting snap", "free"],
 			keys: [],
 		},
 		join: {

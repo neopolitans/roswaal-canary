@@ -141,6 +141,8 @@ export class WaterState {
 	/** Whether the waves move, so each frame differs from the last. */
 	moving(): boolean {
 		if (!this.on) return false;
+		// A foam field under way wants a frame for each piece of it.
+		if (this.style() > 0 && this.foam.isMaking) return true;
 		const { size, speed } = this.waves();
 		// A style's foam and lines move with the waves' clock, calm or not.
 		return speed > 0 && (size > 0 || this.style() > 0);

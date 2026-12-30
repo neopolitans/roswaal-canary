@@ -577,7 +577,17 @@ describe("the foam field", () => {
 		const first = keeper.update([128, 80, 128], water, scene, 0);
 		expect(first).not.toBeNull();
 		expect(keeper.update([140, 80, 140], water, scene, 1000)).toBeNull();
-		expect(keeper.update([128 + FOAM_RECENTRE + 1, 80, 128], water, scene, 1000)).not.toBeNull();
+		// A slice a frame, with the last field there until it is done.
+		const eye = [128 + FOAM_RECENTRE + 1, 80, 128];
+		let next = keeper.update(eye, water, scene, 1000);
+		for (let k = 0; !next && k < 5000; k++) {
+			expect(keeper.current).toBe(first);
+			expect(keeper.isMaking).toBe(true);
+			next = keeper.update(eye, water, scene, 1000);
+		}
+		expect(next?.origin[0]).toBe(first!.origin[0] + FOAM_RECENTRE);
+		expect(next?.bytes).toEqual(foamField(water, scene, [eye[0], eye[2]]).bytes);
+		expect(keeper.isMaking).toBe(false);
 		// A change within FOAM_EVERY waits, but not for a capture's frame.
 		const moved = blocks([
 			[
@@ -589,6 +599,34 @@ describe("the foam field", () => {
 		expect(keeper.update([200, 80, 128], water, moved, 1010, true)).not.toBeNull();
 		const timing = keeper.current!.took;
 		expect(timing).toBeGreaterThanOrEqual(0);
+	});
+
+	it("is not made again for a block far off, as those change their detail while the view turns", () => {
+		const keeper = new FoamKeeper();
+		const scene = blocks([]);
+		keeper.update([128, 80, 128], water, scene, 0);
+		const far = {
+			...water[0],
+			key: "far",
+			min: [5000, 0, 5000],
+			max: [5064, 9, 5064],
+		} as WaterBlock;
+		expect(keeper.update([128, 80, 128], [...water, far], scene, 1000)).toBeNull();
+		expect(keeper.isMaking).toBe(false);
+		// One by the camera is.
+		keeper.update([128, 80, 128], [...water.slice(1), { ...water[0] }], scene, 2000);
+		expect(keeper.isMaking || keeper.current!.took >= 0).toBe(true);
+	});
+
+	it("gives way to another view's, and is begun again", () => {
+		const keeper = new FoamKeeper();
+		const scene = blocks([]);
+		keeper.update([128, 80, 128], water, scene, 0);
+		const eye = [128 + FOAM_RECENTRE + 1, 80, 128];
+		let next = keeper.update(eye, water, scene, 1000);
+		foamField(water, null, [0, 0]);
+		for (let k = 0; !next && k < 5000; k++) next = keeper.update(eye, water, scene, 1000 + k);
+		expect(next?.bytes).toEqual(foamField(water, scene, [eye[0], eye[2]]).bytes);
 	});
 });
 

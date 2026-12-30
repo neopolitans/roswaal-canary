@@ -45,8 +45,13 @@
  * shoreline water a voxel wide was foam from edge to edge.
  *
  * Made again as the camera moves FOAM_RECENTRE studs from the field's
- * middle, and as the water's blocks or the parts change, no more than once
- * every FOAM_EVERY milliseconds while they keep changing.
+ * middle, and as the parts, or the water's or the ground's blocks within
+ * it, change, no more than once every FOAM_EVERY milliseconds while they
+ * keep changing. A block far off that changes its detail is no reason:
+ * they do all the while the view turns. It is made a little each frame
+ * (FOAM_SLICE), and the last field stands until it is done: made at one go
+ * it held up a frame for a tenth of a second where many parts stand in the
+ * water.
  */
 
 import type { PlaceScene } from "../../core/scene.js";
@@ -78,6 +83,8 @@ export const DEEP_STUDS = 14;
 export const FOAM_RECENTRE = 64;
 /** The least time between two makings while the water or the parts keep changing, ms. */
 export const FOAM_EVERY = 300;
+/** Milliseconds of a frame a field may take as it is made. */
+export const FOAM_SLICE = 2;
 
 /** Bytes a texel: the foam's distance (signed: see FOAM_IN), the outline's, how deep the water looks, and the room the water has. */
 export const FOAM_TEXEL = 4;
@@ -127,6 +134,34 @@ export function foamField(
 	centre: readonly [number, number],
 	terrain: readonly TerrainBlock[] = NO_GROUND,
 ): FoamField {
+	const job = making(blocks, scene, centre, terrain);
+	for (;;) {
+		const next = job.next();
+		if (next.done) return next.value;
+	}
+}
+
+/** Whether a block is over the field whose first corner is at `ox`, `oz`. */
+const isOver = (
+	b: { min: readonly number[]; max: readonly number[] },
+	ox: number,
+	oz: number,
+): boolean => {
+	const side = N * FOAM_STUDS;
+	return !(b.max[0] < ox || b.min[0] > ox + side || b.max[2] < oz || b.min[2] > oz + side);
+};
+
+/** The arrays a field is made in are all fields' own: whose turn it is with them, by number. */
+let turn = 0;
+
+/** foamField's work, in pieces of a millisecond or a few: after each, somebody else may have the arrays (`turn`). */
+function* making(
+	blocks: readonly WaterBlock[],
+	scene: PlaceScene | null,
+	centre: readonly [number, number],
+	terrain: readonly TerrainBlock[],
+): Generator<void, FoamField, void> {
+	turn++;
 	const start = typeof performance === "undefined" ? 0 : performance.now();
 	const half = (N * FOAM_STUDS) / 2;
 	const ox = Math.round(centre[0] / FOAM_RECENTRE) * FOAM_RECENTRE - half;
@@ -136,31 +171,36 @@ export function foamField(
 	tone.fill(0);
 	const top: Top = { lo: Infinity, hi: -Infinity, x0: N, x1: -1, z0: N, z1: -1 };
 	for (const b of blocks) {
-		if (b.max[0] < ox || b.min[0] > ox + 2 * half || b.max[2] < oz || b.min[2] > oz + 2 * half)
-			continue;
+		if (!isOver(b, ox, oz)) continue;
 		rasterTops(b, ox, oz, top);
+		yield;
 	}
 	smooth.fill(-FOAM_IN);
 	room.fill(0);
 	if (top.lo > top.hi) return finish(ox, oz, start);
 	groundAt.fill(Infinity);
 	for (const b of terrain) {
-		if (b.max[0] < ox || b.min[0] > ox + 2 * half || b.max[2] < oz || b.min[2] > oz + 2 * half)
-			continue;
+		if (!isOver(b, ox, oz)) continue;
 		if (b.max[1] < top.lo - GROUND_LEVEL || b.min[1] > top.hi + GROUND_OVER) continue;
 		groundOver(b, ox, oz, top);
+		yield;
 	}
 	inGround(top);
 	steps(top);
-	smoothShore(top);
-	smoothTone(top);
-	if (scene) addParts(scene, ox, oz, top);
+	yield;
+	yield* smoothShore(top);
+	yield* smoothTone(top);
+	if (scene) yield* addParts(scene, ox, oz, top);
+	yield;
 	roomOf(top);
+	yield;
 	keepNarrow(top);
+	yield;
 	return finish(ox, oz, start);
 }
 
 const NO_GROUND: readonly TerrainBlock[] = [];
+const NO_WATER: readonly WaterBlock[] = [];
 /**
  * A texel with no water, or under the ground: half a texel short of none,
  * as the water's edge lies on average half a texel from its middle. Counted
@@ -339,12 +379,16 @@ const SHAPE: Record<(typeof SCENE_KINDS)[number], 0 | 1 | 2> = {
 	mesh: 0,
 };
 
+/** Texels the parts are asked about between two pieces of the work. */
+const PARTS_AT_ONCE = 60_000;
+
 /** Each solid part the water's top passes through: its distance into the texels round it. */
-function addParts(scene: PlaceScene, ox: number, oz: number, top: Top): void {
+function* addParts(scene: PlaceScene, ox: number, oz: number, top: Top): Generator<void> {
 	const u = [0, 0, 0, 0, 0, 0, 0, 0, 0];
 	const size = [0, 0, 0];
 	const half = [0, 0, 0];
 	const extent = [0, 0, 0];
+	let done = 0;
 	for (const kind of SCENE_KINDS) {
 		const { data, count } = scene.kinds[kind];
 		const shape = SHAPE[kind];
@@ -377,17 +421,27 @@ function addParts(scene: PlaceScene, ox: number, oz: number, top: Top): void {
 			const z0 = Math.max(0, Math.floor((pz - extent[2] - FOAM_REACH - oz) / FOAM_STUDS));
 			const z1 = Math.min(N - 1, Math.floor((pz + extent[2] + FOAM_REACH - oz) / FOAM_STUDS));
 			if (x0 > x1 || z0 > z1) continue;
+			done += (x1 - x0 + 1) * (z1 - z0 + 1);
+			if (done > PARTS_AT_ONCE) {
+				yield;
+				done = 0;
+			}
 			for (let a = 0; a < 3; a++) half[a] = size[a] / 2;
 			const radius = Math.min(size[0], size[1], size[2]) / 2;
 			const round = Math.min(size[1], size[2]) / 2;
 			for (let z = z0; z <= z1; z++) {
 				const wz = oz + (z + 0.5) * FOAM_STUDS - pz;
+				const outZ = Math.max(0, Math.abs(wz) - extent[2]);
 				for (let x = x0; x <= x1; x++) {
 					const k = z * N + x;
 					const h = heights[k];
 					// Only a part the water's top passes through: not one over it, nor one under.
 					if (h === -Infinity || dist[k] <= 0 || h > py + extent[1] || h < py - extent[1]) continue;
 					const wx = ox + (x + 0.5) * FOAM_STUDS - px;
+					// No nearer than its box square to the world is: where something is nearer yet, it is not asked.
+					const outX = Math.max(0, Math.abs(wx) - extent[0]);
+					const far = Math.max(dist[k], smooth[k], sharp[k]);
+					if ((outX * outX + outZ * outZ) * 0.9999 >= far * far) continue;
 					const wy = h - py;
 					const l0 = u[0] * wx + u[1] * wy + u[2] * wz;
 					const l1 = u[3] * wx + u[4] * wy + u[5] * wz;
@@ -422,7 +476,7 @@ function addParts(scene: PlaceScene, ox: number, oz: number, top: Top): void {
  * The shore's distance run out over the water in `dist`, and averaged in
  * `smooth`, over the texels the water is in and those the averages reach.
  */
-function smoothShore(top: Top): void {
+function* smoothShore(top: Top): Generator<void> {
 	const r = SHORE_SMOOTH * 2;
 	const x0 = Math.max(0, top.x0 - r);
 	const x1 = Math.min(N - 1, top.x1 + r);
@@ -433,15 +487,18 @@ function smoothShore(top: Top): void {
 	for (let z = z0; z <= z1; z++)
 		for (let k = z * N + x0; k <= z * N + x1; k++) turned[k] = dist[k] <= 0 ? FOAM_REACH : EDGE;
 	chamfer(dist, x0, x1, z0, z1);
+	yield;
 	chamfer(turned, x0, x1, z0, z1);
 	for (let z = z0; z <= z1; z++)
 		for (let k = z * N + x0; k <= z * N + x1; k++) {
 			smooth[k] = dist[k] <= 0 ? -turned[k] : dist[k];
 			sharp[k] = smooth[k];
 		}
+	yield;
 	for (let pass = 0; pass < 2; pass++) {
 		average(smooth, turned, x0, x1, z0, z1, SHORE_SMOOTH);
 		average(turned, smooth, z0, z1, x0, x1, SHORE_SMOOTH);
+		yield;
 	}
 }
 
@@ -477,7 +534,7 @@ const NARROW = [4, 8];
  * those the averages reach: at half the field's resolution (in `room`'s
  * corner, before the room is worked out), then bilinearly back.
  */
-function smoothTone(top: Top): void {
+function* smoothTone(top: Top): Generator<void> {
 	const r = TONE_SMOOTH * 2 + 1;
 	const h = N / 2;
 	const x0 = Math.max(0, (top.x0 >> 1) - r);
@@ -494,10 +551,12 @@ function smoothTone(top: Top): void {
 	extreme(turned, half, z0, z1, x0, x1, -1, TONE_OPEN);
 	extreme(half, turned, x0, x1, z0, z1, 1, TONE_OPEN);
 	extreme(turned, half, z0, z1, x0, x1, 1, TONE_OPEN);
+	yield;
 	for (let pass = 0; pass < 2; pass++) {
 		average(half, turned, x0, x1, z0, z1, TONE_SMOOTH);
 		average(turned, half, z0, z1, x0, x1, TONE_SMOOTH);
 	}
+	yield;
 	for (let z = 2 * z0; z <= 2 * z1 + 1; z++) {
 		const fz = Math.min(Math.max((z + 0.5) / 2 - 0.5, z0), z1);
 		const hz = Math.min(Math.floor(fz), z1 - 1);
@@ -694,26 +753,46 @@ function average(
 	}
 }
 
+/** Whether the blocks over a field are the very ones they were, though others changed. */
+function sameOver(
+	a: readonly (WaterBlock | TerrainBlock)[],
+	b: readonly (WaterBlock | TerrainBlock)[],
+	[ox, oz]: readonly [number, number],
+): boolean {
+	if (a === b) return true;
+	const was = a.filter((one) => isOver(one, ox, oz));
+	const now = b.filter((one) => isOver(one, ox, oz));
+	if (was.length !== now.length) return false;
+	const had = new Set(was);
+	return now.every((one) => had.has(one));
+}
+
 /**
  * When a view's field is made again: the camera's move, the water's blocks,
- * the parts and the ground it was made from.
+ * the parts and the ground it was made from. It is made a slice a frame.
  */
 export class FoamKeeper {
 	private field: FoamField | null = null;
-	private blocks: readonly WaterBlock[] | null = null;
+	private blocks: readonly WaterBlock[] = NO_WATER;
 	private scene: PlaceScene | null = null;
-	private terrain: readonly TerrainBlock[] | null = null;
+	private terrain: readonly TerrainBlock[] = NO_GROUND;
 	private madeAt = -Infinity;
+	/** The field under way, and its turn with the arrays. */
+	private job: { work: Generator<void, FoamField, void>; turn: number } | null = null;
 
 	/** The field last made, if any. */
 	get current(): FoamField | null {
 		return this.field;
 	}
+	/** Whether one is under way, which wants more frames. */
+	get isMaking(): boolean {
+		return this.job !== null;
+	}
 
 	/**
-	 * A new field for `eye`, where one is due; null where the last still
-	 * stands. `now` in ms; `force` makes one for any change at once (a
-	 * capture's frame).
+	 * A new field for `eye`, where one is due and done; null where the last
+	 * still stands. `now` in ms; `force` makes one for any change at once (a
+	 * capture's frame), as the first is made.
 	 */
 	update(
 		eye: readonly number[],
@@ -725,26 +804,69 @@ export class FoamKeeper {
 	): FoamField | null {
 		const f = this.field;
 		const half = (N * FOAM_STUDS) / 2;
+		const atOnce = force || !f;
+		if (this.job && !atOnce) return this.goOn(now);
 		const moved =
 			!f ||
 			Math.abs(eye[0] - (f.origin[0] + half)) > FOAM_RECENTRE ||
 			Math.abs(eye[2] - (f.origin[1] + half)) > FOAM_RECENTRE;
-		const changed = blocks !== this.blocks || scene !== this.scene || terrain !== this.terrain;
-		if (!moved && !changed) return null;
-		if (!moved && !force && now - this.madeAt < FOAM_EVERY) return null;
+		if (!moved && !this.job) {
+			if (blocks === this.blocks && scene === this.scene && terrain === this.terrain) return null;
+			if (!force && now - this.madeAt < FOAM_EVERY) return null;
+			if (
+				scene === this.scene &&
+				sameOver(this.blocks, blocks, f.origin) &&
+				sameOver(this.terrain, terrain, f.origin)
+			) {
+				this.blocks = blocks;
+				this.terrain = terrain;
+				return null;
+			}
+		}
 		this.blocks = blocks;
 		this.scene = scene;
 		this.terrain = terrain;
 		this.madeAt = now;
-		this.field = foamField(blocks, scene, [eye[0], eye[2]], terrain);
-		return this.field;
+		this.job = null;
+		if (atOnce) {
+			this.field = foamField(blocks, scene, [eye[0], eye[2]], terrain);
+			return this.field;
+		}
+		this.job = { work: making(blocks, scene, [eye[0], eye[2]], terrain), turn: turn + 1 };
+		return this.goOn(now);
+	}
+
+	/** A slice more of the one under way: the field once it is done. */
+	private goOn(now: number): FoamField | null {
+		const { job } = this;
+		if (!job) return null;
+		const clock = () => (typeof performance === "undefined" ? 0 : performance.now());
+		const until = clock() + FOAM_SLICE;
+		let first = true;
+		do {
+			// Another view's took the arrays: this one is begun again when it is next due.
+			if (turn !== job.turn && !(first && turn === job.turn - 1)) {
+				this.job = null;
+				this.blocks = NO_WATER;
+				return null;
+			}
+			first = false;
+			const next = job.work.next();
+			if (next.done) {
+				this.job = null;
+				this.madeAt = now;
+				this.field = next.value;
+				return this.field;
+			}
+		} while (clock() < until);
+		return null;
 	}
 
 	/** Let go: the next update makes one afresh. */
 	drop(): void {
-		this.field = null;
-		this.blocks = null;
+		this.field = this.job = null;
+		this.blocks = NO_WATER;
 		this.scene = null;
-		this.terrain = null;
+		this.terrain = NO_GROUND;
 	}
 }

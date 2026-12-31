@@ -33,7 +33,7 @@ export interface Pose {
 	r: number;
 	/** The right angle with two sides alike, or the one of 30 and 60 degrees. */
 	slim: boolean;
-	/** The angle between the arm's two rulers, from shut to one straight line. */
+	/** The angle from the arm's first ruler to its second, all the way round. */
 	swing: number;
 	/** The protractor all the way round, and not half of it. */
 	full: boolean;
@@ -178,7 +178,11 @@ export function knob(kind: DraftKind, t: Pose): { at: At; r: number } | null {
 	if (kind === "arm") {
 		// Out of the corner, midway between its rulers.
 		const a = t.swing / 2 + Math.PI;
-		return { at: [Math.cos(a) * HEAD, Math.sin(a) * HEAD], r: 1.6 };
+		// Where there is little room between their backs it is further out, and lies on neither.
+		const half = Math.max(0.05, Math.PI - t.swing / 2);
+		const clear = t.swing > Math.PI ? Math.min(7, (ARM.wide + 1.1) / Math.sin(half)) : 0;
+		const off = Math.max(HEAD, clear);
+		return { at: [Math.cos(a) * off, Math.sin(a) * off], r: 1.6 };
 	}
 	if (kind === "ruler") return { at: [t.long - 0.9, RULER.wide / 2], r: 0.62 };
 	if (kind === "square") return { at: [squareSides(t)[0] * 0.68, 0.75], r: 0.55 };
@@ -439,7 +443,7 @@ export function dragged(
 			const turn = by - Math.round(by / TURN) * TURN;
 			const second = was.a + was.swing;
 			const to = hold === "swingB" ? was.swing + turn : was.swing - turn;
-			const swing = Math.max(0, Math.min(Math.PI, turnOf(to, snap)));
+			const swing = whole(turnOf(to, snap));
 			return hold === "swingB" ? { ...was, swing } : { ...was, swing, a: whole(second - swing) };
 		}
 		case "long":

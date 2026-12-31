@@ -23,7 +23,7 @@ import {
 } from "../../../../core/sketches/drafting.js";
 import type { Dragged, Grip } from "../shapes/grips.js";
 import { partPlaces, type Target } from "../shapes/picking.js";
-import { add, dot, length, scaled, sub, unit, type V3 } from "../shapes/strokes.js";
+import { add, cross, dot, length, scaled, sub, unit, type V3 } from "../shapes/strokes.js";
 import type { DraftSheet } from "./draft.js";
 
 export type DraftMode = "move" | "turn" | "size";
@@ -110,8 +110,15 @@ export function draftTurned(
 	const turned = (d: V3): V3 =>
 		target.own.reduce<V3>((sum, axis, i) => add(sum, ways[i], dot(d, axis)), [0, 0, 0]);
 	const o = add(target.at, turned(sub(sheet.o, target.at)));
-	const next = { x: unit(turned(x)), y: unit(turned(y)), n: unit(turned(n)) };
-	return { pose, sheet: { ...sheet, ...next, o } };
+	// Square to each other to the last digit: a turn is made from the last one, and what is off in it would be twice as much in the next.
+	const out = unit(turned(n));
+	const right = turned(x);
+	const along = unit(add(right, out, -dot(right, out)));
+	const up = unit(cross(out, along));
+	return {
+		pose,
+		sheet: { ...sheet, x: along, y: dot(up, turned(y)) < 0 ? scaled(up, -1) : up, n: out, o },
+	};
 }
 
 /** How it lies once a handle has gone `to`, from how it lay when that was taken. `snap`: its marks and its lengths stay plain numbers. */

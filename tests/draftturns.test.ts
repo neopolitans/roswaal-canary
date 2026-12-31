@@ -25,6 +25,7 @@ import {
 	sub,
 	type V3,
 } from "../src/extensions/placeEditor/app/shapes/strokes.js";
+import { draftTarget } from "../src/extensions/placeEditor/app/sketches/draftHandles.js";
 import { draw, linesOf, open, type Sketching } from "./sketching.js";
 
 const RAD = Math.PI / 180;
@@ -57,12 +58,18 @@ describe("the arm's rulers", () => {
 		// The second is where it was.
 		expect(first.a + first.swing).toBeCloseTo(t.a + t.swing, 9);
 		expect(dragged(t, "swingB", b, round(t, b, -43), false).swing / RAD).toBeCloseTo(47, 9);
-		// From shut to one straight line.
-		expect(dragged(t, "swingB", b, round(t, b, 140), true).swing).toBeCloseTo(Math.PI, 9);
-		expect(dragged(t, "swingB", b, round(t, b, -130), true).swing).toBe(0);
+		// All the way round, and nowhere does it leap.
+		let last = t.swing / RAD;
+		for (let by = -5; by >= -350; by -= 5) {
+			const now = dragged(t, "swingB", b, round(t, b, by), true).swing / RAD;
+			const step = Math.abs(now - last);
+			expect(Math.min(step, 360 - step), `${by}`).toBeLessThan(15.01);
+			last = now;
+		}
+		expect(dragged(t, "swingB", b, round(t, b, 140), true).swing / RAD).toBeCloseTo(225, 9);
 	});
 	it("have every grip where it is drawn, are taken by their bodies, and say a line's angle", () => {
-		for (const swing of [30, 60, 120, 180]) {
+		for (const swing of [30, 60, 120, 180, 240, 300]) {
 			const t = arm({ swing: swing * RAD, big: 1.5 });
 			for (const { hold, at } of grips("arm", t))
 				expect(pieceAt("arm", t, outOf(t, at), 0.4), `${swing} ${hold}`).toBe(hold);
@@ -122,31 +129,96 @@ describe("in Sketch", () => {
 		own = open(null, "air");
 		own.session.draftWith("arm");
 		const was = own.session.draft.step();
-		for (const to of [
-			[20, 0, 0],
-			[20, -35, 0],
-			[20, -35, 50],
-			[-60, 120, -170],
-		] as const) {
-			own.session.draftTurn(to);
-			const turned = own.session.getState().draft?.turned ?? [];
-			turned.forEach((v, i) => expect(v, `${to}`).toBeCloseTo(to[i], 1));
-			const r = rotationOf(to);
-			axesOf().forEach((axis, i) =>
-				expect(length(sub(axis, [r[i], r[3 + i], r[6 + i]]))).toBeLessThan(1e-6),
-			);
-		}
+		const place = () => {
+			const { kind, pose, sheet } = seen();
+			return draftTarget(kind, pose, sheet).at;
+		};
+		const first = place();
+		const [x, y, z] = own.session.getState().draft?.turned ?? [0, 0, 0];
+		// As a slider goes, in hundreds of small steps: only the one number, and it stays where it is.
+		for (let v = -180; v <= 180; v++) own.session.draftTurn(1, v);
+		for (let v = 180; v >= 20; v--) own.session.draftTurn(1, v);
+		const turned = own.session.getState().draft?.turned ?? [];
+		[x, 20, z].forEach((v, i) => expect(turned[i]).toBeCloseTo(v, 2));
+		expect(length(sub(place(), first))).toBeLessThan(1e-6);
+		const r = rotationOf([x, 20, z]);
+		axesOf().forEach((axis, i) =>
+			expect(length(sub(axis, [r[i], r[3 + i], r[6 + i]]))).toBeLessThan(1e-4),
+		);
+		expect(y).not.toBeCloseTo(20, 0);
 		own.session.draftTurned();
 		own.session.step("undo");
 		expect(own.session.draft.isMoved(was)).toBe(false);
+	});
+	it("Undo and Redo are offered for a tool that was moved, where nothing is drawn", () => {
+		own = open(null, "air");
+		own.session.draftWith("arm");
+		expect(own.session.getState().canUndo).toBe(false);
+		own.session.draftTurn(1, 40);
+		own.session.draftTurned();
+		expect(own.session.getState().canUndo).toBe(true);
+		own.session.step("undo");
+		expect([own.session.getState().canUndo, own.session.getState().canRedo]).toEqual([false, true]);
+	});
+	it("turned again and again, one turn after another, it is as square and as near as at first", () => {
+		own = open(null, "air");
+		own.session.draftWith("arm");
+		const at = () => {
+			const { kind, pose, sheet } = seen();
+			return draftTarget(kind, pose, sheet).at;
+		};
+		const first = at();
+		const { size } = seen().sheet;
+		for (let i = 0; i < 300; i++) {
+			own.session.draftTurn((i % 3) as 0 | 1 | 2, ((i * 37) % 170) - 85);
+			own.session.draftTurned();
+		}
+		const [x, y, n] = axesOf();
+		for (const [a, b] of [
+			[x, y],
+			[x, n],
+			[y, n],
+		])
+			expect(Math.abs(dot(a, b))).toBeLessThan(1e-12);
+		for (const one of [x, y, n]) expect(length(one)).toBeCloseTo(1, 12);
+		expect(length(sub(at(), first))).toBeLessThan(size * 1e-3);
+	});
+	it("one line goes all the way round the full protractor", async () => {
+		own = open(null, "air");
+		own.session.draftSet({ handles: "none" });
+		own.session.draftWith("protractor");
+		own.session.draftWith("protractor");
+		const { sheet, pose } = seen();
+		const page = (a: number): [number, number] => {
+			const [u, v] = outOf(pose, [Math.cos(a * RAD) * 5.3, Math.sin(a * RAD) * 5.3]);
+			return own.session["pageOf"](
+				add(add(sheet.o, sheet.x, u * sheet.size), sheet.y, v * sheet.size),
+			) as [number, number];
+		};
+		await draw(
+			own,
+			Array.from({ length: 116 }, (_, i) => page(20 + i * 3)),
+		);
+		const [line] = linesOf(own);
+		const angles = Array.from({ length: line.points.length / 5 }, (_, i) => {
+			const p: V3 = [line.points[i * 5], line.points[i * 5 + 1], line.points[i * 5 + 2]];
+			const d = sub(
+				p,
+				add(add(sheet.o, sheet.x, pose.x * sheet.size), sheet.y, pose.y * sheet.size),
+			);
+			const [u, v] = [dot(d, sheet.x) / sheet.size, dot(d, sheet.y) / sheet.size];
+			expect(Math.hypot(u, v)).toBeCloseTo(5, 1);
+			return Math.floor(((((Math.atan2(v, u) / RAD) % 360) + 360) % 360) / 45);
+		});
+		expect(new Set(angles).size).toBe(8);
 	});
 	it("Z alone is its own degrees, and its sheet stays", () => {
 		own = open(null, "air");
 		own.session.draftLies("facing");
 		own.session.draftWith("ruler");
 		const { sheet, pose } = seen();
-		const [x, y, z] = own.session.getState().draft?.turned ?? [0, 0, 0];
-		own.session.draftTurn([x, y, z + 30]);
+		const z = own.session.getState().draft?.turned?.[2] ?? 0;
+		own.session.draftTurn(2, z + 30);
 		expect(seen().sheet).toBe(sheet);
 		expect((seen().pose.a - pose.a) / RAD).toBeCloseTo(30, 1);
 		own.session.draftTurned();

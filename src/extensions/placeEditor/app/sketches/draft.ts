@@ -35,6 +35,7 @@ import {
 	runTo,
 	sizeFor,
 	startOf,
+	whole,
 } from "../../../../core/sketches/drafting.js";
 import { meeting, offEdge, placeOf } from "../../../../core/sketches/goesOn.js";
 import {
@@ -357,7 +358,7 @@ export class Draft {
 		if (!target) return null;
 		const [x, y, n] = target.own;
 		const at = orientationOf([x[0], y[0], n[0], x[1], y[1], n[1], x[2], y[2], n[2]]);
-		return at.map((v) => Math.round(v * 100) / 100 + 0) as [number, number, number];
+		return at.map((v) => Math.round(v * 1000) / 1000 + 0) as [number, number, number];
 	}
 	/** Turned so, about where its handles are. Within its sheet it is its own degrees that change. */
 	turnTo(to: readonly [number, number, number]): void {
@@ -375,7 +376,7 @@ export class Draft {
 	}
 	/** The arm's rulers at an angle to each other, in degrees: the second goes, and the first stays. */
 	swingTo(degrees: number): void {
-		const swing = (Math.max(0, Math.min(180, degrees)) * Math.PI) / 180;
+		const swing = whole((degrees * Math.PI) / 180);
 		this.poses.arm = { ...this.poses.arm, swing };
 	}
 	get swing(): number {

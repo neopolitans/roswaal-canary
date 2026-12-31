@@ -190,18 +190,14 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 									// Past a quarter over, the other two say it: as in Orientation.
 									{...(i === 0 ? OVER : ANGLE)}
 									value={draft.turned?.[i] ?? 0}
-									onChange={(v) => {
-										const to = [...(draft.turned ?? [0, 0, 0])] as [number, number, number];
-										to[i] = v;
-										session.draftTurn(to);
-									}}
+									onChange={(v) => session.draftTurn(i as 0 | 1 | 2, v)}
 									onEnd={() => session.draftTurned()}
 								/>
 							))}
 							{own === "arm" && (
 								<SettingRow
 									label="Between rulers"
-									{...{ ...ANGLE, min: 0, limits: [0, 180] as const }}
+									{...{ ...ANGLE, min: 0, max: 360, limits: [0, 360] as const }}
 									value={draft.swing}
 									onChange={(v) => session.draftSwing(v)}
 									onEnd={() => session.draftTurned()}

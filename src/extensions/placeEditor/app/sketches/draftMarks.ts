@@ -181,14 +181,25 @@ export function drawDraft(
 		// The one ruler, the other, and round the corner they swing about.
 		const from = Math.atan2(out[1], out[0]);
 		const back = whole(-Math.PI / 2 - from);
-		glass([
-			...([[t.long, 0], [0, 0], onSecond(t, t.high, 0), onSecond(t, t.high, w)] as const),
-			...Array.from({ length: 13 }, (_, i): At => {
-				const a = from + (back * i) / 12;
-				return [Math.cos(a) * w, Math.sin(a) * w];
-			}),
-			[t.long, -w],
-		]);
+		if (t.swing <= Math.PI)
+			glass([
+				...([[t.long, 0], [0, 0], onSecond(t, t.high, 0), onSecond(t, t.high, w)] as const),
+				...Array.from({ length: 13 }, (_, i): At => {
+					const a = from + (back * i) / 12;
+					return [Math.cos(a) * w, Math.sin(a) * w];
+				}),
+				[t.long, -w],
+			]);
+		else {
+			// Past one straight line they lie over each other.
+			glass([
+				[0, 0],
+				[t.long, 0],
+				[t.long, -w],
+				[0, -w],
+			]);
+			glass([[0, 0], onSecond(t, t.high, 0), onSecond(t, t.high, w), onSecond(t, 0, w)]);
+		}
 		ink();
 		ticks([0, 0], [1, 0], [0, -1], t.long);
 		ticks([0, 0], along, out, t.high);
@@ -306,7 +317,7 @@ export function drawDraft(
 		pen.lineWidth = 3;
 		pen.lineCap = "round";
 		if ("round" in lit) {
-			if (path(ring([0, 0], lit.round, lit.lo ?? 0, lit.hi ?? Math.PI))) pen.stroke();
+			if (path(ring([0, 0], lit.round, lit.lo ?? 0, lit.hi ?? Math.PI * 2))) pen.stroke();
 		} else
 			line(
 				[lit.o[0] + lit.d[0] * lit.lo, lit.o[1] + lit.d[1] * lit.lo],

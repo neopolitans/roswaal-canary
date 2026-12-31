@@ -543,8 +543,11 @@ export class SketchSession {
 			joins: this.planes.joins,
 			looking: hands.look,
 			keys: this.keys,
-			canUndo: book.canUndo || !!this.host.place?.next("undo"),
-			canRedo: book.canRedo || !!this.host.place?.next("redo"),
+			canUndo: book.canUndo || this.draftPast.length > 0 || !!this.host.place?.next("undo"),
+			canRedo:
+				book.canRedo ||
+				undoneSince(this.draftBack, book.worked).length > 0 ||
+				!!this.host.place?.next("redo"),
 			penSeen: hands.pen,
 			hand: this.hand,
 			pen,
@@ -1077,13 +1080,25 @@ export class SketchSession {
 		this.draft.set(ways);
 		this.changed();
 	}
-	/** The tool in hand turned to `to`, in degrees about X, Y and Z; and the arm's rulers at an angle. One step until the hand is off it. */
-	draftTurn(to: readonly [number, number, number]): void {
-		this.draftWas ??= this.draft.step();
-		this.draft.turnTo(to);
+	/**
+	 * The tool in hand turned to so many degrees about one of X, Y and Z; and
+	 * the arm's rulers at an angle. One step until the hand is off it, and each
+	 * time from how it lay as that began: the other two stay what they were.
+	 */
+	draftTurn(axis: 0 | 1 | 2, degrees: number): void {
+		const { draft } = this;
+		if (!this.draftWas) {
+			this.draftWas = draft.step();
+			this.draftTurnedAt = draft.turned;
+		}
+		const at = this.draftTurnedAt;
+		if (!at) return;
+		draft.goTo(this.draftWas);
+		draft.turnTo([0, 1, 2].map((i) => (i === axis ? degrees : at[i])) as [number, number, number]);
 		this.draftHandles();
 		this.tell();
 	}
+	private draftTurnedAt: readonly [number, number, number] | null = null;
 	draftSwing(degrees: number): void {
 		this.draftWas ??= this.draft.step();
 		this.draft.swingTo(degrees);

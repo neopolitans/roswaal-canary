@@ -410,6 +410,20 @@ export function pieceAt(kind: DraftKind, t: Pose, at: At, reach: number): Hold |
 	return !edgeAt(kind, t, at, reach * 0.6) && inside(kind, t, own) ? "move" : null;
 }
 
+/**
+ * The arm's rulers are square to each other, or open as far as one straight
+ * line, and what is between: closer they lie over each other, and past
+ * straight it is the same angle from the other side (May, 31 Dec 2026).
+ */
+export const SWING = { least: Math.PI / 2, most: Math.PI };
+/** `a` within that; from outside it, the end that is nearer. */
+export function swingOf(a: number): number {
+	const middle = (SWING.least + SWING.most) / 2;
+	const off = a - middle;
+	const near = middle + off - Math.round(off / TURN) * TURN;
+	return Math.max(SWING.least, Math.min(SWING.most, near));
+}
+
 /** `t` once its piece `hold`, taken at `from` as it lay in `was`, is at `at`. Near a mark it is laid on that, within `reach`; `snap` says whether it goes by halves and by 15 degrees. */
 export function dragged(
 	was: Pose,
@@ -430,8 +444,9 @@ export function dragged(
 		}
 		case "turn": {
 			const a = was.a + angle(at) - angle(from);
-			const met = to && turnedTo(to.kind, { ...was, a }, to.marks, to.reach);
-			return { ...was, a: whole(met ?? turnOf(a, snap)) };
+			// By steps it is steps alone: with a mark between two of them it went to and fro.
+			const met = !snap && to && turnedTo(to.kind, { ...was, a }, to.marks, to.reach);
+			return { ...was, a: whole(typeof met === "number" ? met : turnOf(a, snap)) };
 		}
 		case "ray": {
 			if (was.full) return { ...was, ray: whole(turnOf(Math.atan2(y, x), snap)) };
@@ -445,7 +460,7 @@ export function dragged(
 			const turn = by - Math.round(by / TURN) * TURN;
 			const second = was.a + was.swing;
 			const to = hold === "swingB" ? was.swing + turn : was.swing - turn;
-			const swing = whole(turnOf(to, snap));
+			const swing = swingOf(turnOf(swingOf(to), snap));
 			return hold === "swingB" ? { ...was, swing } : { ...was, swing, a: whole(second - swing) };
 		}
 		case "long":
@@ -494,6 +509,8 @@ function laidOn(kind: DraftKind, t: Pose, marks: Marks, reach: number): Pose | n
 				by(outOf(t, [edge.o[0] + edge.d[0] * s, edge.o[1] + edge.d[1] * s]), one, off * t.big);
 	return best;
 }
+/** No mark turns a tool by more than this: a leap is not what a hand did. */
+const NEAR_TURN = 2 * DEGREE;
 /** The angle at which an edge that goes out from its corner is through a mark, near the one it has. */
 function turnedTo(kind: DraftKind, t: Pose, marks: Marks, reach: number): number | null {
 	const ways = kind === "arm" ? [0, t.swing] : kind === "square" ? [0, Math.PI / 2] : [0];
@@ -506,7 +523,8 @@ function turnedTo(kind: DraftKind, t: Pose, marks: Marks, reach: number): number
 		for (const way of ways) {
 			const by = Math.atan2(y, x) - way;
 			const turn = by - Math.round(by / TURN) * TURN;
-			if (Math.abs(turn) * off < least) [best, least] = [t.a + turn, Math.abs(turn) * off];
+			if (Math.abs(turn) < NEAR_TURN && Math.abs(turn) * off < least)
+				[best, least] = [t.a + turn, Math.abs(turn) * off];
 		}
 	}
 	return best;

@@ -25,10 +25,13 @@ import {
 	sub,
 	type V3,
 } from "../src/extensions/placeEditor/app/shapes/strokes.js";
-import { draftTarget } from "../src/extensions/placeEditor/app/sketches/draftHandles.js";
+import type { DraftSeen } from "../src/extensions/placeEditor/app/sketches/draft.js";
+import { middleOf, placeOn } from "../src/extensions/placeEditor/app/sketches/draftHandles.js";
 import { draw, linesOf, open, type Sketching } from "./sketching.js";
 
 const RAD = Math.PI / 180;
+const middleIn = ({ kind, pose, sheet }: Pick<DraftSeen, "kind" | "pose" | "sheet">): V3 =>
+	placeOn(sheet, middleOf(kind, pose));
 const arm = (more: Partial<Pose> = {}): Pose => ({ ...POSES.arm, x: 2, y: 1, ...more });
 const gripOf = (t: Pose, hold: Hold): At => {
 	const own = grips("arm", t).find((one) => one.hold === hold);
@@ -49,24 +52,27 @@ describe("the arm's rulers", () => {
 	it("swing one by one about the corner, by fifteens, and the other stays", () => {
 		const t = arm({ a: 0.3 });
 		const b = gripOf(t, "swingB");
-		const second = dragged(t, "swingB", b, round(t, b, -43), true);
-		expect(second.swing / RAD).toBeCloseTo(45, 9);
+		const second = dragged(t, "swingB", b, round(t, b, 43), 15);
+		expect(second.swing / RAD).toBeCloseTo(135, 9);
 		expect(second.a).toBe(0.3);
 		const a = gripOf(t, "swingA");
-		const first = dragged(t, "swingA", a, round(t, a, 31), true);
-		expect(first.swing / RAD).toBeCloseTo(60, 9);
+		const first = dragged(t, "swingA", a, round(t, a, -31), 15);
+		expect(first.swing / RAD).toBeCloseTo(120, 9);
 		// The second is where it was.
-		expect(first.a + first.swing).toBeCloseTo(t.a + t.swing, 9);
-		expect(dragged(t, "swingB", b, round(t, b, -43), false).swing / RAD).toBeCloseTo(47, 9);
-		// All the way round, and nowhere does it leap.
-		let last = t.swing / RAD;
-		for (let by = -5; by >= -350; by -= 5) {
-			const now = dragged(t, "swingB", b, round(t, b, by), true).swing / RAD;
-			const step = Math.abs(now - last);
-			expect(Math.min(step, 360 - step), `${by}`).toBeLessThan(15.01);
-			last = now;
+		expect(Math.cos(first.a + first.swing - t.a - t.swing)).toBeCloseTo(1, 12);
+		expect(dragged(t, "swingB", b, round(t, b, 43), 0).swing / RAD).toBeCloseTo(133, 9);
+	});
+	it("go from square to straight and no further: past that they lay over each other", () => {
+		const t = arm({ a: 0.3 });
+		const b = gripOf(t, "swingB");
+		const at = (by: number) => dragged(t, "swingB", b, round(t, b, by), 15).swing / RAD;
+		for (let by = -100; by <= 200; by += 5) {
+			expect(at(by), `${by}`).toBeGreaterThan(90 - 1e-9);
+			expect(at(by), `${by}`).toBeLessThan(180 + 1e-9);
 		}
-		expect(dragged(t, "swingB", b, round(t, b, 140), true).swing / RAD).toBeCloseTo(225, 9);
+		expect([at(-40), at(-100), at(90), at(130), at(200)].map(Math.round)).toEqual([
+			90, 90, 180, 180, 180,
+		]);
 	});
 	it("have every grip where it is drawn, are taken by their bodies, and say a line's angle", () => {
 		for (const swing of [30, 60, 120, 180, 240, 300]) {
@@ -125,14 +131,11 @@ describe("in Sketch", () => {
 			add(sheet.x.map((q) => q * u) as unknown as V3, sheet.y, v);
 		return [mix(c, s), mix(-s, c), sheet.n];
 	};
-	it("a tool is turned by X, Y and Z as a part is, about where its handles are, in one step", () => {
+	it("a tool is turned by X, Y and Z as a part is, on the spot, in one step", () => {
 		own = open(null, "air");
 		own.session.draftWith("arm");
 		const was = own.session.draft.step();
-		const place = () => {
-			const { kind, pose, sheet } = seen();
-			return draftTarget(kind, pose, sheet).at;
-		};
+		const place = () => middleIn(seen());
 		const first = place();
 		const [x, y, z] = own.session.getState().draft?.turned ?? [0, 0, 0];
 		// As a slider goes, in hundreds of small steps: only the one number, and it stays where it is.
@@ -163,10 +166,7 @@ describe("in Sketch", () => {
 	it("turned again and again, one turn after another, it is as square and as near as at first", () => {
 		own = open(null, "air");
 		own.session.draftWith("arm");
-		const at = () => {
-			const { kind, pose, sheet } = seen();
-			return draftTarget(kind, pose, sheet).at;
-		};
+		const at = () => middleIn(seen());
 		const first = at();
 		const { size } = seen().sheet;
 		for (let i = 0; i < 300; i++) {
@@ -227,7 +227,7 @@ describe("in Sketch", () => {
 		own = open(null, "air");
 		own.session.draftSet({ handles: "none" });
 		own.session.draftWith("arm");
-		own.session.draftSwing(60);
+		own.session.draftSwing(120);
 		own.session.draftTurned();
 		const { sheet, pose } = seen();
 		const page = (at: At): [number, number] => {

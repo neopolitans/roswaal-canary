@@ -406,6 +406,8 @@ const DEG = 180 / Math.PI;
 /** Studio's Orientation: a rotation, row-major, as degrees about X, Y and Z, applied Y, X, Z. */
 export function orientationOf(r: readonly number[]): number[] {
 	const rx = Math.asin(Math.max(-1, Math.min(1, -r[5])));
+	// Straight up or down, Y and Z are one turn, and neither can be read as elsewhere: all of it is Y's.
+	if (Math.hypot(r[2], r[8]) < 1e-6) return [rx * DEG, Math.atan2(-r[6], r[0]) * DEG, 0];
 	const ry = Math.atan2(r[2], r[8]);
 	const rz = Math.atan2(r[3], r[4]);
 	return [rx * DEG, ry * DEG, rz * DEG];

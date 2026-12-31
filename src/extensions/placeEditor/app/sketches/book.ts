@@ -368,11 +368,15 @@ export class SketchBook {
 		return this.redos.length > 0;
 	}
 
-	/** When the step that `which` would take was done, or undone. */
 	/** When something new was last done, in the place or in any of its sketches. */
 	get worked(): number {
 		return this.line.worked;
 	}
+	/** Something new was done beside it, on the same line of steps. */
+	work(at?: number): void {
+		this.line.work(at);
+	}
+	/** When the step that `which` would take was done, or undone. */
 	steppedAt(which: "undo" | "redo"): number {
 		this.commit();
 		return steppedAt((which === "undo" ? this.undos : this.redos).at(-1));

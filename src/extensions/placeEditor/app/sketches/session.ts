@@ -219,6 +219,8 @@ export interface SketchState {
 		swing: number;
 		/** It is its second form. */
 		second: boolean;
+		/** The protractor is all the way round, whichever is in hand. */
+		full: boolean;
 	} | null;
 	on: DrawnOn;
 	tool: SketchTool;
@@ -527,6 +529,7 @@ export class SketchSession {
 				turned: this.draft.turned,
 				swing: this.draft.swing,
 				second: this.draft.isSecond(kind),
+				full: this.draft.isSecond("protractor"),
 			},
 			on: this.on,
 			tool: this.tool,
@@ -723,10 +726,12 @@ export class SketchSession {
 		this.tidied = null;
 		if (book.hidden) book.hide(false);
 		if (this.tool === "rub") return this.rubFrom(e);
-		this.draftWas = this.draft.step();
+		const lay = this.draft.step();
 		const draft = this.draft.press(
 			...([e.clientX, e.clientY, e.pointerType === "touch", this.isOther(e)] as const),
 		);
+		// Only what is held has a step to go back to: a line left its own here, and the next turn by numbers began from before that line.
+		this.draftWas = this.draft.isHeld ? lay : null;
 		if (draft) this.draftHandles();
 		if (draft === "held") {
 			// Which of them it is, the bar says.
@@ -989,6 +994,8 @@ export class SketchSession {
 		if (!was || !this.draft.ways.undoes || !this.draft.isMoved(was)) return;
 		this.draftPast = [...this.draftPast.slice(1 - DRAFT_STEPS), stepped(was)];
 		this.draftBack = [];
+		// New work, as a line is: there is nothing to redo from before it, in any history.
+		this.book.work(steppedAt(this.draftPast.at(-1)));
 	}
 	/** Undo or Redo for the tools, where one of theirs was done last. `after`: when the last of all else was. */
 	private stepDraft(which: "undo" | "redo", after: number): boolean {
@@ -1029,7 +1036,6 @@ export class SketchSession {
 			const deep = Math.max(0.1, dot(sub(flat.o, shot.eye), shot.forward));
 			draft.lay(kind, flat, flat.up, 2 * shot.tan * deep);
 		}
-		this.draftSeen();
 		this.guided = null;
 		this.changed();
 	}
@@ -1041,7 +1047,6 @@ export class SketchSession {
 		const was = this.draft.step();
 		const deep = Math.max(0.1, dot(sub(flat.o, shot.eye), shot.forward));
 		this.draft.bring(flat, flat.up, 2 * shot.tan * deep);
-		this.draftSeen();
 		this.draftStepped(was);
 		this.changed();
 	}
@@ -1066,7 +1071,6 @@ export class SketchSession {
 		this.draft.push(FAR_STEP ** steps);
 		this.draft.letGo();
 		this.draftStepped(was);
-		this.draftSeen();
 		this.draftHandles();
 	}
 	draftAway(): void {
@@ -1134,7 +1138,6 @@ export class SketchSession {
 	}
 	private draftLetGo(): void {
 		this.draft.letGo();
-		if (this.draftWas && this.draft.isMoved(this.draftWas)) this.draftSeen();
 		this.draftStepped(this.draftWas);
 		this.draftWas = null;
 		this.draftHandles();
@@ -1142,21 +1145,17 @@ export class SketchSession {
 		this.untold = true;
 		this.host.redrawLine();
 	}
-	/** The view one had of each tool as it was put where it is. */
-	private readonly draftFrom = new Map<DraftKind, DrawnFrom>();
-	private draftSeen(): void {
-		const { kind } = this.draft;
-		const from = this.host.from?.();
-		if (kind && from) this.draftFrom.set(kind, from);
-	}
-	/** Back to that, for the one in hand. */
+	/**
+	 * The camera square to the one in hand and before it, as if it were just
+	 * laid there. It was the view one had as it was put there, and with each
+	 * move of a tool that was another (May, 31 Dec 2026).
+	 */
 	draftLook(): void {
-		const { host } = this;
-		const { kind } = this.draft;
-		const draftFrom = kind && this.draftFrom.get(kind);
-		if (!draftFrom) return;
-		if (this.square) this.square = null;
-		void host.goTo?.(draftFrom);
+		const { host, draft } = this;
+		const [shot, sheet] = [host.shot(), draft.sheetRound(OVERLAID)];
+		if (!sheet || !shot) return;
+		this.square = null;
+		host.fly(squareTo(sheet, shot, [1, 1]));
 		this.tell();
 	}
 	/** Lines along a tool, and all others while one is out, lie on what is there behind it. */
@@ -1169,12 +1168,12 @@ export class SketchSession {
 		const was = this.draft.step();
 		this.draft.set({ lies });
 		const { place } = this.draft;
-		// It is where the camera is, and not only turned to it.
-		if (place && lies === "overlay" && this.on !== "paper") return this.draftHere();
+		// Where those three are is what they are: before the camera, or where what is seen is.
+		const goes = lies === "overlay" || lies === "facing" || lies === "surface";
+		if (place && goes && this.on !== "paper") return this.draftHere();
 		if (place && this.on !== "paper") {
 			const { n, up } = this.draftFaces(...this.pageOf(place));
 			this.draft.reface(n, up);
-			this.draftSeen();
 			this.draftStepped(was);
 		}
 		this.changed();
@@ -2060,6 +2059,7 @@ export class SketchSession {
 		if (this.tool === "edit" && this.editing.line) return this.editSet(patch);
 		const { kind } = this;
 		if (patch.colour) this.chosen = true;
+		if (patch.size) this.hands.stays();
 		this.pencils = { ...this.pencils, [kind]: { ...this.pencil, ...patch, kind } };
 		this.tell();
 		if (this.hovered) this.host.redrawLine();

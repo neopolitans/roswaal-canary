@@ -131,7 +131,10 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 						title={`${name}. ${title}`}
 						onClick={() => session.draftWith(kind)}
 					>
-						<Icon name={icon} size={22} />
+						<Icon
+							name={kind === "protractor" && draft.full ? "draftProtractorFull" : icon}
+							size={22}
+						/>
 					</button>
 				))}
 			</span>
@@ -173,7 +176,7 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 					<Icon name="vpCapture" size={18} />
 					My View
 				</Press>
-				<Press title="Takes you to where you put the tool from" onClick={() => session.draftLook()}>
+				<Press title="Takes you square before the tool in hand" onClick={() => session.draftLook()}>
 					<Icon name="vpRiseCamera" size={18} />
 					Its View
 				</Press>
@@ -215,7 +218,7 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 							{own === "arm" && (
 								<SettingRow
 									label="Between rulers"
-									{...{ ...ANGLE, min: 0, max: 360, limits: [0, 360] as const }}
+									{...{ ...ANGLE, min: 90, max: 180, limits: [90, 180] as const }}
 									value={draft.swing}
 									onChange={(v) => session.draftSwing(v)}
 									onEnd={() => session.draftTurned()}

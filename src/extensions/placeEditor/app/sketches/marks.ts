@@ -1,8 +1,9 @@
 /** What is drawn over the view while it is sketched in: the flat a line in the air lies on and what it begins and ends on, the ring under a pen, the one that fills while it is kept still, and the light of an undo. */
 
 import { gizmoCss, shownGizmos } from "../../gizmoColours.js";
+import type { GripLine } from "../shapes/grips.js";
 import { DARK, Overlay, type SheetSeen } from "../shapes/overlay.js";
-import { add, dot, sub, type V3 } from "../shapes/strokes.js";
+import { add, cross, dot, sub, unit, type V3 } from "../shapes/strokes.js";
 import type { ViewShot } from "../viewport/marquee.js";
 import type { DraftSeen } from "./draft.js";
 import { drawDraft } from "./draftMarks.js";
@@ -40,24 +41,64 @@ const LEAST = 3;
 /** The hand and the tip are seen to be two once there is this much between their rings, in pixels: fainter till then, so that they do not blink. */
 const TWO = 8;
 
+/** A cone's point, and places round its foot. */
+function conePlaces(foot: V3, tip: V3, r: number): V3[] {
+	const d = unit(sub(tip, foot));
+	const u = unit(cross(Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], d));
+	const v = cross(d, u);
+	const round = Array.from({ length: 24 }, (_, i) => {
+		const t = (i / 24) * Math.PI * 2;
+		return add(add(foot, u, r * Math.cos(t)), v, r * Math.sin(t));
+	});
+	return [tip, ...round];
+}
+/** Those of `all` that the others lie within, in turn. */
+export function around(all: readonly (readonly [number, number])[]): (readonly [number, number])[] {
+	const sorted = [...all].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+	const side = (list: typeof sorted) => {
+		const out: (readonly [number, number])[] = [];
+		for (const p of list) {
+			while (out.length > 1) {
+				const [a, b] = out.slice(-2);
+				if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0) break;
+				out.pop();
+			}
+			out.push(p);
+		}
+		return out.slice(0, -1);
+	};
+	return [...side(sorted), ...side([...sorted].reverse())];
+}
+
 export class SketchMarks extends Overlay {
-	/** The handles are in the view, which is under this: what is drawn here is taken away before them. */
+	/**
+	 * The handles are in the view, which is under this: what is drawn here is
+	 * taken away before them, to their own outline and no wider, so that they
+	 * are seen to lie on it. A wider gap looked cut out of the glass (May, 31
+	 * Dec 2026).
+	 */
 	private leaveFree(
 		pen: CanvasRenderingContext2D,
 		shot: ViewShot,
-		lines: readonly { at: readonly V3[]; wide: number }[],
+		lines: readonly GripLine[],
 	): void {
 		if (lines.length === 0) return;
 		const pixels = shot.height / (2 * shot.tan);
 		pen.save();
 		pen.globalCompositeOperation = "destination-out";
-		pen.lineCap = pen.lineJoin = "round";
-		for (const { at, wide } of lines) {
+		pen.lineJoin = "round";
+		for (const { at, wide, cone } of lines) {
 			const deep = dot(sub(at[0], shot.eye), shot.forward);
 			if (!(deep > 1e-3)) continue;
-			// As thick as one under the hand is, and its dark edge.
-			pen.lineWidth = (wide * 1.35 * pixels) / deep + 2.5;
 			pen.beginPath();
+			if (cone) {
+				this.outline(pen, conePlaces(at[0], at[1], wide / 2));
+				pen.fill();
+				continue;
+			}
+			// A ball is a line of no length with round ends.
+			pen.lineCap = at.length === 2 && at[0] === at[1] ? "round" : "butt";
+			pen.lineWidth = (wide * pixels) / deep;
 			let on = false;
 			for (const p of at) {
 				if (!this.put(p)) on = false;
@@ -70,6 +111,16 @@ export class SketchMarks extends Overlay {
 			pen.stroke();
 		}
 		pen.restore();
+	}
+	/** The path round all of these as they are seen. */
+	private outline(pen: CanvasRenderingContext2D, places: readonly V3[]): void {
+		const seen: [number, number][] = [];
+		for (const p of places) {
+			if (!this.put(p)) return;
+			seen.push([this.spot[0], this.spot[1]]);
+		}
+		for (const [i, [x, y]] of around(seen).entries()) i ? pen.lineTo(x, y) : pen.moveTo(x, y);
+		pen.closePath();
 	}
 	draw(view: HTMLElement | null, shot: ViewShot | null, what: SketchMarked): void {
 		const { guide, hover, still, flash, rub, lit, edit, trail, drafts = [] } = what;

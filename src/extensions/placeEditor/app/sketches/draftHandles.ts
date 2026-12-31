@@ -18,6 +18,7 @@ import {
 	type Pose,
 	ROUND,
 	RULER,
+	squareSides,
 	stepOf,
 	whole,
 } from "../../../../core/sketches/drafting.js";
@@ -53,7 +54,14 @@ const LONGER: Readonly<Record<DraftKind, readonly ("long" | "high" | "r" | null)
 	compass: ["r"],
 };
 
-const placeOn = ({ o, x, y, size }: DraftSheet, [u, v]: At): V3 =>
+/** The middle of all that is seen of it, on its sheet. */
+export function middleOf(kind: DraftKind, pose: Pose): At {
+	const [w, h] = squareSides(pose);
+	if (kind === "ruler") return outOf(pose, [pose.long / 2, RULER.wide / 2]);
+	return outOf(pose, kind === "square" ? [w / 3, h / 3] : [0, 0]);
+}
+
+export const placeOn = ({ o, x, y, size }: DraftSheet, [u, v]: At): V3 =>
 	add(add(o, x, u * size), y, v * size);
 
 export function draftTarget(kind: DraftKind, pose: Pose, sheet: DraftSheet): Target {
@@ -85,8 +93,13 @@ export function draftProbe({ at, own }: Target): PathShape {
 }
 
 /** Its corner turned about its handles by `a`, and `by` times as far from them. */
-function about(kind: DraftKind, pose: Pose, a: number, by: number): { x: number; y: number } {
-	const middle = outOf(pose, standsAt(kind, pose));
+function about(
+	kind: DraftKind,
+	pose: Pose,
+	a: number,
+	by: number,
+	middle: At = outOf(pose, standsAt(kind, pose)),
+): { x: number; y: number } {
 	const [u, v] = [(pose.x - middle[0]) * by, (pose.y - middle[1]) * by];
 	const [c, s] = [Math.cos(a), Math.sin(a)];
 	return { x: middle[0] + u * c - v * s, y: middle[1] + u * s + v * c };
@@ -101,15 +114,18 @@ export function draftTurned(
 	{ pose, sheet }: { pose: Pose; sheet: DraftSheet },
 	{ target, grip }: { target: Target; grip: Grip },
 	ways: readonly V3[],
+	/** What of it stays where it is, on its sheet; as a rule its handles. */
+	stays?: At,
 ): { pose: Pose; sheet: DraftSheet } {
 	const { x, y, n } = sheet;
+	const at = stays ? placeOn(sheet, stays) : target.at;
 	if (grip.kind === "ring" && grip.axis === 2) {
 		const a = Math.atan2(dot(ways[0], y), dot(ways[0], x));
-		return { pose: { ...pose, ...about(kind, pose, a - pose.a, 1), a: whole(a) }, sheet };
+		return { pose: { ...pose, ...about(kind, pose, a - pose.a, 1, stays), a: whole(a) }, sheet };
 	}
 	const turned = (d: V3): V3 =>
 		target.own.reduce<V3>((sum, axis, i) => add(sum, ways[i], dot(d, axis)), [0, 0, 0]);
-	const o = add(target.at, turned(sub(sheet.o, target.at)));
+	const o = add(at, turned(sub(sheet.o, at)));
 	// Square to each other to the last digit: a turn is made from the last one, and what is off in it would be twice as much in the next.
 	const out = unit(turned(n));
 	const right = turned(x);

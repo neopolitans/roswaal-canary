@@ -624,7 +624,7 @@ export const MODE_ROWS: readonly (Row & { mode: RowMode })[] = [
 					out: true,
 					run: (now) => now.here(),
 				}),
-				drafted("draft.look", "Its View", "vpRiseCamera", "Where you put it from", "Go", {
+				drafted("draft.look", "Its View", "vpRiseCamera", "Square before the tool", "Go", {
 					out: true,
 					run: (now) => now.look(),
 				}),

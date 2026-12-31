@@ -35,13 +35,15 @@ import {
 	runTo,
 	sizeFor,
 	startOf,
-	whole,
+	swingOf,
 } from "../../../../core/sketches/drafting.js";
 import { meeting, offEdge, placeOf } from "../../../../core/sketches/goesOn.js";
+import type { Paper } from "../../../../core/sketches/sketch.js";
 import {
 	drawGrips,
 	type Grip,
 	GripDrag,
+	type GripLine,
 	type GripView,
 	gripAt,
 	gripLines,
@@ -51,7 +53,15 @@ import type { Target } from "../shapes/picking.js";
 import { add, cross, dot, onPlane, sub, unit, type V3 } from "../shapes/strokes.js";
 import { handleReach } from "../viewport/handleDrag.js";
 import type { HandleBuilder } from "../viewport/handles.js";
-import { type DraftMode, draftGone, draftProbe, draftTarget, draftTurned } from "./draftHandles.js";
+import {
+	type DraftMode,
+	draftGone,
+	draftProbe,
+	draftTarget,
+	draftTurned,
+	middleOf,
+	placeOn,
+} from "./draftHandles.js";
 import { type DraftWays, type Glass, keepWays, keptWays } from "./draftWays.js";
 
 /** A flat in the place: a place on it, the ways to the right and up, as one looks at it, and out of it to the eye. */
@@ -81,7 +91,7 @@ export interface DraftSeen {
 	glass: Glass;
 	said: { at: V3; words: string } | null;
 	/** Where the handles are before it, for it to leave them free. */
-	free: readonly { at: readonly V3[]; wide: number }[];
+	free: readonly GripLine[];
 }
 export interface DraftHost {
 	eye(): V3;
@@ -360,23 +370,33 @@ export class Draft {
 		const at = orientationOf([x[0], y[0], n[0], x[1], y[1], n[1], x[2], y[2], n[2]]);
 		return at.map((v) => Math.round(v * 1000) / 1000 + 0) as [number, number, number];
 	}
-	/** Turned so, about where its handles are. Within its sheet it is its own degrees that change. */
+	/** Turned so, on the spot: about its middle. Within its sheet it is its own degrees that change. */
 	turnTo(to: readonly [number, number, number]): void {
 		const { kind, target, sheet } = this;
 		if (!kind || !target || !sheet) return;
 		const r = rotationOf(to);
 		const own = [0, 1, 2].map((i): V3 => [r[i], r[3 + i], r[6 + i]]);
 		const turn = { target, grip: { kind: "ring", axis: this.isLevelWith(own[2]) ? 2 : 0 } as Grip };
-		const gone = draftTurned(kind, { pose: this.pose, sheet }, turn, own);
+		const { pose } = this;
+		const gone = draftTurned(kind, { pose, sheet }, turn, own, middleOf(kind, pose));
 		this.poses[kind] = gone.pose;
 		this.sheet = gone.sheet;
 	}
 	private isLevelWith(n: V3): boolean {
 		return !!this.sheet && dot(this.sheet.n, n) > 1 - 1e-9;
 	}
+	/** Its sheet round the middle of the one in hand, `high` marks of it each way: for the camera to go square before it. */
+	sheetRound(high: number): Paper | null {
+		const { kind, sheet, pose } = this;
+		if (!kind || !sheet) return null;
+		const long = high * sheet.size * pose.big;
+		const at = placeOn(sheet, middleOf(kind, pose));
+		const [right, up] = [sheet.x, sheet.y].map((v): [number, number, number] => [v[0], v[1], v[2]]);
+		return { at: [at[0], at[1], at[2]], right, up, size: [long, long], solid: 0 };
+	}
 	/** The arm's rulers at an angle to each other, in degrees: the second goes, and the first stays. */
 	swingTo(degrees: number): void {
-		const swing = whole((degrees * Math.PI) / 180);
+		const swing = swingOf((degrees * Math.PI) / 180);
 		this.poses.arm = { ...this.poses.arm, swing };
 	}
 	get swing(): number {
@@ -1004,7 +1024,13 @@ export class Draft {
 		const { target } = this;
 		const mode = idle ? null : this.mode;
 		const view = mode && this.host.view?.();
-		const free = mode && target && view ? gripLines(this.stood(target), mode, view) : [];
+		const free =
+			mode && target && view
+				? gripLines(this.stood(target), mode, view, {
+						hot: held?.by?.grip ?? this.hot,
+						held: !!held?.by,
+					})
+				: [];
 		const one = (kind: DraftKind): DraftSeen => ({
 			kind,
 			pose: this.poses[kind],

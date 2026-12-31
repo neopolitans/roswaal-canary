@@ -356,7 +356,8 @@ export class Hands {
 				}
 				this.sawPen();
 				if (me && press && this.wasTapped(press)) host.button?.(press.x, press.y, true);
-				host.hover({ x: e.clientX, y: e.clientY, pen: true, by: e });
+				this.air = { x: e.clientX, y: e.clientY, pen: true, by: e };
+				host.hover(this.air);
 				this.lostSoon();
 				return true;
 			}
@@ -514,15 +515,24 @@ export class Hands {
 			this.host.fingers(together.most);
 	}
 
-	/** The pointer has gone off the view. */
 	/** A pen lifted out of the screen's reach may go without a word: so long after its last one it is not there, in milliseconds. */
 	private lostSoon(): void {
 		clearTimeout(this.lost);
 		this.lost = setTimeout(() => this.host.hover(null), PEN_LOST);
 	}
 	private lost: ReturnType<typeof setTimeout> | undefined;
+	/** Where the pen was over the view last. */
+	private air: Parameters<HandsHost["hover"]>[0] = null;
+	/** Its size is being pulled, and something else has the pen meanwhile: the ring it draws with stays, to be seen. */
+	stays(): void {
+		if (!this.air) return;
+		this.host.hover(this.air);
+		this.lostSoon();
+	}
 
+	/** The pointer has gone off the view. */
 	leave(e: HandEvent): void {
+		this.air = null;
 		if (this.pointers.get(e.pointerId)?.air) {
 			this.pointers.delete(e.pointerId);
 			this.press = null;

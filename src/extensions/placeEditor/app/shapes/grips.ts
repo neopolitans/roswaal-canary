@@ -36,7 +36,7 @@ import {
 	snapStep,
 	unwrapAngle,
 } from "../viewport/handleDrag.js";
-import type { HandleBuilder } from "../viewport/handles.js";
+import { BALL_WIDE, HANDLE_THICK, type HandleBuilder } from "../viewport/handles.js";
 import { screenPoint, type ViewShot } from "../viewport/marquee.js";
 import {
 	drawnDip,
@@ -189,33 +189,48 @@ export function drawGrips(
 	built.state = "rest";
 }
 
+export interface GripLine {
+	readonly at: readonly V3[];
+	/** Across, in studs, as it is drawn. */
+	readonly wide: number;
+	/** A cone, this wide at the first of the two and a point at the other. */
+	readonly cone?: boolean;
+}
 /** The same as lines in the world, and how thick each is in studs: for what is drawn over the view to leave them free. */
 export function gripLines(
 	target: Target,
 	mode: ArrangeMode,
 	view: GripView,
-): { at: readonly V3[]; wide: number }[] {
+	{ hot, held }: { hot: Grip | null; held: boolean } = { hot: null, held: false },
+): GripLine[] {
 	const frame = gripFrame(target, mode, view);
 	const { k, axes } = frame;
 	const centre = frame.centre as V3;
 	const shapes = shapesOf(target, frame, mode);
-	const out: { at: readonly V3[]; wide: number }[] = [];
+	const out: GripLine[] = [];
+	const state = (grip: Grip) => (hot && sameGrip(grip, hot) ? "hot" : held ? "aside" : "rest");
+	const thick = (grip: Grip) => k * HANDLE_THICK[state(grip)];
+	const ball = (grip: Grip) => k * BALL_WIDE[state(grip)];
 	for (const { axis, radius } of shapes.rings) {
 		const [u, v] = ringPlane(axes[axis]) as [V3, V3];
 		const at = Array.from({ length: 73 }, (_, i) => {
 			const t = (i / 72) * Math.PI * 2;
 			return add(add(centre, u, radius * Math.cos(t)), v, radius * Math.sin(t));
 		});
-		out.push({ at, wide: k * 0.36 });
+		out.push({ at, wide: 0.36 * thick({ kind: "ring", axis }) });
 	}
-	for (const { from, to, end } of shapes.arrows) {
+	for (const { axis, sign, from, to, end } of shapes.arrows) {
 		const [a, b, c] = [from, to, end] as V3[];
-		out.push({ at: [a, b], wide: k * 0.36 });
+		const own: Grip = { kind: "arrow", axis, sign };
+		out.push({ at: [a, b], wide: 0.36 * thick(own) });
 		out.push(
-			shapes.tips === "cone" ? { at: [b, c], wide: k * 1.6 } : { at: [c, c], wide: k * 2.1 },
+			shapes.tips === "cone"
+				? { at: [b, c], wide: 1.6 * thick(own), cone: true }
+				: { at: [c, c], wide: 2.1 * ball(own) },
 		);
 	}
-	if (hasMiddle(target, mode)) out.push({ at: [centre, centre], wide: k * MIDDLE });
+	if (hasMiddle(target, mode))
+		out.push({ at: [centre, centre], wide: MIDDLE * ball({ kind: "middle" }) });
 	return out;
 }
 

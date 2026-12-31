@@ -64,6 +64,7 @@ function perpendicular(d: number[]): [number[], number[]] {
 export type HandleState = "rest" | "hot" | "aside";
 /** Each state's thickness, times a handle's own. Never by colour alone. */
 export const HANDLE_THICK: Record<HandleState, number> = { rest: 1, hot: 1.45, aside: 0.6 };
+export const BALL_WIDE: Record<HandleState, number> = { rest: 1, hot: 1.3, aside: 0.8 };
 /** An instance's alpha: a hot one's says so, and its dark edge is drawn wider (gizmoDraw.ts). */
 const HOT = 200;
 
@@ -100,7 +101,7 @@ export class HandleBuilder {
 
 	ball(at: number[], wide: number, rgb: number[]): void {
 		// A ball's size is what is seen of it: less smaller than a shaft's when another is held.
-		const diameter = wide * (this.state === "aside" ? 0.8 : this.state === "hot" ? 1.3 : 1);
+		const diameter = wide * BALL_WIDE[this.state];
 		this.push("ball", [diameter, 0, 0], [0, diameter, 0], [0, 0, diameter], at, rgb);
 	}
 

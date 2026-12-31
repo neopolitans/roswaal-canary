@@ -115,11 +115,18 @@ describe("a tool in the hand", () => {
 			dragged(flat("compass"), "open", [4, 0], [0.1, 6.1], true, to("compass", [[0, 6.21]])).r,
 		).toBeCloseTo(6.21, 9);
 		const mark: At = [Math.cos(0.5) * 8, Math.sin(0.5) * 8];
-		const turned = dragged(
-			...([flat("ruler"), "turn", [5, 0]] as const),
-			...([[Math.cos(0.52) * 5, Math.sin(0.52) * 5], true, to("ruler", [mark])] as const),
-		);
-		expect(into(turned, mark)[1]).toBeCloseTo(0, 6);
+		const turned = (a: number, by: number) =>
+			dragged(
+				...([flat("ruler"), "turn", [5, 0]] as const),
+				...([[Math.cos(a) * 5, Math.sin(a) * 5], by, to("ruler", [mark])] as const),
+			);
+		expect(into(turned(0.52, 0), mark)[1]).toBeCloseTo(0, 6);
+		// Never by a leap; and by steps it is steps alone, whatever is drawn there.
+		const close: At = [Math.cos(0.5) * 1.2, Math.sin(0.5) * 1.2];
+		const near = dragged(flat("ruler"), "turn", [5, 0], [5, 1.5], 0, to("ruler", [close]));
+		expect(near.a).toBeCloseTo((17 * Math.PI) / 180, 9);
+		for (let a = 0; a < 1; a += 0.01)
+			expect((turned(a, 15).a * 12) / Math.PI).toBeCloseTo(Math.round((a * 12) / Math.PI), 9);
 		expect(keysOf("ruler", flat("ruler"))).toHaveLength(4);
 	});
 	it("has finer numbers and is as long as it was in studs", () => {

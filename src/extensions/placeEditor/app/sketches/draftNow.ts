@@ -10,7 +10,7 @@ export interface DraftOffer {
 	set(ways: Partial<DraftWays>): void;
 	/** The one in hand nearer by so many steps, or further off. */
 	push(steps: number): void;
-	/** Back to the view one had of the one in hand as it was put there. */
+	/** The camera goes square before the one in hand. */
 	look(): void;
 	/** The one in hand comes to the view one has now. */
 	here(): void;

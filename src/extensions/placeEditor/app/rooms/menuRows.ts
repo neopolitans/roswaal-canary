@@ -149,9 +149,8 @@ const drafted = (
 	},
 });
 const DRAFT_STEPS = [
-	["move", "Move on a Grid", "tileGrid", "From half a mark to the next"],
-	["turn", "Turn by 15°", "vpRotate", "And lean by as much"],
-	["line", "Lengths of Half a Mark", "draftRuler", "Lines, rulers and circles"],
+	["move", "Snap to a Grid", "tileGrid", "A tool goes from half a mark to the next"],
+	["line", "Snap Lengths", "draftRuler", "Lines, rulers and circles are whole half marks long"],
 	["follows", "Lines Go On", "landsFollow", "Round a corner, or onto the next tool"],
 	[
 		"beside",
@@ -586,19 +585,30 @@ export const MODE_ROWS: readonly (Row & { mode: RowMode })[] = [
 					}),
 				),
 				...LAID.map(([lies, label, icon, says]) =>
-					drafted(`draft.${lies}`, label, icon, says, "They Lie", {
+					drafted(`draft.${lies}`, label, icon, says, "Placement", {
 						on: (now) => now.ways.lies === lies,
 						run: (now) => now.set({ lies }),
 					}),
 				),
 				...DRAFT_STEPS.map(([which, label, icon, says]) =>
-					drafted(`draft.${which}`, label, icon, says, "How They Go", {
+					drafted(`draft.${which}`, label, icon, says, "Snapping and Lines", {
 						on: (now) => now.ways[which],
 						run: (now) => now.set({ [which]: !now.ways[which] }),
 					}),
 				),
-				{ ...k(SKETCH.draftSnap), label: "All Steps", of: "How They Go" },
-				drafted("draft.bar", "Show Their Bar", "layout", "At the foot, while one is out", "Go", {
+				drafted(
+					"draft.turn",
+					"Turn by 15°",
+					"vpRotate",
+					"Options has other angles",
+					"Snapping and Lines",
+					{
+						on: (now) => now.ways.turn > 0,
+						run: (now) => now.set({ turn: now.ways.turn > 0 ? 0 : 15 }),
+					},
+				),
+				{ ...k(SKETCH.draftSnap), label: "Snap Everything", of: "Snapping and Lines" },
+				drafted("draft.bar", "Show Toolbar", "layout", "At the foot, while one is out", "Go", {
 					on: (now) => now.ways.bar,
 					run: (now) => now.set({ bar: !now.ways.bar }),
 				}),
@@ -610,11 +620,11 @@ export const MODE_ROWS: readonly (Row & { mode: RowMode })[] = [
 					out: true,
 					run: (now) => now.push(3),
 				}),
-				drafted("draft.here", "To My View", "vpCapture", "The tool comes to what you see", "Go", {
+				drafted("draft.here", "My View", "vpCapture", "The tool comes to what you see", "Go", {
 					out: true,
 					run: (now) => now.here(),
 				}),
-				drafted("draft.look", "To Its View", "vpRiseCamera", "Where you put it from", "Go", {
+				drafted("draft.look", "Its View", "vpRiseCamera", "Where you put it from", "Go", {
 					out: true,
 					run: (now) => now.look(),
 				}),

@@ -1749,6 +1749,16 @@
 	background: color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
+/* What is on has a tick at its end. */
+.hand-entry.now > .icon:last-of-type:not(:first-child) {
+	margin-left: auto;
+	color: var(--accent);
+}
+
+.hand-entry.now > .icon + kbd {
+	margin-left: 0;
+}
+
 .hand-entry.off {
 	color: var(--fg-muted);
 }

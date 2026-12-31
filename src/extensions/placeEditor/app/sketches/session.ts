@@ -217,6 +217,8 @@ export interface SketchState {
 		/** How it is turned in the place, in degrees about X, Y and Z, and the angle between the arm's rulers. */
 		turned: readonly [number, number, number] | null;
 		swing: number;
+		/** It is its second form. */
+		second: boolean;
 	} | null;
 	on: DrawnOn;
 	tool: SketchTool;
@@ -297,6 +299,9 @@ const PEEK = 50;
 /** How much nearer a new paper is than what is seen, and how much before the paper one looks square at is seen, studs. */
 const BEFORE = 0.95;
 const CUT_BEFORE = 0.3;
+/** With Overlay the view is so many studs high where a tool lies: a mark of it is one. And a view with less than this of the way up at a stud's distance has no perspective. */
+const OVERLAID = 25;
+const FLAT = 0.05;
 /** So many moves of the drafting tools are gone back over. */
 const DRAFT_STEPS = 60;
 /** A step of the wheel takes them so many times as far off. */
@@ -447,8 +452,11 @@ export class SketchSession {
 			button: (x, y, touch) => void (host.menu?.(x, y, touch) || ringAtHand(x, y)),
 			release: (e, moved) => {
 				if (this.editing.isHeld) this.editDone(e, moved);
-				else if (this.draft.isHeld) this.draftLetGo();
-				else if (this.rub) this.rubDone(this.rub, moved);
+				else if (this.draft.isHeld) {
+					this.draftLetGo();
+					// It was touched with Edit in hand: one drafts again, once this press is over.
+					if (!draws(this.tool)) queueMicrotask(() => this.take(this.kind));
+				} else if (this.rub) this.rubDone(this.rub, moved);
 				else this.release(e);
 			},
 			beside: (on) => this.evened(on),
@@ -518,6 +526,7 @@ export class SketchSession {
 				size: mark,
 				turned: this.draft.turned,
 				swing: this.draft.swing,
+				second: this.draft.isSecond(kind),
 			},
 			on: this.on,
 			tool: this.tool,
@@ -1073,7 +1082,7 @@ export class SketchSession {
 	/** All steps off, or all on. */
 	draftSnap(): void {
 		const on = !this.draft.snap;
-		this.draftSet({ move: on, turn: on, line: on });
+		this.draftSet({ move: on, turn: on ? 15 : 0, line: on });
 		this.say(on ? "Drafting tools snap" : "Drafting tools go freely", STEP_SAID);
 	}
 	draftSet(ways: Partial<DraftWays>): void {
@@ -1107,6 +1116,13 @@ export class SketchSession {
 	}
 	draftTurned(): void {
 		this.draftLetGo();
+		this.changed();
+	}
+	/** The one in hand is its other form: all of 360 degrees, or half; 30 and 60 degrees, or 45. */
+	draftFlip(): void {
+		const { kind } = this.draft;
+		if (kind !== "square" && kind !== "protractor") return;
+		this.draft.flip(kind);
 		this.changed();
 	}
 	/** A mark of so many studs. */
@@ -1153,6 +1169,8 @@ export class SketchSession {
 		const was = this.draft.step();
 		this.draft.set({ lies });
 		const { place } = this.draft;
+		// It is where the camera is, and not only turned to it.
+		if (place && lies === "overlay" && this.on !== "paper") return this.draftHere();
 		if (place && this.on !== "paper") {
 			const { n, up } = this.draftFaces(...this.pageOf(place));
 			this.draft.reface(n, up);
@@ -1176,6 +1194,18 @@ export class SketchSession {
 		const face = a && b && c ? outOfThree(a, b, c, back) : null;
 		return facesOf(this.draft.ways.lies, back, up, face) as { n: V3; up: V3 };
 	}
+	/**
+	 * Overlay: as near before the camera as a tool of plain studs is seen well,
+	 * whatever is behind it. Where one looked at the land it lay as far off as
+	 * that, and was as large (May, 31 Dec 2026). With no perspective what is seen
+	 * is as large wherever it is: it lies where one looks.
+	 */
+	private overlaid(eye: V3, ray: V3, back: V3, target: V3): V3 | null {
+		const tan = this.host.shot()?.tan ?? 0;
+		if (this.draft.ways.lies !== "overlay" || tan <= 0) return null;
+		if (tan < FLAT) return onPlane(eye, ray, target, back);
+		return add(eye, back, -OVERLAID / (2 * tan));
+	}
 	/** What a tool put down now lies on: before what is in the middle of the view, and turned as is asked. */
 	private draftFlat(): { o: V3; n: V3; up: V3 } | null {
 		const { host, book } = this;
@@ -1191,7 +1221,8 @@ export class SketchSession {
 			const o = paper && n && onPlane(eye, ray, paper.at, n);
 			if (o && n) return { o, n, up: shot.up as V3 };
 		}
-		const o = host.met?.(x, y) ?? onPlane(eye, ray, target, back);
+		const o =
+			this.overlaid(eye, ray, back, target) ?? host.met?.(x, y) ?? onPlane(eye, ray, target, back);
 		return o && { o, ...this.draftFaces(x, y) };
 	}
 
@@ -2238,9 +2269,10 @@ export class SketchSession {
 		say: (words) => this.say(words, 2500),
 	});
 	/** Edit in hand, and what a drag does to the line picked: to its points, or to all of it. */
-	/** As Select elsewhere: the handles go, and what is there stays. With none to go, it is Edit. */
+	/** As Select elsewhere: the handles go, and what is there stays. With no drafting tool out, it is Edit. */
 	select(): void {
-		if (draws(this.tool) && this.draft.hasHandles) return this.draftSet({ handles: "none" });
+		// One goes on drafting: Edit is a press of its own button.
+		if (draws(this.tool) && this.draft.isOut) return this.draftSet({ handles: "none" });
 		this.edit("pick");
 	}
 	edit(mode: EditMode): void {
@@ -2268,6 +2300,14 @@ export class SketchSession {
 			return false;
 		}
 		const { line } = editing;
+		// A drafting tool that is touched, where no line is, is in hand again.
+		if (this.draft.isOut && !editing.isOver(e.clientX, e.clientY, pointedBy(e)))
+			if (this.draft.takes(e.clientX, e.clientY)) {
+				this.draftWas = this.draft.step();
+				this.draft.press(e.clientX, e.clientY, e.pointerType === "touch", this.isOther(e));
+				this.changed();
+				return true;
+			}
 		const took = editing.take(e.clientX, e.clientY, pointedBy(e));
 		this.spot = { x: e.clientX, y: e.clientY };
 		if (took) book.busy = true;
@@ -2278,6 +2318,11 @@ export class SketchSession {
 	}
 	private editOn(e: HandEvent, first: boolean): void {
 		const { editing, host } = this;
+		// It was a drafting tool that was taken hold of.
+		if (this.draft.isHeld) {
+			this.draft.drag(e.clientX, e.clientY, this.isOther(e));
+			return this.draftHandles();
+		}
 		const words = editing.drag(e.clientX, e.clientY, pointedBy(e), first);
 		if (words) this.say(words, STEP_SAID);
 		// Its handles go with it, and those are of the whole picture.

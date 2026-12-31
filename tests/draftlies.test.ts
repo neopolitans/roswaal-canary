@@ -107,12 +107,44 @@ const here = (on: "air" | "note" | "surface" = "air") =>
 	open(null, on, undefined, undefined, { met });
 
 describe("in Sketch", () => {
+	it("Overlay is right in front of the camera, as large, over the land as before the sky", () => {
+		const lay = (own: Sketching) => {
+			own.session.draftLies("overlay");
+			own.session.draftWith("ruler");
+			const { sheet, place } = { ...lying(own), place: own.session.draft.place as V3 };
+			own.session.draftAway();
+			return { sheet, far: length(sub(place, see.eye)) };
+		};
+		const land = lay(here());
+		const sky = lay(open(null, "air", undefined, undefined, { met: () => null }));
+		const near = lay(
+			open(null, "air", undefined, undefined, {
+				met: () => add(see.eye, see.ray(500, 400) as V3, 900),
+			}),
+		);
+		for (const one of [sky, near]) {
+			expect(one.far).toBeCloseTo(land.far, 6);
+			expect(one.sheet.n).toEqual(land.sheet.n);
+		}
+		// Plain studs.
+		expect([land, sky, near].map(({ sheet }) => sheet.size)).toEqual([1, 1, 1]);
+	});
+	it("Facing is as far off as what one looks at, as it was", () => {
+		const own = open(null, "air", undefined, undefined, {
+			met: () => add(see.eye, see.ray(500, 400) as V3, 900),
+		});
+		own.session.draftLies("facing");
+		own.session.draftWith("ruler");
+		expect(lying(own).sheet.size).toBeGreaterThan(5);
+		own.session.draftAway();
+	});
 	it("each way to lie is kept as it is turned, about where the tool is", () => {
 		const own = here();
 		own.session.draftLies("facing");
 		own.session.draftWith("ruler");
 		const { place } = own.session.draft;
-		for (const lies of LIES) {
+		// All but Overlay, which is where the camera is.
+		for (const lies of LIES.filter((one) => one !== "overlay")) {
 			own.session.draftLies(lies);
 			expect(length(sub(own.session.draft.place as V3, place as V3)), lies).toBeLessThan(1e-6);
 			expect(own.session.getState().draft?.ways.lies).toBe(lies);

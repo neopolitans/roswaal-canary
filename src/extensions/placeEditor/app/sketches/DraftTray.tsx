@@ -23,7 +23,8 @@ export const DRAFTS: readonly (readonly [DraftKind, Action, string])[] = [
 ];
 /** How they lie, and what a line drawn then does. */
 export const LAID: readonly (readonly [Lies, string, IconName, string])[] = [
-	["facing", "Facing", "vpAxes", "Square to you, as you look now"],
+	["overlay", "Overlay", "vpBox", "Right in front of you, whatever is behind"],
+	["facing", "Facing", "vpAxes", "Square to you, as far off as what you look at"],
 	["level", "Level", "tileGrid", "Flat, as on a table"],
 	["upright", "Upright", "note", "As on a wall, facing you"],
 	["surface", "Surface", "sketchWash", "Against what is there. Lines land on it"],
@@ -38,6 +39,11 @@ const ANGLE = {
 	...{ min: -180, max: 180, step: 1, unit: "°" as const },
 	limits: [-180, 180] as readonly [number, number],
 };
+/** By how much a tool is turned at a time. */
+const TURNS = [0, 5, 10, 15, 30, 45, 90].map((value) => ({
+	value,
+	text: value === 0 ? "Any angle" : `${value}°`,
+}));
 const OVER = { ...ANGLE, min: -90, max: 90, limits: [-90, 90] as readonly [number, number] };
 const GLASS: { value: Glass; text: string }[] = [
 	{ value: "clear", text: "Clear" },
@@ -102,7 +108,10 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 	}, [isShown]);
 	if (!draft?.ways.bar) return null;
 	const { ways, out, kind: own } = draft;
-	const tick = (label: string, which: Exclude<keyof DraftWays, "glass" | "lies" | "handles">) => (
+	const tick = (
+		label: string,
+		which: Exclude<keyof DraftWays, "glass" | "lies" | "handles" | "turn">,
+	) => (
 		<TickRow
 			label={label}
 			on={ways[which]}
@@ -162,16 +171,18 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 					onClick={() => session.draftHere()}
 				>
 					<Icon name="vpCapture" size={18} />
-					To My View
+					My View
 				</Press>
 				<Press title="Takes you to where you put the tool from" onClick={() => session.draftLook()}>
 					<Icon name="vpRiseCamera" size={18} />
-					To Its View
+					Its View
 				</Press>
 				<Press open={open} title="Rotation, lines, steps and glass" onClick={() => setOpen(!open)}>
+					<Icon name="settings" size={18} />
 					Options
 				</Press>
 				<Press title="Esc" onClick={() => session.draftAway()}>
+					<Icon name="close" size={18} />
 					Put Away
 				</Press>
 			</span>
@@ -194,6 +205,13 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 									onEnd={() => session.draftTurned()}
 								/>
 							))}
+							{(own === "protractor" || own === "square") && (
+								<TickRow
+									label={own === "protractor" ? "Full circle, 360°" : "30° and 60°"}
+									on={draft.second}
+									set={() => session.draftFlip()}
+								/>
+							)}
 							{own === "arm" && (
 								<SettingRow
 									label="Between rulers"
@@ -212,7 +230,7 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 							on={state.joins}
 							set={(on) => session.join(on)}
 						/>
-						{tick("Lengths of half a mark", "line")}
+						{tick("Snap lengths to half marks", "line")}
 					</SettingGroup>
 					<SettingGroup name="Look">
 						<div className="shapes-number">
@@ -234,19 +252,27 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 							/>
 						</div>
 						<TickRow
-							label="Show this bar"
+							label="Show toolbar"
 							on={ways.bar}
 							set={(bar) => {
 								session.draftSet({ bar });
-								if (!bar) session.say("The Tool Plaza brings it back: Drafting, Show Their Bar");
+								if (!bar) session.say("The Tool Plaza brings it back: Drafting, Show Toolbar");
 							}}
 						/>
 					</SettingGroup>
 					<SettingGroup name="Tools">
 						{tick("New ones lie beside the last", "beside")}
 						{tick("One at a time", "single")}
-						{tick("Move on a grid", "move")}
-						{tick("Turn by 15°", "turn")}
+						{tick("Snap to a grid", "move")}
+						<div className="shapes-number">
+							<span className="shapes-name">Turn by</span>
+							<StepSlider<number>
+								label="Turn by"
+								stops={TURNS}
+								value={TURNS.some(({ value }) => value === ways.turn) ? ways.turn : 15}
+								onChange={(turn) => session.draftSet({ turn })}
+							/>
+						</div>
 						{tick("Undo moves them too", "undoes")}
 					</SettingGroup>
 				</div>

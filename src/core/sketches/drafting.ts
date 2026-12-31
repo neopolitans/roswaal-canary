@@ -289,9 +289,10 @@ export type Marks = readonly At[];
 const NONE: Marks = [];
 
 /** What a snap has to say: every half of a measure, and every 15 degrees; without, any place and every whole degree. */
-export const stepOf = (v: number, snap: boolean): number => (snap ? Math.round(v * 2) / 2 : v);
-export const turnOf = (a: number, snap: boolean): number => {
-	const by = (snap ? 15 : 1) * DEGREE;
+export const stepOf = (v: number, snap: boolean | number): number =>
+	snap ? Math.round(v * 2) / 2 : v;
+export const turnOf = (a: number, snap: boolean | number): number => {
+	const by = (typeof snap === "number" ? snap || 1 : snap ? 15 : 1) * DEGREE;
 	return Math.round(a / by) * by;
 };
 
@@ -415,7 +416,8 @@ export function dragged(
 	hold: Hold,
 	from: At,
 	at: At,
-	snap: boolean,
+	/** By steps, or any at all; for a turn, by so many degrees. */
+	snap: boolean | number,
 	to: { kind: DraftKind; marks: Marks; reach: number; size?: number } | null = null,
 ): Pose {
 	const angle = (p: At) => Math.atan2(p[1] - was.y, p[0] - was.x);

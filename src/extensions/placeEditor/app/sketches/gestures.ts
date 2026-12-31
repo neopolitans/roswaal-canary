@@ -8,9 +8,10 @@ import { capsOf, heard, keysOf } from "../../../../app/actions/keys.js";
 import { HOLD, VIEW } from "../../../../app/actions/place.js";
 import { SKETCH, type SketchAction } from "../../../../app/actions/sculpt.js";
 import type { KeyPress } from "../../../../app/keys.js";
-import { padPlace } from "../../../../app/whichKey.js";
 import type { Ask, Gesture as Shown } from "../../../../app/showkeys/gestures.js";
+import { padPlace } from "../../../../app/whichKey.js";
 import { EVERY_TOOL, type Gesture, keyOf, own, shownOf } from "../shapes/gestures.js";
+import { drafting } from "./draftNow.js";
 
 export type SketchKey =
 	| "pencil"
@@ -56,7 +57,13 @@ export const SKETCH_GESTURES: readonly Gesture<SketchKey, SketchHand>[] = [
 	own(SKETCH.highlight, "highlight"),
 	own(SKETCH.wash, "wash"),
 	own(SKETCH.rub, "rub"),
-	own(SKETCH.edit, "edit"),
+	{
+		...own(SKETCH.edit, "edit"),
+		// With a drafting tool out it is Select, and only the handles go.
+		get does() {
+			return drafting()?.out.length ? "Hide the handles" : SKETCH.edit.name;
+		},
+	},
 	own(SKETCH.move, "move", { tool: "edit" }),
 	own(SKETCH.turn, "turn", { tool: "edit" }),
 	own(SKETCH.scale, "scale", { tool: "edit" }),

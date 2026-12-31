@@ -366,6 +366,10 @@ export class LineEdit {
 			sameGrip(was?.grip ?? null, now?.grip ?? null)
 		);
 	}
+	/** Whether a press there would take hold of a line, or of a handle of one. */
+	isOver(x: number, y: number, by: Pointed): boolean {
+		return this.found(x, y, by) !== null;
+	}
 	private found(x: number, y: number, by: Pointed): NonNullable<LineEdit["hot"]> | null {
 		const { own, mode, host } = this;
 		const view = own && host.view();

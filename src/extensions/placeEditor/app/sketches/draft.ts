@@ -218,7 +218,7 @@ export class Draft {
 	/** Whether any of it goes by steps. */
 	get snap(): boolean {
 		const { move, turn, line } = this.ways;
-		return move || turn || line;
+		return move || turn > 0 || line;
 	}
 	set(ways: Partial<DraftWays>): void {
 		this.ways = { ...this.ways, ...ways };
@@ -642,7 +642,8 @@ export class Draft {
 		const { drag, mode } = held.by;
 		const [u, v] = host.corner(x, y);
 		const free = { move: 0, rotate: 0 };
-		const steps = other ? free : (host.snaps?.() ?? free);
+		// Turned by what is asked for these tools; moved as everything else is.
+		const steps = other ? free : { move: host.snaps?.().move ?? 0, rotate: this.ways.turn };
 		const to = drag.to({ x: u, y: v, ray: host.ray(x, y) }, steps);
 		// The marks say plain numbers, unless one asks for any size at all.
 		const own = to && draftGone(kind, { pose: held.was, sheet: held.sheet }, held.by, to, !other);
@@ -679,8 +680,10 @@ export class Draft {
 		if (!held.flat) return this.byHandle(x, y, other);
 		const here = this.under(x, y, false);
 		if (!here) return;
-		const by: Partial<Record<Hold, boolean>> = { move: ways.move, turn: ways.turn, ray: ways.turn };
-		const snap = (by[held.hold] ?? ways.line) !== other;
+		const turns = held.hold === "turn" || held.hold === "ray" || held.hold.startsWith("swing");
+		const steps = held.hold === "move" ? ways.move : ways.line;
+		// Held the other way: freely where it goes by steps, and by steps where it goes freely.
+		const snap = turns ? (other ? (ways.turn ? 0 : 15) : ways.turn) : steps !== other;
 		const to = { kind, marks: this.marks, reach: here.reach, size: sheet.size };
 		const pose = dragged(held.was, held.hold, held.from, here.at, snap, to);
 		this.poses[kind] = pose;

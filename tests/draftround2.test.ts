@@ -297,9 +297,14 @@ describe("on the sheet", () => {
 		own.session.draftAway();
 	});
 	it("what was kept of how they behave is read, and what is no such thing is as at first", () => {
-		expect(waysRead(null).turn).toBe(true);
+		expect(waysRead(null).turn).toBe(15);
+		// Kept before there were other angles, and before Overlay: Facing was nobody's choice then.
+		expect(waysRead('{"turn":false}').turn).toBe(0);
+		expect(waysRead('{"turn":true,"lies":"facing"}')).toMatchObject({ turn: 15, lies: "overlay" });
+		expect(waysRead('{"lies":"facing","since":2}').lies).toBe("facing");
+		expect(waysRead('{"lies":"level"}').lies).toBe("level");
 		expect(waysRead('{"turn":false,"glass":"full","move":"yes"}')).toMatchObject({
-			...{ turn: false, glass: "full", move: false },
+			...{ turn: 0, glass: "full", move: false },
 		});
 		expect(waysRead("not json").glass).toBe("soft");
 	});

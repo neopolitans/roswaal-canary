@@ -7,9 +7,12 @@
 
 import { cross, dot, long, scaled, unit, type V3 } from "./ways.js";
 
-/** Square to the eye; flat as a table; upright as a wall; or against what is there. */
-export type Lies = "facing" | "level" | "upright" | "surface";
-export const LIES: readonly Lies[] = ["facing", "level", "upright", "surface"];
+/**
+ * Right before the camera, whatever is behind; square to the eye where what one
+ * looks at is; flat as a table; upright as a wall; or against what is there.
+ */
+export type Lies = "overlay" | "facing" | "level" | "upright" | "surface";
+export const LIES: readonly Lies[] = ["overlay", "facing", "level", "upright", "surface"];
 
 /** Level and upright ones are turned about the world's up by so much, so that two laid one after another are square to each other. */
 const BY = (15 * Math.PI) / 180;

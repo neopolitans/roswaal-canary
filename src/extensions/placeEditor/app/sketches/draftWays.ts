@@ -13,8 +13,8 @@ export interface DraftWays {
 	handles: DraftMode | "none";
 	/** It is moved from one half of a measure to the next, and not to any place at all. */
 	move: boolean;
-	/** It is turned by 15 degrees, and not by one. */
-	turn: boolean;
+	/** It is turned by so many degrees at a time; 0, by any whole one. */
+	turn: number;
 	/** A line along it is so many halves long. */
 	line: boolean;
 	/** A line goes on from one edge to the next that the hand comes to. */
@@ -31,10 +31,10 @@ export interface DraftWays {
 }
 
 const FIRST: DraftWays = {
-	lies: "facing",
+	lies: "overlay",
 	handles: "move",
 	move: false,
-	turn: true,
+	turn: 15,
 	line: true,
 	follows: true,
 	beside: false,
@@ -44,28 +44,38 @@ const FIRST: DraftWays = {
 	glass: "soft",
 };
 const KEY = "roswaal.drafting";
+/** What was kept is of this form. */
+const SINCE = 2;
 const GLASS: readonly Glass[] = ["clear", "soft", "full"];
 
 /** What was kept, with what is not of the kind it should be as it is at first. */
 export function waysRead(text: string | null): DraftWays {
-	let found: Partial<Record<keyof DraftWays, unknown>> = {};
+	let found: Partial<Record<keyof DraftWays | "since", unknown>> = {};
 	try {
 		const read: unknown = JSON.parse(text ?? "{}");
 		if (read && typeof read === "object") found = read;
 	} catch {
 		// As at first.
 	}
-	type Switch = Exclude<keyof DraftWays, "lies" | "handles" | "glass">;
+	type Switch = Exclude<keyof DraftWays, "lies" | "handles" | "glass" | "turn">;
 	const on = (which: Switch): boolean =>
 		typeof found[which] === "boolean" ? (found[which] as boolean) : FIRST[which];
 	return {
-		lies: LIES.find((one) => one === found.lies) ?? FIRST.lies,
+		// Before there was Overlay, Facing was what was kept for all who had chosen nothing.
+		lies:
+			LIES.find((one) => one === found.lies && (one !== "facing" || found.since === SINCE)) ??
+			FIRST.lies,
 		handles:
 			found.handles === "none"
 				? "none"
 				: (DRAFT_MODES.find((one) => one === found.handles) ?? FIRST.handles),
 		move: on("move"),
-		turn: on("turn"),
+		turn:
+			typeof found.turn === "number"
+				? Math.max(0, Math.min(90, found.turn))
+				: found.turn === false
+					? 0
+					: FIRST.turn,
 		line: on("line"),
 		follows: on("follows"),
 		beside: on("beside"),
@@ -85,7 +95,7 @@ export function keptWays(): DraftWays {
 }
 export function keepWays(ways: DraftWays): void {
 	try {
-		localStorage.setItem(KEY, JSON.stringify(ways));
+		localStorage.setItem(KEY, JSON.stringify({ ...ways, since: SINCE }));
 	} catch {
 		// They last as long as the page.
 	}

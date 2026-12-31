@@ -237,21 +237,36 @@ describe("a drafting tool by our own handles", () => {
 		own.session.draftSet({ beside: false });
 		own.session.draftAway();
 	});
-	it("Select puts the handles away and leaves the tools; again, it is Edit, and they lie there still", () => {
+	it("Select puts the handles away, however often, and leaves the tools in hand", () => {
 		start("arm", "move");
+		for (let i = 0; i < 3; i++) {
+			own.session.select();
+			expect(own.session.getState().draft?.kind).toBe("arm");
+			expect(own.session.getState().tool).not.toBe("edit");
+			expect(own.session.hasHandles).toBe(false);
+		}
+		own.session.draftAway();
 		own.session.select();
-		expect(own.session.getState().draft?.kind).toBe("arm");
-		expect(own.session.getState().tool).not.toBe("edit");
-		expect(own.session.hasHandles).toBe(false);
-		own.session.select();
+		expect(own.session.getState().tool).toBe("edit");
+	});
+	it("with Edit in hand they lie there still, and one that is touched is in hand again", async () => {
+		start("ruler", "move", "facing");
+		own.session.draftSet({ handles: "none" });
+		const { pose } = seenOf();
+		own.session.edit("pick");
 		expect(own.session.getState().tool).toBe("edit");
 		const seen = own.session.draft.seen(0, true)?.what;
 		expect([seen?.kind, seen?.near, seen?.idle, seen?.free.length]).toEqual([
-			"arm",
+			"ruler",
 			false,
 			true,
 			0,
 		]);
+		const from = pageOf(world(outOf(pose, [6, 0.75])));
+		await draw(own, [from, [from[0] + 30, from[1]], [from[0] + 60, from[1] + 20]]);
+		expect(own.session.getState().tool).not.toBe("edit");
+		expect(seenOf().pose.x).not.toBeCloseTo(pose.x, 3);
+		expect(linesOf(own)).toHaveLength(0);
 	});
 	it("its handles are before all of the place; those of all else are not", () => {
 		start("arm", "move");

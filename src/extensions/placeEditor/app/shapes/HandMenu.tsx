@@ -494,6 +494,7 @@ export function HandMenu({
 												<Icon name={entry.icon} size={18} />
 											)}
 											<span>{entry.label}</span>
+											{can?.on && <Icon name="check" size={16} />}
 											{entry.keys && <kbd>{entry.keys}</kbd>}
 										</button>
 									);

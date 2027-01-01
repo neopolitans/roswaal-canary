@@ -56,7 +56,7 @@ import { STEADY_SEEN } from "../../../../core/sketches/steady.js";
 import { aheadOf, offOf, shareOf } from "../../../../core/sketches/stood.js";
 import { begunFrom, framed, thingById } from "../../../../core/sketches/things.js";
 import type { Sheet } from "../shapes/drawing.js";
-import { pointedBy } from "../shapes/editing.js";
+import { type Pointed, pointedBy } from "../shapes/editing.js";
 import { seenThrough } from "../shapes/feel.js";
 import { type Along, farOf, pushed, sheetAt } from "../shapes/grid.js";
 import type { GripView } from "../shapes/grips.js";
@@ -189,6 +189,8 @@ export interface SketchHost
 	turnSnap?(): number;
 	/** How large handles are, times their usual size. */
 	gizmoSize?(): number;
+	/** The notes and drawings picked in DataModel, by their ids. */
+	things?(): readonly string[];
 	/** The handles are drawn anew, where nothing else has moved. */
 	handles?(): void;
 	/** There is water here. */
@@ -225,7 +227,7 @@ export interface SketchState {
 	on: DrawnOn;
 	tool: SketchTool;
 	/** Edit is in hand: what a drag does, whether a line is picked, and a point of it. */
-	edit: { mode: EditMode; line: boolean; point: boolean } | null;
+	edit: { mode: EditMode; line: boolean; point: boolean; many: number; several: boolean } | null;
 	/** What the tool in hand draws with; with the rubber, what the last one did; and with a line picked in Edit, that one's own. */
 	pencil: Pencil;
 	rubber: Rubber;
@@ -539,6 +541,8 @@ export class SketchSession {
 							mode: this.editing.mode,
 							line: this.editing.line !== null,
 							point: this.editing.hasPoint,
+							many: this.editing.lines.length,
+							several: this.several,
 						}
 					: null,
 			pencil: this.pencil,
@@ -1840,8 +1844,12 @@ export class SketchSession {
 		const { host, book } = this;
 		const { eye, back } = host.look();
 		if (this.tool === "edit" && !this.placing) {
+			const { pressed } = this.editing;
+			this.editing.pressed = false;
+			// With Ctrl the one line there is picked with the rest.
+			if (!pressed && more) this.editAdd(x, y, "mouse", true);
 			// On nothing: the line is let go of.
-			if (!this.editing.pressed && !more) {
+			if (!pressed && !more && !this.several) {
 				this.editSettled();
 				this.editing.pick(null);
 				this.host.handles?.();
@@ -2042,7 +2050,11 @@ export class SketchSession {
 		else this.tidied = null;
 		// The line drawn last is the likeliest to be changed.
 		const last = tool === "edit" && !this.editing.line ? this.lastAir() : null;
-		if (last && last === this.lastDrawn) this.editing.pick(last);
+		// Before that, what is picked in DataModel.
+		const asked =
+			tool === "edit" && !this.editing.line ? this.linesOf(this.host.things?.() ?? []) : [];
+		if (asked.length > 0) this.editing.pickAll(asked);
+		else if (last && last === this.lastDrawn) this.editing.pick(last);
 		if (tool !== "edit") this.editing.pick(null);
 		this.rubAt = null;
 		if (tool === "edit") this.hovered = null;
@@ -2286,11 +2298,6 @@ export class SketchSession {
 	}
 	private editFrom(e: HandEvent): boolean {
 		const { book, host, editing } = this;
-		// With Shift a drag moves the view, as while one draws.
-		if (e.shiftKey) {
-			editing.pressed = false;
-			return false;
-		}
 		if (host.shuts?.()) return true;
 		host.arrive?.();
 		this.editSettled();
@@ -2298,6 +2305,13 @@ export class SketchSession {
 		if (book.hidden) {
 			this.say("The sketches are hidden. Draw to show them");
 			return false;
+		}
+		// With Shift, as in Shape, or while each tap adds: a tap picks more, and a drag goes round several.
+		const at = [e.clientX, e.clientY, pointedBy(e)] as const;
+		if (e.shiftKey || (this.several && (this.chooses || !editing.isOverGrip(...at)))) {
+			editing.beginRound(e.clientX, e.clientY);
+			this.tell();
+			return true;
 		}
 		const { line } = editing;
 		// A drafting tool that is touched, where no line is, is in hand again.
@@ -2326,11 +2340,20 @@ export class SketchSession {
 		const words = editing.drag(e.clientX, e.clientY, pointedBy(e), first);
 		if (words) this.say(words, STEP_SAID);
 		// Its handles go with it, and those are of the whole picture.
-		if (editing.mode === "pick") host.redrawLine();
+		if (editing.isRound || (editing.mode === "pick" && editing.lines.length < 2)) host.redrawLine();
 		else host.redraw();
 	}
 	private editDone(e: HandEvent, moved: boolean): void {
 		const { editing, book, host } = this;
+		if (editing.isRound) {
+			if (moved) editing.takeRound();
+			else {
+				editing.drop();
+				this.editAdd(e.clientX, e.clientY, pointedBy(e), e.ctrlKey || e.metaKey);
+			}
+			this.editPicked();
+			return;
+		}
 		let is = editing.release();
 		if (!moved) {
 			const { said, changed } = editing.tap(e.clientX, e.clientY, pointedBy(e));
@@ -2339,6 +2362,58 @@ export class SketchSession {
 		}
 		if (is) this.edited();
 		else book.revert();
+		host.handles?.();
+		this.changed();
+		host.redraw();
+	}
+	/** Each tap adds, and a drag goes round several: for a hand with no Shift. */
+	private several = false;
+	/** One is still at choosing: the handles of several would be under the next tap. */
+	private get chooses(): boolean {
+		return this.several && this.editing.mode === "pick";
+	}
+	pickSeveral(on: boolean): void {
+		this.several = on;
+		if (this.tool !== "edit") this.take("edit");
+		this.tell();
+	}
+	private editAdd(x: number, y: number, by: Pointed, one: boolean): void {
+		this.editSettled();
+		if (this.editing.add(x, y, by, one)) this.editPicked();
+	}
+	/** Something else is picked than was. */
+	private editPicked(): void {
+		const many = this.editing.lines.length;
+		if (many > 1) this.say(`${many} lines picked`, STEP_SAID);
+		this.host.handles?.();
+		this.changed();
+		this.host.redraw();
+	}
+	/** What is picked in DataModel, by its ids, picked here with Edit in hand. */
+	pickThings(ids: readonly string[]): void {
+		if (this.tool !== "edit" || this.editing.isHeld) return;
+		this.editSettled();
+		this.editing.pickAll(this.linesOf(ids));
+		this.host.handles?.();
+		this.changed();
+		this.host.redraw();
+	}
+	private linesOf(ids: readonly string[]): SketchLine[] {
+		return ids.flatMap((id) => {
+			const thing = thingById(this.book.sketch, id);
+			const open = thing && !thing.layer.locked && !thing.layer.hidden && !thing.page.hidden;
+			return open ? thing.lines.filter(({ hidden }) => !hidden) : [];
+		});
+	}
+	/** The lines picked again, beside themselves, for the hand to take where they belong. */
+	duplicateLines(): void {
+		const { editing, host } = this;
+		if (this.tool !== "edit" || !editing.line || this.hands.cancel()) return;
+		this.editSettled();
+		editing.duplicate();
+		this.edited();
+		const many = editing.lines.length;
+		this.say(many > 1 ? `${many} lines duplicated. Drag them` : "Line duplicated. Drag it", 2500);
 		host.handles?.();
 		this.changed();
 		host.redraw();
@@ -2386,8 +2461,9 @@ export class SketchSession {
 			const { said } = editing.takePoint();
 			if (said) this.say(said, 2500);
 		} else {
+			const many = editing.lines.length;
 			editing.remove();
-			this.say("Line taken away", STEP_SAID);
+			this.say(many > 1 ? `${many} lines taken away` : "Line taken away", STEP_SAID);
 		}
 		this.edited();
 		host.handles?.();
@@ -2396,13 +2472,19 @@ export class SketchSession {
 	}
 	/** The handles of the line picked, into the view. */
 	draw3d(built: HandleBuilder): void {
-		if (this.tool === "edit") this.editing.draw3d(built);
-		else if (draws(this.tool)) this.draft.draw3d(built);
+		if (this.tool === "edit") {
+			if (!this.chooses) this.editing.draw3d(built);
+		} else if (draws(this.tool)) this.draft.draw3d(built);
 	}
 	/** There are some, which the camera's way changes. */
 	get hasHandles(): boolean {
 		if (draws(this.tool) && this.draft.hasHandles) return true;
-		return this.tool === "edit" && this.editing.line !== null && this.editing.mode !== "pick";
+		const { line, lines, mode } = this.editing;
+		return (
+			this.tool === "edit" &&
+			line !== null &&
+			(mode !== "pick" || (lines.length > 1 && !this.chooses))
+		);
 	}
 
 	setPen(patch: Partial<PenChoice>, fingers = this.fingersDraw): void {

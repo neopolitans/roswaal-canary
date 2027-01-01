@@ -5,6 +5,9 @@
  * as it goes, as with the rubber: the session (`session.ts`) shows it, and
  * says what is a step.
  *
+ * Several may be picked: the first of them is the one whose points are shown
+ * while it is alone, and all of them go together (May, 1 Jan 2027).
+ *
  * Lines that were joined to it (`Planes.goesFrom`) stay so: their end goes
  * along with the place of it that they are on, unless lines are not to join.
  */
@@ -33,6 +36,7 @@ import {
 	type SketchLine,
 	type SketchPage,
 } from "../../../../core/sketches/sketch.js";
+import { copied, thingsOf } from "../../../../core/sketches/things.js";
 import { MARKS as KEYS, LINES, type Pointed, TWICE } from "../shapes/editing.js";
 import {
 	drawGrips,
@@ -42,9 +46,9 @@ import {
 	gripAt,
 	sameGrip,
 } from "../shapes/grips.js";
-import { partPlaces, type Target } from "../shapes/picking.js";
+import { inside, partPlaces, type Target } from "../shapes/picking.js";
 import type { ArrangeMode } from "../shapes/sculpture.js";
-import { add, cross, dot, length, onPlane, sub, unit, type V3 } from "../shapes/strokes.js";
+import { add, cross, dot, length, onPlane, scaled, sub, unit, type V3 } from "../shapes/strokes.js";
 import { handleReach } from "../viewport/handleDrag.js";
 import type { HandleBuilder } from "../viewport/handles.js";
 import { LineRub } from "./rubbing.js";
@@ -95,7 +99,9 @@ interface Held {
 		/** An end is on another line there. */
 		on: Vec | null;
 	};
-	grip?: { drag: GripDrag; target: Target };
+	/** The others that are picked with it, as they were. */
+	rest: readonly Picked[];
+	grip?: { drag: GripDrag; target: Target; mode: EditMode };
 	/** On the line itself, at this place: pulled, it has a point there. */
 	at?: number;
 }
@@ -112,9 +118,13 @@ interface Follow {
 /** What the page shows of it. Places are in the world. */
 export interface EditSeen {
 	line: readonly V3[];
+	/** The others picked with it. */
+	more: readonly (readonly V3[])[];
 	keys: readonly { p: V3; on: boolean; hot: boolean }[];
 	/** The one under the pointer, which a press would pick. */
 	over: readonly V3[] | null;
+	/** What is drawn round several, in the view's own pixels. */
+	round: readonly (readonly [number, number])[] | null;
 	/** The flat a point is dragged on, where the hand is on it, and the line it would end on. */
 	flat: { o: Vec; x: Vec; y: Vec; at: Vec; on: Vec | null } | null;
 }
@@ -135,10 +145,18 @@ const WORLD: readonly Vec[] = [
 const WAYS = [true, true, true];
 
 const countOf = (q: Float64Array) => q.length / POINT;
+/** How far beside what it was made from a copy lies, in pixels each way. */
+const ASIDE = 14;
+/** So many places of a line are asked of, for whether the hand went round it. */
+const ASKED = 64;
+/** They go together: in the place's own space, or on one paper. */
+const sameSheet = (a: Picked, b: Picked) => (!a.paper && !b.paper) || a.page === b.page;
 
 export class LineEdit {
 	mode: EditMode = "pick";
 	private own: Picked | null = null;
+	/** What is picked with it. */
+	private rest: readonly Picked[] = [];
 	/** The point last taken hold of. */
 	private key = -1;
 	private held: Held | null = null;
@@ -152,13 +170,31 @@ export class LineEdit {
 	get line(): SketchLine | null {
 		return this.own?.line ?? null;
 	}
+	/** All that are picked, the first first. */
+	get lines(): readonly SketchLine[] {
+		return this.all.map(({ line }) => line);
+	}
+	private get all(): readonly Picked[] {
+		return this.own ? [this.own, ...this.rest] : [];
+	}
+	/** What a drag does: several have no points to be dragged by, and are moved. */
+	private get does(): EditMode {
+		return this.mode === "pick" && this.rest.length > 0 ? "move" : this.mode;
+	}
 	/** One of its points is picked that may be taken away: no end, which stays. */
 	get hasPoint(): boolean {
-		return this.key > 0 && this.key < (this.own?.own.keys.length ?? 0) - 1;
+		return (
+			this.rest.length === 0 && this.key > 0 && this.key < (this.own?.own.keys.length ?? 0) - 1
+		);
 	}
 	get isHeld(): boolean {
-		return this.held !== null;
+		return this.held !== null || this.round !== null;
 	}
+	/** A line is drawn round what is to be picked. */
+	get isRound(): boolean {
+		return this.round !== null;
+	}
+	private round: [number, number][] | null = null;
 	/** Studs a pixel is across where it begins; 1 with nothing picked. */
 	get pixel(): number {
 		const { own } = this;
@@ -176,14 +212,101 @@ export class LineEdit {
 
 	/** Takes up `line`, or lets go of the one there is. */
 	pick(line: SketchLine | null): void {
+		this.pickAll(line ? [line] : []);
+	}
+	/** Takes up all of `lines`. Those of a paper are changed on it, so they are not picked with what is elsewhere: the first says where. */
+	pickAll(lines: readonly SketchLine[]): void {
 		this.held = null;
 		this.key = -1;
-		this.own = null;
-		if (!line) return;
-		for (const page of this.host.sketch().pages)
-			for (const { id, lines } of page.layers)
-				if (lines.includes(line))
-					this.own = { page: page.id, layer: id, line, paper: page.paper, own: bendable(line) };
+		const wanted = new Set(lines);
+		const found = new Map<SketchLine, Picked>();
+		if (wanted.size > 0)
+			for (const page of this.host.sketch().pages)
+				for (const { id, lines: own } of page.layers)
+					for (const line of own)
+						if (wanted.has(line))
+							found.set(line, {
+								...{ page: page.id, layer: id, line, paper: page.paper },
+								own: bendable(line),
+							});
+		const all = [...wanted].flatMap((line) => found.get(line) ?? []);
+		const [first] = all;
+		this.own = first ?? null;
+		this.rest = all.slice(1).filter((one) => sameSheet(one, first));
+	}
+	/**
+	 * What is under a point of the page picked with the rest, or no longer where
+	 * it was: all of the note or the drawing it is of, or `one` line. False for
+	 * nothing there.
+	 */
+	add(x: number, y: number, by: Pointed, one: boolean): boolean {
+		const { host } = this;
+		const own = this.all.find((each) => this.placeUnder(x, y, by, each) >= 0);
+		const found = own
+			? { line: own.line, layer: this.layerOf(own.line) }
+			: (this.under(x, y, by) ?? { line: null, layer: undefined });
+		const { line, layer } = found;
+		if (!line || !layer) return false;
+		if (layer.locked) {
+			host.say(`${layer.name} is locked.`);
+			return true;
+		}
+		const whole = one
+			? [line]
+			: (thingsOf(host.sketch())
+					.find(({ lines }) => lines.includes(line))
+					?.lines.filter(({ hidden }) => !hidden) ?? [line]);
+		const was = this.lines;
+		const isIn = whole.every((each) => was.includes(each));
+		const next = isIn
+			? was.filter((each) => !whole.includes(each))
+			: [...was, ...whole.filter((each) => !was.includes(each))];
+		this.pickAll(next);
+		if (!isIn && this.lines.length < next.length)
+			host.say("What is on a paper is picked by itself");
+		return true;
+	}
+	/** A press that adds: let go where it was it is `add`'s, and dragged it goes round several. */
+	beginRound(x: number, y: number): void {
+		this.hot = null;
+		this.pressed = true;
+		this.round = [[x, y]];
+	}
+	/** Picked with the rest: every line more than half of which the hand went round. */
+	takeRound(): void {
+		const { round, host } = this;
+		this.round = null;
+		if (!round || round.length < 3) return;
+		const found: SketchLine[] = [];
+		for (const page of host.sketch().pages) {
+			if (page.hidden) continue;
+			const on = host.onPage(page);
+			for (const { lines, hidden, locked } of page.layers)
+				for (const line of hidden || locked ? [] : lines) {
+					if (line.hidden) continue;
+					const many = countOf(line.points);
+					const step = Math.max(1, Math.floor(many / ASKED));
+					let [of, within] = [0, 0];
+					for (let i = 0; i < many; i += step) {
+						const [u, v, w] = placeAt(line.points, i);
+						const [x, y, studs] = on(u, v, w);
+						of++;
+						if (studs > 1e-5 && inside(round, x, y)) within++;
+					}
+					if (within * 2 > of) found.push(line);
+				}
+		}
+		this.pickAll([...new Set([...this.lines, ...found])]);
+	}
+	/** Whether a press there would take hold of a handle. */
+	isOverGrip(x: number, y: number, by: Pointed): boolean {
+		return !!this.found(x, y, by)?.grip;
+	}
+	private layerOf(line: SketchLine): SketchLayer | undefined {
+		return this.host
+			.sketch()
+			.pages.flatMap(({ layers }) => layers)
+			.find(({ lines }) => lines.includes(line));
 	}
 
 	/** The sketch is another by a step or another hand: the line that came in its place is picked, or none. `was`: before. */
@@ -200,14 +323,19 @@ export class LineEdit {
 				const had = new Set(linesOf(was, id));
 				return linesOf(now, id).filter((line) => !had.has(line));
 			});
-			if (come.length === 1) this.pick(come[0]);
+			this.pickAll(come);
 			return;
 		}
-		const lines = linesOf(now, own.layer);
-		if (lines.includes(own.line)) return;
-		const had = linesOf(was, own.layer);
-		const next = lines.length === had.length ? lines[had.indexOf(own.line)] : undefined;
-		this.pick(next && !had.includes(next) ? next : null);
+		const { lines: picked } = this;
+		const next = this.all.flatMap(({ layer, line }) => {
+			const lines = linesOf(now, layer);
+			if (lines.includes(line)) return line;
+			const had = linesOf(was, layer);
+			const own = lines.length === had.length ? lines[had.indexOf(line)] : undefined;
+			return own && !had.includes(own) ? own : [];
+		});
+		if (next.some((line, i) => line !== picked[i]) || next.length < picked.length)
+			this.pickAll(next);
 	}
 
 	private rubOf(page: SketchPage): LineRub {
@@ -285,8 +413,8 @@ export class LineEdit {
 		return best;
 	}
 	/** The place of the line picked within reach of a point of the page; -1 for none. */
-	private placeUnder(x: number, y: number, by: Pointed): number {
-		const { own, host } = this;
+	private placeUnder(x: number, y: number, by: Pointed, own = this.own): number {
+		const { host } = this;
 		const page = own && this.pageOf(own.page);
 		if (!own || !page) return -1;
 		const on = host.onPage(page);
@@ -315,18 +443,19 @@ export class LineEdit {
 
 	/** Where the handles of all of it stand, and along what. */
 	private target(own: Picked): Target {
-		const { q } = own.own;
+		const { all } = this;
 		const [low, high] = [
 			[1e12, 1e12, 1e12],
 			[-1e12, -1e12, -1e12],
 		];
-		for (let i = 0; i < countOf(q); i++) {
-			const p = this.world(own, placeAt(q, i));
-			for (let c = 0; c < 3; c++) {
-				low[c] = Math.min(low[c], p[c]);
-				high[c] = Math.max(high[c], p[c]);
+		for (const { own: one, paper } of all)
+			for (let i = 0; i < countOf(one.q); i++) {
+				const p = this.world({ paper }, placeAt(one.q, i));
+				for (let c = 0; c < 3; c++) {
+					low[c] = Math.min(low[c], p[c]);
+					high[c] = Math.max(high[c], p[c]);
+				}
 			}
-		}
 		const at = low.map((v, c) => (v + high[c]) / 2) as Vec;
 		const base = { level: "shape" as const, picked: null, at, flat: false };
 		const { paper, line } = own;
@@ -337,7 +466,8 @@ export class LineEdit {
 			return { ...base, axes, own: axes, moves: flat, turns: [false, false, true], sizes: flat };
 		}
 		let axes: readonly Vec[] = WORLD;
-		if (line.lies) {
+		// Several lie each its own way: theirs are the place's.
+		if (line.lies && all.length === 1) {
 			const n = unit(line.lies.out);
 			const up: V3 = Math.abs(n[1]) > 0.95 ? [0, 0, 1] : [0, 1, 0];
 			const y = unit(add(up, n, -dot(up, n)));
@@ -371,7 +501,7 @@ export class LineEdit {
 		return this.found(x, y, by) !== null;
 	}
 	private found(x: number, y: number, by: Pointed): NonNullable<LineEdit["hot"]> | null {
-		const { own, mode, host } = this;
+		const { own, does: mode, host } = this;
 		const view = own && host.view();
 		if (own && view && mode !== "pick") {
 			const reach = Math.max(handleReach(by === "touch", view.scale), by === "pen" ? LINES.pen : 0);
@@ -382,7 +512,7 @@ export class LineEdit {
 			const key = this.keyAt(x, y, by);
 			if (key >= 0) return { key };
 		}
-		if (own && this.placeUnder(x, y, by) >= 0) return { line: own.line };
+		for (const one of this.all) if (this.placeUnder(x, y, by, one) >= 0) return { line: one.line };
 		const other = this.under(x, y, by);
 		return other && { line: other.line, page: other.page };
 	}
@@ -394,12 +524,8 @@ export class LineEdit {
 		this.hot = found;
 		this.pressed = found !== null;
 		if (!found) return false;
-		const { own } = this;
-		if (found.line && found.line !== own?.line) {
-			const layer = host
-				.sketch()
-				.pages.flatMap(({ layers }) => layers)
-				.find(({ lines }) => found.line && lines.includes(found.line));
+		if (found.line && !this.lines.includes(found.line)) {
+			const layer = this.layerOf(found.line);
 			if (layer?.locked) {
 				host.say(`${layer.name} is locked.`);
 				return true;
@@ -408,14 +534,19 @@ export class LineEdit {
 		}
 		const now = this.own;
 		if (!now) return true;
-		this.held = { x, y, was: now };
+		this.held = { x, y, was: now, rest: this.rest };
 		const view = host.view();
-		if (found.grip && view) {
+		const { does } = this;
+		// By a handle; or, where it is no point that is dragged, by any place of what is picked: it goes across the view.
+		const grip: Grip | null =
+			found.grip ?? (found.line && does !== "pick" ? { kind: "middle" } : null);
+		if (grip && view) {
 			const target = this.target(now);
 			const [u, v] = host.corner(x, y);
-			const taken = { shape: this.probe(target), target, mode: this.mode, reach: 0 };
-			const drag = new GripDrag(found.grip, taken, view, { x: u, y: v, ray: host.ray(x, y) });
-			this.held.grip = { drag, target };
+			const mode = found.grip ? does : "move";
+			const taken = { shape: this.probe(target), target, mode, reach: 0 };
+			const drag = new GripDrag(grip, taken, view, { x: u, y: v, ray: host.ray(x, y) });
+			this.held.grip = { drag, target, mode };
 		} else if (found.key !== undefined) this.holdKey(found.key);
 		else if (this.mode === "pick") this.held.at = this.placeUnder(x, y, by);
 		return true;
@@ -487,6 +618,10 @@ export class LineEdit {
 	/** The hand has moved, with what it holds; `first`: only now enough to mean it. Answers what it has come to, in words. */
 	drag(x: number, y: number, by: Pointed, first: boolean): string | null {
 		const { held, host } = this;
+		if (this.round) {
+			this.round.push([x, y]);
+			return null;
+		}
 		const view = host.view();
 		if (!held || !view) return null;
 		if (first && !held.grip && !held.key && held.at !== undefined && held.at >= 0 && this.own) {
@@ -532,7 +667,7 @@ export class LineEdit {
 	private dragAll(
 		x: number,
 		y: number,
-		{ drag, target }: NonNullable<Held["grip"]>,
+		{ drag, target, mode }: NonNullable<Held["grip"]>,
 	): string | null {
 		const { own, held, host } = this;
 		const [u, v] = host.corner(x, y);
@@ -544,47 +679,66 @@ export class LineEdit {
 		const turned = (d: V3): Vec =>
 			axes.reduce<Vec>((sum, axis, i) => add(sum, steps[i], dot(d, axis)), [0, 0, 0]);
 		const moved = (p: V3): Vec => add(o, turned(sub(p, at)));
-		const { was } = held;
-		const q = was.own.q.slice();
-		const { paper } = own;
-		for (let i = 0; i < countOf(q); i++) {
-			const p = moved(this.world(own, placeAt(was.own.q, i)));
-			q.set(paper ? this.wayIn(own, sub(p, paper.at)) : p, i * POINT);
-		}
 		// Wider with all of it, and as wide as it was where it grows one way alone.
 		const sizes = steps.map(length);
-		const all = this.mode === "size" && Math.max(...sizes) - Math.min(...sizes) < 1e-6;
-		const { line } = was;
-		const { lies, view } = line;
-		const slides = this.mode === "move" && this.isAlone(own);
+		const all = mode === "size" && Math.max(...sizes) - Math.min(...sizes) < 1e-6;
 		const by = sub(o, at);
-		const next: SketchLine = {
-			...line,
-			wide: line.wide * (all ? sizes[0] : 1),
-			...(lies
-				? {
-						lies: {
-							...lies,
-							out: this.mode === "turn" ? unit(turned(lies.out)) : lies.out,
-							eye: slides ? add(lies.eye, by) : lies.eye,
-						},
-					}
-				: {}),
-			// By itself it is gone back to from beside where it is now.
-			...(view && slides ? { view: { ...view, eye: add(view.eye, by) } } : {}),
-		};
-		this.put({ ...was.own, q }, bentLine(next, { q }), [], []);
-		held.grip = { drag, target };
+		const slides = mode === "move" ? this.slides() : null;
+		const next = [held.was, ...held.rest].map((was, i): Picked => {
+			const q = was.own.q.slice();
+			const { paper, line } = was;
+			for (let k = 0; k < countOf(q); k++) {
+				const p = moved(this.world(was, placeAt(was.own.q, k)));
+				q.set(paper ? this.wayIn(was, sub(p, paper.at)) : p, k * POINT);
+			}
+			const { lies, view } = line;
+			const goes = slides?.[i] ?? false;
+			const now: SketchLine = {
+				...line,
+				wide: line.wide * (all ? sizes[0] : 1),
+				...(lies
+					? {
+							lies: {
+								...lies,
+								out: mode === "turn" ? unit(turned(lies.out)) : lies.out,
+								eye: goes ? add(lies.eye, by) : lies.eye,
+							},
+						}
+					: {}),
+				// With all that it belongs to, it is gone back to from beside where it is now.
+				...(view && goes ? { view: { ...view, eye: add(view.eye, by) } } : {}),
+			};
+			return { ...was, line: bentLine(now, { q }), own: { ...was.own, q } };
+		});
+		this.putAll(next);
 		this.stands = o;
 		return to.said;
 	}
 	/** Where the handles stand while all of it is held. */
 	private stands: Vec | null = null;
-	/** Whether it is all there is of what it belongs to. */
-	private isAlone({ page, line }: Picked): boolean {
-		const group = line.lies?.group;
-		const lines = this.pageOf(page)?.layers.flatMap((layer) => layer.lines) ?? [];
-		return !lines.some((one) => one !== line && one.lies?.group === group);
+	/** Of each that is picked, whether all it belongs to is: nothing of that stays behind. */
+	private slides(): boolean[] {
+		const { lines } = this;
+		const own = new Set(lines);
+		const page = this.own && this.pageOf(this.own.page);
+		const stay = new Set(
+			page?.layers
+				.flatMap((layer) => layer.lines)
+				.filter((line) => !own.has(line))
+				.map(({ lies }) => lies?.group),
+		);
+		return lines.map(({ lies }) => !stay.has(lies?.group));
+	}
+	/** All that are picked are `next` now, each in its own place. */
+	private putAll(next: readonly Picked[]): void {
+		const { host, lines } = this;
+		const to = new Map(lines.map((line, i) => [line, next[i].line]));
+		const on = new Set(next.map(({ layer }) => layer));
+		let sketch = host.sketch();
+		for (const id of on)
+			sketch = withLinesOf(sketch, id, (all) => all.map((one) => to.get(one) ?? one));
+		[this.own, ...this.rest] = next;
+		host.put(sketch);
 	}
 
 	/** The line picked is `line` now, and those that follow it what they are now. */
@@ -609,18 +763,26 @@ export class LineEdit {
 	release(): boolean {
 		const { held, own } = this;
 		this.held = this.hot = this.stands = null;
-		return !!held && held.was.line !== own?.line;
+		return (
+			!!held && (held.was.line !== own?.line || held.rest.some((one, i) => one !== this.rest[i]))
+		);
 	}
 	/** As if it had never been taken hold of: the sketch is put back by who keeps it. */
 	drop(): void {
-		if (this.held) this.own = this.held.was;
-		this.held = this.hot = this.stands = null;
+		if (this.held) [this.own, this.rest] = [this.held.was, this.held.rest];
+		this.held = this.hot = this.stands = this.round = null;
 		this.key = Math.min(this.key, (this.own?.own.keys.length ?? 0) - 1);
 	}
 
 	/** A press let go where it was. A second in the same place puts a point there, or takes the one away. Answers what is to be said of it, and whether it changed the line. */
 	tap(x: number, y: number, by: Pointed): { said?: string; changed: boolean } {
 		const { own, mode } = this;
+		// One of several, tapped, is picked by itself.
+		if (this.rest.length > 0) {
+			const one = this.all.find((each) => this.placeUnder(x, y, by, each) >= 0);
+			if (one) this.pick(one.line);
+			return { changed: false };
+		}
 		if (!own || mode !== "pick") return { changed: false };
 		const key = this.keyAt(x, y, by);
 		const at = key < 0 ? this.placeUnder(x, y, by) : -1;
@@ -651,32 +813,45 @@ export class LineEdit {
 
 	// -- what else may be done with it -----------------------------------------------------------
 
-	/** Another colour, width or strength. */
+	/** Another colour, width or strength, for all that are picked. */
 	set(patch: Partial<Pick<SketchLine, "colour" | "strong" | "wide">>): void {
-		const { own } = this;
-		if (own) this.put(own.own, keptLine({ ...own.line, ...patch }), [], []);
+		if (this.own)
+			this.putAll(this.all.map((one) => ({ ...one, line: keptLine({ ...one.line, ...patch }) })));
 	}
 	/** Taken away. */
 	remove(): void {
-		const { own, host } = this;
-		if (!own) return;
+		const { all, host } = this;
+		const gone = new Set(this.lines);
 		this.pick(null);
-		host.put(
-			withLinesOf(host.sketch(), own.layer, (lines) => lines.filter((line) => line !== own.line)),
-		);
+		let sketch = host.sketch();
+		for (const id of new Set(all.map(({ layer }) => layer)))
+			sketch = withLinesOf(sketch, id, (lines) => lines.filter((line) => !gone.has(line)));
+		if (gone.size > 0) host.put(sketch);
+	}
+	/** The same again, a little to the side so that it is seen, and picked in place of what it was made from. */
+	duplicate(): void {
+		const { host, own } = this;
+		const view = host.view();
+		if (!own || !view) return;
+		const right = unit(cross([0, 1, 0], view.back));
+		const aside: V3 = Number.isFinite(right[0]) ? right : [1, 0, 0];
+		const by = scaled(add(aside, cross(view.back, aside), 1), ASIDE * this.pixel);
+		const { sketch, lines } = copied(host.sketch(), this.lines, by);
+		host.put(sketch);
+		this.pickAll(lines);
 	}
 
 	// -- what is seen of it ----------------------------------------------------------------------
 
 	/** Into the view: the handles of all of it. */
 	draw3d(built: HandleBuilder): void {
-		const { own, mode, held, host } = this;
+		const { own, does: mode, held, host } = this;
 		const view = host.view();
 		if (!own || !view || mode === "pick") return;
 		const target = held?.grip
 			? { ...held.grip.target, at: this.stands ?? held.grip.target.at }
 			: this.target(own);
-		drawGrips(built, target, mode, view, {
+		drawGrips(built, target, held?.grip?.mode ?? mode, view, {
 			hot: held?.grip?.drag.grip ?? this.hot?.grip ?? null,
 			held: !!held?.grip,
 		});
@@ -685,16 +860,19 @@ export class LineEdit {
 		const { own, hot, held, mode } = this;
 		const placesOf = (line: Bendable, paper: Paper | null) =>
 			Array.from({ length: countOf(line.q) }, (_, i) => this.world({ paper }, placeAt(line.q, i)));
-		const other = hot?.line && hot.line !== own?.line ? hot : null;
-		if (!own && !other) return null;
+		const other = hot?.line && !this.lines.includes(hot.line) ? hot : null;
+		const { round } = this;
+		if (!own && !other && !round) return null;
 		const key = held?.key;
 		const isOn = (k: number) => k === this.key;
-		const keys = own && mode === "pick" ? this.keysSeen() : [];
+		const keys = own && mode === "pick" && this.rest.length === 0 ? this.keysSeen() : [];
 		const at = key && keys.find(({ k }) => k === key.k)?.p;
 		return {
 			line: own ? placesOf(own.own, own.paper) : [],
+			more: this.rest.map((one) => placesOf(one.own, one.paper)),
 			keys: keys.map(({ k, p }) => ({ p, on: isOn(k), hot: hot?.key === k || key?.k === k })),
 			over: other?.line ? placesOf(bendable(other.line), other.page?.paper ?? null) : null,
+			round: round?.map(([x, y]) => this.host.corner(x, y)) ?? null,
 			flat: key && at ? { ...key.plane, at, on: key.on } : null,
 		};
 	}

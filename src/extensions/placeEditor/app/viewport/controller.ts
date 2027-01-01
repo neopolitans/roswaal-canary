@@ -582,6 +582,7 @@ const PICKED_ALPHA = 255;
 const HOVER_ALPHA = 190;
 const COPY_ALPHA = 215;
 const EMPTY_IDS: ReadonlySet<number> = new Set();
+const NONE_BESIDE: ReadonlySet<string> = new Set();
 const NO_ITEMS: readonly number[] = [];
 
 /** Outline Silhouette's parts for what is picked and what the pointer is over, each kept by its list. */
@@ -713,6 +714,8 @@ export interface ViewportState {
 	isolated: IsolatedState | null;
 	/** What is picked of DataModel's rows beside the place, by its row's id: see `sketches/rows.ts`. */
 	beside: string | null;
+	/** The notes and drawings picked there with it, by their rows' ids: none, or it among them. */
+	besideAll: ReadonlySet<string>;
 	/** The sculptures the view leaves out, by their rows in the place it has. Nothing of the place is changed by it. */
 	shapesUnseen: ReadonlySet<number>;
 }
@@ -1288,6 +1291,7 @@ export class ViewportController {
 		shapesWait: false,
 		isolated: null,
 		beside: null,
+		besideAll: NONE_BESIDE,
 		shapesUnseen: EMPTY_IDS,
 	};
 	private listeners = new Set<() => void>();
@@ -4977,6 +4981,7 @@ export class ViewportController {
 				this.showSketch();
 			},
 			redrawLine: () => this.redrawLine(),
+			things: () => this.thingsPicked(),
 			behind: (at) => this.brightness(at),
 			deep: () => this.readDeep(),
 			glass: (x, y) => {
@@ -5214,8 +5219,19 @@ export class ViewportController {
 	bookNow(): SketchBook | null {
 		return this.looksOnly ? null : this.book;
 	}
-	pickBeside(id: string | null): void {
-		if (this.state.beside !== id) this.set({ beside: id });
+	/** `all`: the notes and drawings picked together, `id` one of them. With Edit in hand in Sketch their lines are picked there. */
+	pickBeside(id: string | null, all: ReadonlySet<string> = NONE_BESIDE): void {
+		const { beside, besideAll, sketching } = this.state;
+		if (beside === id && all.size === 0 && besideAll.size === 0) return;
+		this.set({ beside: id, besideAll: all });
+		const things = this.thingsPicked();
+		if (things.length > 0) sketching?.pickThings(things);
+	}
+	/** The notes and drawings picked in DataModel, by their own ids. */
+	private thingsPicked(): string[] {
+		const { beside, besideAll } = this.state;
+		const ids = besideAll.size > 0 ? [...besideAll] : beside ? [beside] : [];
+		return ids.flatMap((id) => (id.startsWith("thing:") ? id.slice("thing:".length) : []));
 	}
 	/** A sculpture picked and gone to, in the view again where it was left out of it. */
 	goToShape(row: number): void {

@@ -28,15 +28,17 @@ import { SculptPicture } from "./SculptPicture.jsx";
 import { useStepAside } from "./stepAside.js";
 
 const NEVER = () => () => undefined;
+const ALONE = { shift: false, more: false };
+/** One by its name, and several by how many. */
+const calledOf = (all: readonly BesideRow[], name: string) =>
+	all.length > 1 ? `${all.length} sketches` : name;
 
 /** What is folded, and how much of a long list is out: as it was left, while the page is open. */
 const kept = { shut: new Set<string>() as ReadonlySet<string>, most: new Map<string, number>() };
 
 export function BesideRows({ controller, at }: { controller: ViewportController; at: BesideAt }) {
-	const { beside, shapesUnseen, tiling, profiling, shaping, sketching } = useSyncExternalStore(
-		controller.subscribe,
-		controller.getState,
-	);
+	const { beside, besideAll, shapesUnseen, tiling, profiling, shaping, sketching } =
+		useSyncExternalStore(controller.subscribe, controller.getState);
 	const book = controller.bookNow();
 	const sketch = useSyncExternalStore(
 		(heard) => book?.subscribe(heard) ?? (() => undefined),
@@ -75,8 +77,27 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 		kept.most = next;
 		setMost(next);
 	};
-	const pick = (row: BesideRow) => {
-		if (row.of.kind === "shape") return at.pick(row.of.index, false);
+	/** The notes and drawings that are picked, from the first listed to the last: of them what is done to one is done to all. */
+	const together = rows.filter(({ id, of }) => of.kind === "thing" && besideAll.has(id));
+	const withIt = (row: BesideRow): readonly BesideRow[] =>
+		together.length > 1 && together.includes(row) ? together : [row];
+	const thingsOf = (all: readonly BesideRow[]) =>
+		all.flatMap(({ of }) => (of.kind === "thing" ? of.thing.id : []));
+	const pick = (row: BesideRow, keys: { shift: boolean; more: boolean } = ALONE) => {
+		if (row.of.kind === "shape") return at.pick(row.of.index, keys.more || keys.shift);
+		if (row.of.kind === "thing" && (keys.shift || keys.more) && beside?.startsWith("thing:")) {
+			const [from, to] = [beside, row.id].map((id) => rows.findIndex((one) => one.id === id));
+			const now = new Set(besideAll.size > 0 ? besideAll : [beside]);
+			at.clear();
+			if (keys.shift && from >= 0) {
+				const span = rows.slice(Math.min(from, to), Math.max(from, to) + 1);
+				const all = span.filter(({ of }) => of.kind === "thing").map(({ id }) => id);
+				return controller.pickBeside(beside, new Set(keys.more ? [...now, ...all] : all));
+			}
+			if (!now.delete(row.id)) now.add(row.id);
+			const [last] = now.has(row.id) ? [row.id] : [...now].slice(-1);
+			return controller.pickBeside(last ?? null, now);
+		}
 		if (row.of.kind === "root") return fold(row.id);
 		if (row.of.kind === "more") return more(row.of.list);
 		at.clear();
@@ -100,11 +121,14 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 		aside("datamodel");
 		controller.goToSketch(thing.id);
 	};
-	const hide = ({ of, name, hidden }: BesideRow) => {
+	const hide = (row: BesideRow) => {
+		const { of, name, hidden } = row;
 		const on = !hidden;
-		const label = `${on ? "Hide" : "Show"} ${name}`;
+		const all = withIt(row);
+		const label = `${on ? "Hide" : "Show"} ${calledOf(all, name)}`;
 		if (of.kind === "shape") controller.hideShape(of.index, on);
-		else if (of.kind === "thing") book?.markThing(of.thing.id, { hidden: on || undefined }, label);
+		else if (of.kind === "thing")
+			book?.markThings(thingsOf(all), { hidden: on || undefined }, label);
 		else if (of.kind === "layer") book?.setLayer(of.layer.id, { hidden: on }, false, label);
 		else if (of.kind === "page") book?.setPage(of.page.id, { hidden: on }, label);
 		// Asked for one of them, they are to be seen.
@@ -121,17 +145,32 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 		else if (of.kind === "layer") book?.setLayer(of.layer.id, { name: to }, false, label);
 		else if (of.kind === "page") book?.setPage(of.page.id, { name: to }, label);
 	};
-	const remove = ({ of, name }: BesideRow) => {
-		const label = `Delete ${name}`;
+	const remove = (row: BesideRow) => {
+		const { of, name } = row;
+		const all = withIt(row);
+		const label = `Delete ${calledOf(all, name)}`;
 		if (of.kind === "shape")
 			requestTreeAction({ action: "delete", stamp: at.stamp, indexes: [of.index] });
-		else if (of.kind === "thing") book?.removeThing(of.thing.id, label);
+		else if (of.kind === "thing") book?.removeThings(thingsOf(all), label);
 		else if (of.kind === "layer") book?.removeLayer(of.layer.id, label);
 		else if (of.kind === "page") book?.removePage(of.page.id, label);
 		if (of.kind !== "shape") controller.pickBeside(null);
 	};
-	/** Why one is not to be changed; undefined where it is. */
-	const locked = ({ of }: BesideRow): string | undefined => {
+	const duplicate = (row: BesideRow) => {
+		const all = withIt(row);
+		const made = book?.duplicateThings(thingsOf(all), `Duplicate ${calledOf(all, row.name)}`) ?? [];
+		const ids = made.map((id) => `thing:${id}`);
+		if (ids.length > 0) controller.pickBeside(ids[0], new Set(ids));
+	};
+	/** Why one is not to be changed, or one of those picked with it; undefined where it is. */
+	const locked = (row: BesideRow): string | undefined => {
+		for (const one of withIt(row)) {
+			const why = lockedBy(one);
+			if (why) return why;
+		}
+		return undefined;
+	};
+	const lockedBy = ({ of }: BesideRow): string | undefined => {
 		if (book?.problem) return book.problem;
 		const layers =
 			of.kind === "thing"
@@ -201,6 +240,20 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 					},
 				],
 			},
+			...(of.kind === "thing"
+				? [
+						{
+							entries: [
+								{
+									label: "Duplicate",
+									icon: "duplicate" as const,
+									run: () => duplicate(row),
+									...off,
+								},
+							],
+						},
+					]
+				: []),
 			{
 				entries: [
 					{
@@ -226,7 +279,8 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 			{rows.map((row) => {
 				const { id, name, of, open, hidden, unseen } = row;
 				const isRoot = of.kind === "root";
-				const isPicked = of.kind === "shape" ? chosen.has(of.index) : besideNow === id;
+				const isPicked =
+					of.kind === "shape" ? chosen.has(of.index) : besideNow === id || besideAll.has(id);
 				const layer = of.kind === "layer" ? of.layer : null;
 				const plain = isRoot || of.kind === "more";
 				const openMenu = (to: MenuAnchor) => {
@@ -254,7 +308,7 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 								? undefined
 								: `${name}. ${of.kind === "shape" ? "Double-click to go to where it was made" : "Double-click to go to where it was drawn"}.`
 						}
-						onClick={() => pick(row)}
+						onClick={(e) => pick(row, { shift: e.shiftKey, more: e.ctrlKey || e.metaKey })}
 						onDoubleClick={() => !plain && !busy && go(row)}
 						onContextMenu={(e) => {
 							e.preventDefault();

@@ -24,6 +24,7 @@ export type SketchKey =
 	| "turn"
 	| "scale"
 	| "delete"
+	| "duplicate"
 	| "note"
 	| "on"
 	| "flat"
@@ -68,7 +69,16 @@ export const SKETCH_GESTURES: readonly Gesture<SketchKey, SketchHand>[] = [
 	own(SKETCH.turn, "turn", { tool: "edit" }),
 	own(SKETCH.scale, "scale", { tool: "edit" }),
 	own(SKETCH.delete, "delete", { tool: "edit" }),
+	own(SKETCH.duplicate, "duplicate", { tool: "edit" }),
 	{ keys: [], beside: "tap", does: "Pick a line", tool: "edit", rest: true },
+	{
+		keys: ["Shift"],
+		beside: "tap",
+		does: "Pick a note or a drawing too",
+		tool: "edit",
+		rest: true,
+	},
+	{ keys: ["Shift"], beside: "drag", does: "Draw round several", tool: "edit", rest: true },
 	{ keys: [], beside: "drag", does: PULLS, tool: "edit", rest: true },
 	{ keys: ["Twice"], beside: "tap", does: TWICE, tool: "edit", rest: true },
 	own(SKETCH.note, "note"),
@@ -152,7 +162,7 @@ export const sketchGestures = (
 			: SKETCH_GESTURES,
 		hand,
 		hand === "edit"
-			? ["ring", "undo", "move", "turn", "scale", "delete", "pencil"]
+			? ["ring", "undo", "move", "turn", "scale", "duplicate", "delete", "pencil"]
 			: ["ring", "undo", "rub", "edit", "note", "on", "flat", "square", "hidden"],
 		ask,
 		marked,

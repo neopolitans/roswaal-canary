@@ -28,6 +28,7 @@ export function listenSketchKeys(
 		turn: once(() => session.edit("turn")),
 		scale: once(() => session.edit("size")),
 		delete: once(() => session.deleteLine()),
+		duplicate: once(() => session.duplicateLines()),
 		// And back to 3D.
 		note: once(() => session.drawOn(getState().on === "note" ? "air" : "note")),
 		// Held in 3D, a scroll moves the flat: what it does by itself waits until it is let go.

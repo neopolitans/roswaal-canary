@@ -209,7 +209,7 @@ export class SketchMarks extends Overlay {
 	private drawEdit(
 		pen: CanvasRenderingContext2D,
 		shot: ViewShot,
-		{ line, keys, over, flat }: EditSeen,
+		{ line, more, keys, over, round, flat }: EditSeen,
 	): void {
 		const own = gizmoCss(shownGizmos().first);
 		if (flat) {
@@ -220,6 +220,7 @@ export class SketchMarks extends Overlay {
 		}
 		for (const [places, alpha] of [
 			[over ?? [], 0.7],
+			...more.map((one) => [one, 1] as const),
 			[line, 1],
 		] as const) {
 			if (places.length === 0) continue;
@@ -234,6 +235,24 @@ export class SketchMarks extends Overlay {
 				pen.strokeStyle = dye;
 				pen.stroke();
 			}
+		}
+		if (round && round.length > 1) {
+			pen.beginPath();
+			for (const [x, y] of round) pen.lineTo(x, y);
+			pen.globalAlpha = 0.12;
+			pen.fillStyle = own;
+			pen.fill();
+			pen.globalAlpha = 1;
+			pen.setLineDash([6, 5]);
+			for (const [wide, dye] of [
+				[3.4, DARK],
+				[1.5, own],
+			] as const) {
+				pen.lineWidth = wide;
+				pen.strokeStyle = dye;
+				pen.stroke();
+			}
+			pen.setLineDash([]);
 		}
 		pen.globalAlpha = 1;
 		for (const { p, on, hot } of keys) {

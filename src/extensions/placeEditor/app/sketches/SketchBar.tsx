@@ -227,6 +227,14 @@ export function useSketchParts({ session }: Of) {
 	const isFlat = on === "paper" || (on === "air" && flat !== null);
 	const { steady } = state.pen;
 	const [steadyAt, setSteadyAt] = useState<MenuAnchor | null>(null);
+	const severalTool = {
+		id: "edit.several",
+		icon: "selectAdd" as const,
+		label: "Several",
+		title: "Each tap adds, and a drag draws round several",
+		on: edit?.several ?? false,
+		run: () => session.pickSeveral(!edit?.several),
+	};
 	const parts: ModeParts = {
 		tools: ORDER.flatMap((id) => TOOLS.filter(([one]) => one === id)).map(
 			([id, icon, label, title]) => ({
@@ -272,6 +280,7 @@ export function useSketchParts({ session }: Of) {
 					}))
 				: edit?.line
 					? [
+							severalTool,
 							...MODES.map(([mode, key, label, icon, title]) => ({
 								id: `edit.${mode}`,
 								icon,
@@ -282,18 +291,33 @@ export function useSketchParts({ session }: Of) {
 								run: () => session.edit(mode),
 							})),
 							{
+								id: "edit.duplicate",
+								icon: "duplicate",
+								label: "Duplicate",
+								title:
+									edit.many > 1
+										? "The same lines again, beside them"
+										: "The same line again, beside it",
+								keys: sketchKeyFor("duplicate"),
+								run: () => session.duplicateLines(),
+							},
+							{
 								id: "edit.delete",
 								icon: "remove",
 								label: "Delete",
 								title:
 									edit.point && edit.mode === "pick"
 										? "Take the point away. With none picked, the line"
-										: "Take the line away",
+										: edit.many > 1
+											? "Take the lines away"
+											: "Take the line away",
 								keys: sketchKeyFor("delete"),
 								run: () => session.deleteLine(),
 							},
 						]
-					: [],
+					: edit
+						? [severalTool]
+						: [],
 		lies: [
 			{
 				id: "draft",

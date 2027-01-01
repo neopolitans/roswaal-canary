@@ -149,6 +149,12 @@ export const SKETCH = actions(
 			words: ["remove", "point", "sketch"],
 			keys: ["Del", "Backspace"],
 		},
+		duplicate: {
+			name: "Duplicate",
+			icon: "duplicate",
+			words: ["copy", "clone", "again"],
+			keys: ["Ctrl+D"],
+		},
 		note: {
 			name: "Note",
 			say: "Write a note",

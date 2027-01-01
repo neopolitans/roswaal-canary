@@ -1035,7 +1035,12 @@ describe("Edit", () => {
 			const { session } = own;
 			const was = only(own);
 			session.edit("pick");
-			expect(session.getState().edit).toEqual({ mode: "pick", line: true, point: false });
+			expect(session.getState().edit).toMatchObject({
+				mode: "pick",
+				line: true,
+				point: false,
+				many: 1,
+			});
 			await draw(own, from([700, y], [760, y + 60]));
 			const now = only(own);
 			expect(now).not.toBe(was);
@@ -1055,6 +1060,130 @@ describe("Edit", () => {
 			session.step("redo");
 			expect(only(own)).toBe(now);
 		}
+	});
+
+	/** Three lines, each a note of its own, at these heights of the page. */
+	const three = async () => {
+		const own = opened(file().book, undefined, "note");
+		await settled();
+		own.session.frame();
+		for (const y of [150, 220, 290]) {
+			await draw(own, across(y));
+			clock.now += 9000;
+			// Another note begins.
+			own.session.drawOn("note");
+		}
+		expect(linesOf(own)).toHaveLength(3);
+		return own;
+	};
+	const heights = (own: Sketching) => linesOf(own).map((line) => seenEnds(line)[0][1]);
+	const many = (own: Sketching) => own.session.getState().edit?.many;
+	const SHIFT = { more: { shiftKey: true } };
+
+	it("picks more with Shift, or Ctrl for one line, and moves them all by any of them: one step", async () => {
+		const own = await three();
+		const { session } = own;
+		session.edit("pick");
+		session.letGo();
+		session.edit("pick");
+		await tap(own, [500, 150]);
+		expect(many(own)).toBe(1);
+		await draw(own, [[500, 220]], SHIFT);
+		expect(many(own)).toBe(2);
+		// The same again takes it out.
+		await draw(own, [[500, 220]], SHIFT);
+		expect(many(own)).toBe(1);
+		await draw(own, [[500, 290]], { more: { ctrlKey: true } });
+		expect(many(own)).toBe(2);
+		const was = linesOf(own);
+		await draw(own, from([400, 290], [400, 330]));
+		expect(heights(own).map((y) => Math.round(y / 5) * 5)).toEqual([190, 220, 330]);
+		expect(linesOf(own)[1]).toBe(was[1]);
+		session.step("undo");
+		expect(linesOf(own)).toEqual(was);
+		// They are still picked, and go together again.
+		expect(many(own)).toBe(2);
+		// On nothing they are let go of.
+		await tap(own, [500, 600]);
+		expect(session.getState().edit?.line).toBe(false);
+	});
+
+	it("picks what the hand goes round, with Shift or with Several, and says how many", async () => {
+		const own = await three();
+		const { session } = own;
+		session.edit("pick");
+		const loop: [number, number][] = [
+			[280, 130],
+			[720, 130],
+			[720, 250],
+			[280, 250],
+			[280, 130],
+		];
+		await draw(own, loop, SHIFT);
+		// The line drawn last was picked as Edit was taken up.
+		expect(many(own)).toBe(3);
+		session.letGo();
+		session.edit("pick");
+		session.letGo();
+		session.take("edit");
+		await tap(own, [500, 600]);
+		session.pickSeveral(true);
+		await draw(own, loop);
+		expect(many(own)).toBe(2);
+		await draw(own, [[500, 290]]);
+		expect(many(own)).toBe(3);
+		expect(linesOf(own)).toHaveLength(3);
+		session.pickSeveral(false);
+	});
+
+	it("duplicates what is picked, as notes of their own, and colours and deletes all of it: a step each", async () => {
+		const own = await three();
+		const { session, book } = own;
+		session.edit("pick");
+		await draw(own, [[500, 150]], SHIFT);
+		const was = linesOf(own);
+		session.duplicateLines();
+		expect(linesOf(own)).toHaveLength(5);
+		expect(linesOf(own).slice(0, 3)).toEqual(was);
+		expect(many(own)).toBe(2);
+		expect(thingsOf(book.sketch)).toHaveLength(5);
+		expect(new Set(thingsOf(book.sketch).map(({ name }) => name)).size).toBe(5);
+		session.setPencil({ colour: "#ff0000" });
+		session.edit("move");
+		await draw(own, [[10, 790]]);
+		expect(linesOf(own).map(({ colour }) => colour === "#ff0000")).toEqual([
+			...[false, false, false],
+			...[true, true],
+		]);
+		session.step("undo");
+		session.step("undo");
+		expect(linesOf(own)).toEqual(was);
+	});
+
+	it("moves a line by the line itself with Move in hand, and not by its handles alone", async () => {
+		const own = await started();
+		own.session.edit("move");
+		await draw(own, from([330, 200], [330, 260]));
+		const [a, b] = seenEnds(only(own));
+		expect(Math.abs(a[1] - 260)).toBeLessThan(4);
+		expect(Math.abs(b[1] - 260)).toBeLessThan(4);
+	});
+
+	it("takes up what is picked in DataModel", async () => {
+		const own = await three();
+		const { session, book } = own;
+		const ids = thingsOf(book.sketch).map(({ id }) => id);
+		session.edit("pick");
+		session.pickThings(ids.slice(0, 2));
+		expect(many(own)).toBe(2);
+		session.deleteLine();
+		expect(linesOf(own)).toHaveLength(1);
+		session.step("undo");
+		expect(linesOf(own)).toHaveLength(3);
+		book.markThings(ids, { hidden: true }, "Hide 3 sketches");
+		expect(linesOf(own).every(({ hidden }) => hidden)).toBe(true);
+		session.step("undo");
+		expect(linesOf(own).some(({ hidden }) => hidden)).toBe(false);
 	});
 
 	it("bows a line where it is pulled, and stays a line on the paper it is on", async () => {

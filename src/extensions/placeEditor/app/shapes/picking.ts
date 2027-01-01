@@ -181,7 +181,11 @@ export function tapInside(
 }
 
 /** Whether a point of the screen is inside a line drawn round. */
-function inside(line: readonly (readonly [number, number])[], x: number, y: number): boolean {
+export function inside(
+	line: readonly (readonly [number, number])[],
+	x: number,
+	y: number,
+): boolean {
 	let within = false;
 	for (let i = 0, j = line.length - 1; i < line.length; j = i++) {
 		const [a, b] = line[i];

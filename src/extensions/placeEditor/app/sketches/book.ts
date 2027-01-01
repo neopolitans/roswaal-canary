@@ -60,7 +60,7 @@ import {
 	sketchMark,
 	writeSketch,
 } from "../../../../core/sketches/sketchFile.js";
-import { thingById } from "../../../../core/sketches/things.js";
+import { boxOf, copied, thingById, thingsOf } from "../../../../core/sketches/things.js";
 import { dropKept, getKept, keysKept, putKept } from "../shapes/keepStore.js";
 import { LayerRows, type PencilPage } from "../viewport/pencil.js";
 import { keptByHost } from "./sketchApi.js";
@@ -497,19 +497,50 @@ export class SketchBook {
 	}
 	/** A note or a drawing called something else, or with nothing by what it is again; or hidden by itself. */
 	markThing(id: string, marks: Pick<LineMarks, "name" | "hidden">, label: string): void {
-		this.withThing(id, (line) => marked(line, marks), label);
+		this.markThings([id], marks, label);
 	}
 	removeThing(id: string, label: string): void {
-		this.withThing(id, () => null, label);
+		this.removeThings([id], label);
 	}
-	private withThing(id: string, to: (line: SketchLine) => SketchLine | null, label: string): void {
-		const thing = thingById(this.sketch, id);
-		if (!thing) return;
-		const own = new Set(thing.lines);
+	/** Several at once are one step. */
+	markThings(
+		ids: readonly string[],
+		marks: Pick<LineMarks, "name" | "hidden">,
+		label: string,
+	): void {
+		this.withThings(ids, (line) => marked(line, marks), label);
+	}
+	removeThings(ids: readonly string[], label: string): void {
+		this.withThings(ids, () => null, label);
+	}
+	/** Each again, a little to the side of itself. Answers the ids of the copies. */
+	duplicateThings(ids: readonly string[], label: string): string[] {
+		const lines = ids.flatMap((id) => thingById(this.sketch, id)?.lines ?? []);
+		if (lines.length === 0) return [];
+		const by = Math.max(boxOf(lines).size * 0.05, 0.05);
+		const made = copied(this.sketch, lines, [by, by, 0]);
+		this.act(() => made.sketch, false, label);
+		const own = new Set(made.lines);
+		return thingsOf(this.sketch).flatMap(({ id, lines }) =>
+			lines.some((line) => own.has(line)) ? id : [],
+		);
+	}
+	private withThings(
+		ids: readonly string[],
+		to: (line: SketchLine) => SketchLine | null,
+		label: string,
+	): void {
+		const things = ids.flatMap((id) => thingById(this.sketch, id) ?? []);
+		if (things.length === 0) return;
+		const own = new Set(things.flatMap(({ lines }) => lines));
 		this.act(
 			(sketch) =>
-				withLinesOf(sketch, thing.layer.id, (lines) =>
-					lines.flatMap((line) => (own.has(line) ? (to(line) ?? []) : line)),
+				[...new Set(things.map(({ layer }) => layer.id))].reduce(
+					(all, id) =>
+						withLinesOf(all, id, (lines) =>
+							lines.flatMap((line) => (own.has(line) ? (to(line) ?? []) : line)),
+						),
+					sketch,
 				),
 			false,
 			label,

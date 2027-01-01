@@ -649,7 +649,9 @@ export const MODE_ROWS: readonly (Row & { mode: RowMode })[] = [
 			word(
 				"Edit a Line",
 				"vpSelect",
-				...[SKETCH.edit, SKETCH.move, SKETCH.turn, SKETCH.scale].map((one) => k(one)),
+				...[SKETCH.edit, SKETCH.move, SKETCH.turn, SKETCH.scale, SKETCH.duplicate].map((one) =>
+					k(one),
+				),
 			),
 			word(
 				"See",

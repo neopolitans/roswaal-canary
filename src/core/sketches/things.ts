@@ -161,6 +161,58 @@ export function thingsOf(sketch: Sketch): readonly SketchThing[] {
 export const thingById = (sketch: Sketch, id: string): SketchThing | undefined =>
 	thingsOf(sketch).find((one) => one.id === id);
 
+/**
+ * `lines` of the sketch again, `by` from where they are, each after the last of
+ * its layer: notes and drawings of their own, by what they are called when they
+ * have no name. On a paper `by` is along its own ways.
+ */
+export function copied(
+	sketch: Sketch,
+	lines: readonly SketchLine[],
+	by: V3,
+): { sketch: Sketch; lines: readonly SketchLine[] } {
+	const own = new Set(lines);
+	const made = new Map<SketchLine, SketchLine>();
+	const groups = new Map<number, number>();
+	let last = 0;
+	for (const { layers } of sketch.pages)
+		for (const layer of layers)
+			for (const { lies } of layer.lines) last = Math.max(last, lies?.group ?? 0);
+	const pages = sketch.pages.map((page) => {
+		const way: Vec = page.paper
+			? [dot(by, page.paper.right), dot(by, page.paper.up), 0]
+			: [by[0], by[1], by[2]];
+		const layers = page.layers.map((layer) => {
+			const copies = layer.lines.flatMap((line): SketchLine[] => {
+				if (!own.has(line)) return [];
+				const points = line.points.slice();
+				for (let i = 0; i < points.length; i += POINT)
+					for (let k = 0; k < 3; k++) points[i + k] += way[k];
+				const { name: _, lies, view, ...rest } = line;
+				if (lies && !groups.has(lies.group)) groups.set(lies.group, ++last);
+				const copy: SketchLine = {
+					...{ ...rest, points },
+					...(lies
+						? {
+								lies: {
+									...lies,
+									eye: add(lies.eye, by, 1),
+									group: groups.get(lies.group) ?? lies.group,
+								},
+							}
+						: {}),
+					...(view ? { view: { ...view, eye: add(view.eye, by, 1) } } : {}),
+				};
+				made.set(line, copy);
+				return [copy];
+			});
+			return copies.length > 0 ? { ...layer, lines: [...layer.lines, ...copies] } : layer;
+		});
+		return layers.some((layer, i) => layer !== page.layers[i]) ? { ...page, layers } : page;
+	});
+	return { sketch: { ...sketch, pages }, lines: lines.flatMap((line) => made.get(line) ?? []) };
+}
+
 const DEG = 180 / Math.PI;
 /** A camera at `eye` with `back` the way from what it looks at to it. */
 export const seenFrom = (eye: Vec, back: V3, dist: number): Omit<DrawnFrom, "fov"> => ({

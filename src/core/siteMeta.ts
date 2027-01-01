@@ -114,9 +114,9 @@ export function siteUrl(build: SiteBuild, path: string): string {
 }
 
 /** Which drawing of them these are: a chat keeps a picture and a film for weeks by their address, so new ones have another. */
-const DRAWN = "?v=2";
+const DRAWN = "?v=3";
 
-/** Once round Aemoria, each of the tools rising beside her: silent, 16 seconds, and it begins and ends on the picture. */
+/** Once round Aemoria, each step of the page rising where it stands there: silent, 16 seconds, and it begins and ends on the picture. */
 const FILM = `social-aemoria.mp4${DRAWN}`;
 
 /** The preview picture for a build. */

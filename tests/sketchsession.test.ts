@@ -1108,6 +1108,30 @@ describe("Edit", () => {
 		expect(session.getState().edit?.line).toBe(false);
 	});
 
+	it.each([
+		["mouse", 4],
+		["pen", 8],
+	] as const)(
+		"puts a point where a %s taps twice, though it shakes by %d pixels",
+		async (by, far) => {
+			const own = await started();
+			const { session } = own;
+			session.edit("pick");
+			const more = { pointerType: by };
+			const was = linesOf(own);
+			for (let i = 0; i < 2; i++) {
+				await draw(own, from([450, 200], [450 + far * 0.6, 200 + far * 0.8], 4), { more });
+				clock.now += 300;
+			}
+			expect(session.getState().said).toBe("A point more. Drag it");
+			expect(linesOf(own)).toEqual(was);
+			// A drag that is meant still pulls it.
+			clock.now += 2000;
+			await draw(own, from([600, 200], [600, 240], 8), { more });
+			expect(linesOf(own)).not.toEqual(was);
+		},
+	);
+
 	it("picks what the hand goes round, with Shift or with Several, and says how many", async () => {
 		const own = await three();
 		const { session } = own;

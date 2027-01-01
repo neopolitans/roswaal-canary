@@ -449,6 +449,7 @@ export class SketchSession {
 			grips: (x, y) => draws(this.tool) && this.draft.takes(x, y),
 			take: (e) => this.editFrom(e),
 			drag: (e, first) => this.editOn(e, first),
+			slop: (e) => this.editing.slop(e.clientX, e.clientY, pointedBy(e)),
 			begin: (e) => this.begin(e),
 			draw: (samples) => this.draw(samples),
 			menu: (x, y, touch) => host.menu?.(x, y, touch) ?? false,
@@ -799,7 +800,12 @@ export class SketchSession {
 			inAir
 				? {
 						planes: this.planes,
-						reach: e.pointerType === "touch" ? REACH.finger : REACH.pen,
+						reach:
+							this.on === "note"
+								? this.noteReach(e.pointerType === "touch")
+								: e.pointerType === "touch"
+									? REACH.finger
+									: REACH.pen,
 						at: e.timeStamp,
 						note: this.on === "note",
 					}
@@ -1707,12 +1713,16 @@ export class SketchSession {
 		if (!hovered || !this.deep || !this.lookAir()) return null;
 		const box = this.host.canvas()?.getBoundingClientRect();
 		const [x, y] = [hovered.x + (box?.left ?? 0), hovered.y + (box?.top ?? 0)];
-		const from = this.planes.noteFrom(x, y, REACH.pen, performance.now());
+		const from = this.planes.noteFrom(x, y, this.noteReach(false), performance.now());
 		if (from) return shown({ plane: from.plane, touched: [from.touch] }, x, y);
 		const plane = this.planes.noteAt(x, y, performance.now());
 		return plane && { ...shown({ plane, touched: [] }, x, y), light: 0.5, far: sheetFar(plane) };
 	}
 
+	/** How near a note's line begins to the end of another to go on from it: the hand's own, and half as much again for a finger; 0 for never. */
+	private noteReach(finger: boolean): number {
+		return this.pen.join * (finger ? 1.5 : 1);
+	}
 	private guided: { key: string; guide: ReturnType<Planes["guess"]> } | null = null;
 	/** Where the hand is, the flat it draws on there, and what the line begins and ends on. */
 	private guide(): SketchMarked["guide"] {

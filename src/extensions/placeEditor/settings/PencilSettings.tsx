@@ -33,10 +33,14 @@ const IDS: Record<PencilField, keyof typeof PENCIL> = {
 	lean: "pencilLean",
 	grain: "pencilGrain",
 	steady: "pencilSteady",
+	join: "pencilJoin",
 };
 const IDS_OF = {
-	hand: ["pencilGrain", "pencilSteady"],
-	pen: ["pencilPressure", "pencilStart", "pencilLean", "pencilGrain", "pencilSteady"],
+	hand: ["pencilGrain", "pencilSteady", "pencilJoin"],
+	pen: [
+		...(["pencilPressure", "pencilStart", "pencilLean", "pencilGrain", "pencilSteady"] as const),
+		"pencilJoin",
+	],
 } as const;
 /** How a line begins with the pen at rest: as lightly as it first touched, or as hard as it was pressed when it left. */
 const STARTS = [
@@ -123,7 +127,7 @@ export function PencilSettings() {
 										range={{ min, max, soft: false }}
 										limits={[min, max]}
 										value={own[field]}
-										whole={field === "steady"}
+										whole={field === "steady" || field === "join"}
 										percent={field === "lean" || field === "grain"}
 										unit=""
 										said={said}

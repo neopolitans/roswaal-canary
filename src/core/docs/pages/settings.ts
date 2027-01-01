@@ -609,6 +609,10 @@ export function settingsPage(): DocPage {
 						"Stabiliser",
 						"Off, the default, 1 to 15, or S1 to S5. The line comes after your hand, and is evener for it. From S1 on, your hand pulls it on a string.",
 					],
+					[
+						"Note Joining",
+						"How near the end of a line in a note you can begin, to go on from it: Off, or 4 to 64 pixels, and 16 to begin with. A finger has half as much again. Letters stay where you write them.",
+					],
 				],
 			},
 			{

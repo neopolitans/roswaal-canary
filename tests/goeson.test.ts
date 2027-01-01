@@ -164,6 +164,10 @@ describe("a line begun on one drawn from elsewhere", () => {
 		const again = hand.planes.noteFrom(u + 9, v + 9, 17, 90_000);
 		expect(again && apart(again.touch.p, end)).toBeLessThan(0.01);
 		expect(hand.planes.noteFrom(u + 40, v, 17, 90_000)).toBeNull();
+		// As near as the hand is set to: farther, or from nothing.
+		const wide = hand.planes.noteFrom(u + 40, v, 64, 90_000);
+		expect(wide && apart(wide.touch.p, end)).toBeLessThan(0.01);
+		expect(hand.planes.noteFrom(u, v, 0, 90_000)).toBeNull();
 		const [a, b] = ring()[20];
 		expect(hand.planes.noteFrom(a, b, 17, 90_000)).toBeNull();
 	});

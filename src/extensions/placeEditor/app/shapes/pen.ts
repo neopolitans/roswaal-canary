@@ -7,7 +7,7 @@
 import { restTime } from "../../../../core/flow/tidy/rest.js";
 import { steadyLevel } from "../../../../core/sketches/steady.js";
 import { hasApplePencil } from "../sketches/applePencil.js";
-import { BEFORE, between, HAND, type HandChoice, PEN, type PenChoice } from "./strokes.js";
+import { BEFORE, between, HAND, type HandChoice, JOIN, PEN, type PenChoice } from "./strokes.js";
 
 /** Whose hand it is: an Apple Pencil's, another pen's, or a finger's or a mouse's, which tell of no pressure and no lean. */
 export type HandKind = "apple" | "pen" | "hand";
@@ -36,9 +36,12 @@ const NEW: PenKept = {
 
 const numberIn = (v: unknown, least: number, most: number, usual: number): number =>
 	typeof v === "number" && Number.isFinite(v) ? between(v, least, most) : usual;
+/** Off for what is nearer to that than to the least there is. */
+export const joinReach = (v: number): number =>
+	v < JOIN.least / 2 ? 0 : Math.round(between(v, JOIN.least, JOIN.most));
 /** One hand's, whatever `from` is: a setting that is none is as it comes. */
 export function readHandChoice(from: unknown): HandChoice {
-	const { press, soft, firmStart, lean, grain, steady } = (
+	const { press, soft, firmStart, lean, grain, steady, join } = (
 		typeof from === "object" && from ? from : {}
 	) as Partial<Record<keyof HandChoice, unknown>>;
 	return {
@@ -48,6 +51,7 @@ export function readHandChoice(from: unknown): HandChoice {
 		lean: numberIn(lean, 0, 2, HAND.lean),
 		grain: numberIn(grain, 0, 1, HAND.grain),
 		steady: typeof steady === "number" ? steadyLevel(steady) : HAND.steady,
+		join: joinReach(numberIn(join, 0, JOIN.most, HAND.join)),
 	};
 }
 

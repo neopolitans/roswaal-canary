@@ -124,6 +124,11 @@ export const PENCIL = {
 		help: "The line comes after your hand, and is evener for it. From S1 on, your hand pulls it on a string.",
 		words: ["stabilizer", "smoothing", "steady", "delay", "lazy", "shaky", "calligraphy", "mouse"],
 	},
+	pencilJoin: {
+		title: "Note Joining",
+		help: "How near the end of a line in a note you can begin, to go on from it. Letters stay where you write them.",
+		words: ["leeway", "latch", "snap", "join", "connect", "reach", "pixels", "ends", "note"],
+	},
 } as const satisfies Readonly<Record<string, SettingWords>>;
 
 /** Settings › Place Editor › Graphics; and Roblox Account, for the first. */

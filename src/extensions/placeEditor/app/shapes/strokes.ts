@@ -39,7 +39,10 @@ export interface HandChoice {
 	grain: number;
 	/** How far what it draws comes after it: a level of `core/sketches/steady.ts`. */
 	steady: number;
+	/** How near the end of a line in a note another begins to go on from it, in pixels: 0 for never, or `JOIN.least` to `JOIN.most`. */
+	join: number;
 }
+export const JOIN = { least: 4, most: 64 };
 export const HAND: HandChoice = {
 	press: true,
 	soft: 0,
@@ -47,6 +50,7 @@ export const HAND: HandChoice = {
 	lean: 1,
 	grain: 0.5,
 	steady: 0,
+	join: 16,
 };
 
 /** What of a pen is used, kept in this browser. */

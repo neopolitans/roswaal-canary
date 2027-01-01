@@ -67,6 +67,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 				"pencilLean",
 				"pencilGrain",
 				"pencilSteady",
+				"pencilJoin",
 			],
 			load: () =>
 				import("./settings/PencilSettings.jsx").then((m) => ({ default: m.PencilSettings })),

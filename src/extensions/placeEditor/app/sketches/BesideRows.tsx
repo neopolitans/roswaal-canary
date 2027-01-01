@@ -20,7 +20,12 @@ import { isShape } from "../../../../app/placeShapes.js";
 import { isMac } from "../../../../app/preferences.js";
 import { RenameField } from "../../../../app/RenameField.jsx";
 import { EMPTY_SKETCH } from "../../../../core/sketches/sketch.js";
-import { firstLine, pictureOf, type SketchThing } from "../../../../core/sketches/things.js";
+import {
+	firstLine,
+	pictureOf,
+	type SketchThing,
+	thingsOf,
+} from "../../../../core/sketches/things.js";
 import type { ViewportController } from "../viewport/controller.js";
 import { GO_TO_SKETCH } from "./Layers.jsx";
 import { type BesideRow, besideRows, goesTo, MORE, type Shape } from "./rows.js";
@@ -30,7 +35,7 @@ import { useStepAside } from "./stepAside.js";
 const NEVER = () => () => undefined;
 const ALONE = { shift: false, more: false };
 /** One by its name, and several by how many. */
-const calledOf = (all: readonly BesideRow[], name: string) =>
+const calledOf = (all: readonly SketchThing[], name: string) =>
 	all.length > 1 ? `${all.length} sketches` : name;
 
 /** What is folded, and how much of a long list is out: as it was left, while the page is open. */
@@ -77,12 +82,15 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 		kept.most = next;
 		setMost(next);
 	};
-	/** The notes and drawings that are picked, from the first listed to the last: of them what is done to one is done to all. */
-	const together = rows.filter(({ id, of }) => of.kind === "thing" && besideAll.has(id));
-	const withIt = (row: BesideRow): readonly BesideRow[] =>
-		together.length > 1 && together.includes(row) ? together : [row];
-	const thingsOf = (all: readonly BesideRow[]) =>
-		all.flatMap(({ of }) => (of.kind === "thing" ? of.thing.id : []));
+	/** The notes and drawings picked with the one at `row`, those in a folded layer too: what is done to one is done to all. */
+	const withIt = ({ id, of }: BesideRow): readonly SketchThing[] => {
+		if (of.kind !== "thing") return [];
+		const all = besideAll.has(id)
+			? thingsOf(sketch).filter((thing) => besideAll.has(`thing:${thing.id}`))
+			: [];
+		return all.length > 1 ? all : [of.thing];
+	};
+	const idsOf = (all: readonly SketchThing[]) => all.map(({ id }) => id);
 	/** The shapes that are picked, where the one at `index` is of them; else that alone. */
 	const shapesWith = (index: number): number[] => {
 		const picked = shapes.flatMap((one) => (chosen.has(one.index) ? one.index : []));
@@ -136,8 +144,7 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 		const all = withIt(row);
 		const label = `${on ? "Hide" : "Show"} ${calledOf(all, name)}`;
 		if (of.kind === "shape") controller.hideShapes(shapesWith(of.index), on);
-		else if (of.kind === "thing")
-			book?.markThings(thingsOf(all), { hidden: on || undefined }, label);
+		else if (of.kind === "thing") book?.markThings(idsOf(all), { hidden: on || undefined }, label);
 		else if (of.kind === "layer") book?.setLayer(of.layer.id, { hidden: on }, false, label);
 		else if (of.kind === "page") book?.setPage(of.page.id, { hidden: on }, label);
 		// Asked for one of them, they are to be seen.
@@ -160,30 +167,24 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 		const label = `Delete ${calledOf(all, name)}`;
 		if (of.kind === "shape")
 			requestTreeAction({ action: "delete", stamp: at.stamp, indexes: shapesWith(of.index) });
-		else if (of.kind === "thing") book?.removeThings(thingsOf(all), label);
+		else if (of.kind === "thing") book?.removeThings(idsOf(all), label);
 		else if (of.kind === "layer") book?.removeLayer(of.layer.id, label);
 		else if (of.kind === "page") book?.removePage(of.page.id, label);
 		if (of.kind !== "shape") controller.pickBeside(null);
 	};
 	const duplicate = (row: BesideRow) => {
 		const all = withIt(row);
-		const made = book?.duplicateThings(thingsOf(all), `Duplicate ${calledOf(all, row.name)}`) ?? [];
+		const made = book?.duplicateThings(idsOf(all), `Duplicate ${calledOf(all, row.name)}`) ?? [];
 		const ids = made.map((id) => `thing:${id}`);
 		if (ids.length > 0) controller.pickBeside(ids[0], new Set(ids));
 	};
 	/** Why one is not to be changed, or one of those picked with it; undefined where it is. */
 	const locked = (row: BesideRow): string | undefined => {
-		for (const one of withIt(row)) {
-			const why = lockedBy(one);
-			if (why) return why;
-		}
-		return undefined;
-	};
-	const lockedBy = ({ of }: BesideRow): string | undefined => {
+		const { of } = row;
 		if (book?.problem) return book.problem;
 		const layers =
 			of.kind === "thing"
-				? [of.thing.layer]
+				? withIt(row).map(({ layer }) => layer)
 				: of.kind === "layer"
 					? [of.layer]
 					: of.kind === "page"

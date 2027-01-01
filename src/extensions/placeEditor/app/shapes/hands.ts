@@ -75,6 +75,8 @@ export interface HandsHost {
 	take(e: HandEvent): boolean;
 	/** The grip held follows the hand, once it has moved enough to mean it. `first`: the first such move. */
 	drag(e: HandEvent, first: boolean): void;
+	/** How far what was just taken hold of may go and still be tapped, in pixels; undefined for as far as any. */
+	slop?(e: HandEvent): number | undefined;
 	/** A line begins; false where one cannot. */
 	begin(e: HandEvent): boolean;
 	/** The line goes on through `samples`. */
@@ -329,7 +331,10 @@ export class Hands {
 		if (!looks) {
 			if (tool !== "edit") {
 				if (host.begin(e)) press.does = "line";
-			} else if (host.take(e)) press.does = "grip";
+			} else if (host.take(e)) {
+				press.does = "grip";
+				press.slop = Math.max(press.slop, host.slop?.(e) ?? 0);
+			}
 		}
 		// The camera's: a finger's drag and a mouse's other buttons are the view's own.
 		const viewHas = touch || (!pen && !this.space && (e.button !== 0 || alt));

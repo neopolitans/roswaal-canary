@@ -806,7 +806,8 @@ export class Planes {
 	private goesFrom(line: AirLine): From | null {
 		const [{ x, y }] = line.raw;
 		const { reach, note } = line;
-		if (!this.joins) return null;
+		// With no reach it goes on from nothing.
+		if (!this.joins || (note && reach <= 0)) return null;
 		const was = this.goesOn(line, [x, y, x, y]);
 		if (was && (was.letter || was.again)) return null;
 		const { plane } = this;

@@ -215,6 +215,7 @@ export const CATEGORIES: readonly Category[] = [
 							"pencilLean",
 							"pencilGrain",
 							"pencilSteady",
+							"pencilJoin",
 						],
 					},
 				],

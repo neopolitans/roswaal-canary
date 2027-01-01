@@ -79,7 +79,7 @@ Place Editor
  Drawing
   Shape and Sketch: drawingHand besideRows
  Pencil Settings
-  Your Pen: pencilTry pencilPressure pencilStart pencilLean pencilGrain pencilSteady
+  Your Pen: pencilTry pencilPressure pencilStart pencilLean pencilGrain pencilSteady pencilJoin
  Graphics
   Picture: quality renderScale frameRate antialiasing
   When It Is Slow: dynamicOptimization motionResolution upscale

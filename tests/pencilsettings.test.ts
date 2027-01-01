@@ -761,7 +761,11 @@ describe("what a pen is set to", () => {
 		expect(readHandChoice(null)).toEqual(HAND);
 		expect(
 			readHandChoice({ press: "no", soft: 9, lean: -1, grain: Number.NaN, steady: 3.6 }),
-		).toEqual({ press: true, soft: 1, firmStart: false, lean: 0, grain: 0.5, steady: 4 });
+		).toEqual({ press: true, soft: 1, firmStart: false, lean: 0, grain: 0.5, steady: 4, join: 16 });
+		// How near a note joins: off, or 4 to 64 pixels.
+		expect([0, 1, 2, 7.4, 64, 900].map((join) => readHandChoice({ join }).join)).toEqual([
+			0, 0, 4, 7, 64, 64,
+		]);
 		localStorage.setItem("roswaal.shapes.pen", "{");
 		expect(penOf("pen")).toEqual(PEN);
 	});

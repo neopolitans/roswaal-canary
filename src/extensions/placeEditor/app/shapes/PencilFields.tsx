@@ -6,13 +6,14 @@ import {
 	choosePen,
 	deafNote,
 	type HandKind,
+	joinReach,
 	keptPen,
 	onPen,
 	type PenKept,
 	penDeaf,
 } from "./pen.js";
 import { SettingGroup, SettingRow, TickRow } from "./SettingRow.jsx";
-import type { HandChoice } from "./strokes.js";
+import { type HandChoice, JOIN } from "./strokes.js";
 
 /** What it is called where it is chosen. */
 export const handName = (kind: HandKind): string =>
@@ -36,10 +37,14 @@ export const PENCIL_FIELDS: Readonly<
 	lean: { min: 0, max: 2, step: 0.05, said: (v) => (v < 0.02 ? "Off" : percent(v)) },
 	grain: { min: 0, max: 1, step: 0.05, said: percent },
 	steady: { min: 0, max: STEADY_MOST, step: 1, said: (v) => steadySaid(Math.round(v)) },
+	join: {
+		...{ min: 0, max: JOIN.most, step: 1 },
+		said: (v) => (joinReach(v) > 0 ? `${joinReach(v)} px` : "Off"),
+	},
 };
 /** A finger and a mouse tell of no pressure and no lean. */
 export const fieldsOf = (kind: HandKind): readonly PencilField[] =>
-	kind === "hand" ? ["grain", "steady"] : ["soft", "lean", "grain", "steady"];
+	kind === "hand" ? ["grain", "steady", "join"] : ["soft", "lean", "grain", "steady", "join"];
 
 export const usePenKept = (): PenKept => useSyncExternalStore(onPen, keptPen, keptPen);
 
@@ -48,6 +53,7 @@ const LABELS: Record<PencilField, string> = {
 	lean: "Lean",
 	grain: "Grain",
 	steady: "Stabiliser",
+	join: "Note Joining",
 };
 
 /** All of it as rows of a panel. */

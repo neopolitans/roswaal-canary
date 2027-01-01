@@ -56,7 +56,7 @@ const HELD = 260;
 /** How much nearer than a mark a handle counts as, as it stands among them. */
 const HANDLE_FIRST = 4;
 /** Two taps in one place this close together, in milliseconds and in pixels, put a point on the line there, or take away the one there is. */
-export const TWICE = { ms: 420, mouse: 8, pen: 14, touch: 26 };
+export const TWICE = { ms: 500, mouse: 10, pen: 18, touch: 26 };
 /** How long what an undo was of shows, in milliseconds, and the most shapes that do. */
 const FLASH = 420;
 const FLASHED = 12;

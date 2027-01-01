@@ -53,6 +53,13 @@ import { handleReach } from "../viewport/handleDrag.js";
 import type { HandleBuilder } from "../viewport/handles.js";
 import { LineRub } from "./rubbing.js";
 
+/**
+ * How far a press on a line, and on none of its points, may go and still be a
+ * tap, in pixels: a pen on glass shakes by more than it does elsewhere, and
+ * two taps pulled the line (May, 1 Jan 2027).
+ */
+const TAPS = { mouse: 6, pen: 11, touch: 12 };
+
 /** What a drag does: to its points, or to all of it. */
 export type EditMode = Extract<ArrangeMode, "pick" | "move" | "turn" | "size">;
 
@@ -774,6 +781,16 @@ export class LineEdit {
 		this.key = Math.min(this.key, (this.own?.own.keys.length ?? 0) - 1);
 	}
 
+	/** How far what is held may go and still be tapped; undefined for as far as anything. */
+	slop(x: number, y: number, by: Pointed): number | undefined {
+		const { held, tapped } = this;
+		if (!held || held.grip) return undefined;
+		const again =
+			tapped &&
+			performance.now() - tapped.ms < TWICE.ms &&
+			Math.hypot(x - tapped.x, y - tapped.y) < TWICE[by];
+		return again ? TWICE[by] : held.key ? undefined : TAPS[by];
+	}
 	/** A press let go where it was. A second in the same place puts a point there, or takes the one away. Answers what is to be said of it, and whether it changed the line. */
 	tap(x: number, y: number, by: Pointed): { said?: string; changed: boolean } {
 		const { own, mode } = this;

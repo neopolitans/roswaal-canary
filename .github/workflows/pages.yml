@@ -100,7 +100,15 @@ jobs:
       - name: Build Roswaal Technical
         run: npm run build:technical
 
+      # The film a slow device is shown in place of the live page. It is a
+      # release's file, checked against the SHA-256 in `film.json`; without it
+      # the site is built all the same.
+      - name: Fetch the front page's film
+        run: node scripts/fetch-front-film.mjs "$RUNNER_TEMP/front-film"
+
       - name: Assemble the site
+        env:
+          ROSWAAL_FRONT_FILM: ${{ runner.temp }}/front-film
         run: npm run build:pages
 
       # Hidden files stay out of the artifact, which since v4 is the default.

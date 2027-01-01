@@ -18,6 +18,8 @@
  * same process draws, waited behind them (27 Dec 2026).
  */
 
+import type { ShaderCount } from "./shaderCount.js";
+
 /** A pipeline under this was the browser's own cache: no pause after it. */
 const QUICK_MS = 50;
 
@@ -25,8 +27,13 @@ const QUICK_MS = 50;
 export const secondLines = (cores = globalThis.navigator?.hardwareConcurrency ?? 4): number =>
 	Math.min(6, Math.max(1, Math.floor(cores / 4)));
 
-/** `lines`: how many are compiled side by side, each asked for in the line with the fewest before it. */
-export function linedDevice(device: GPUDevice, pauseMs: number, lines = 1): GPUDevice {
+/** `lines`: how many are compiled side by side, each asked for in the line with the fewest before it. `count`: told of each as it is asked for. */
+export function linedDevice(
+	device: GPUDevice,
+	pauseMs: number,
+	lines = 1,
+	count?: ShaderCount,
+): GPUDevice {
 	const all = Array.from({ length: Math.max(1, lines) }, () => ({
 		last: Promise.resolve() as Promise<unknown>,
 		waiting: 0,
@@ -51,9 +58,11 @@ export function linedDevice(device: GPUDevice, pauseMs: number, lines = 1): GPUD
 	};
 	const render = device.createRenderPipelineAsync.bind(device);
 	const compute = device.createComputePipelineAsync.bind(device);
+	const rendered = (desc: GPURenderPipelineDescriptor) => inLine(() => render(desc));
+	const computed = (desc: GPUComputePipelineDescriptor) => inLine(() => compute(desc));
 	const lined = {
-		createRenderPipelineAsync: (desc: GPURenderPipelineDescriptor) => inLine(() => render(desc)),
-		createComputePipelineAsync: (desc: GPUComputePipelineDescriptor) => inLine(() => compute(desc)),
+		createRenderPipelineAsync: count ? count.counted(rendered) : rendered,
+		createComputePipelineAsync: count ? count.counted(computed) : computed,
 	};
 	const bound = new Map<PropertyKey, unknown>();
 	return new Proxy(device, {

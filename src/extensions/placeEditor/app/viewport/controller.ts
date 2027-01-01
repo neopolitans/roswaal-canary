@@ -360,6 +360,7 @@ import {
 import { DragResampler, type Step } from "./resample.js";
 import { keepRows, sameIds, stepShown, type ViewKept, wayBack } from "./rowsKept.js";
 import { RowTrees } from "./rowTree.js";
+import { type ShadersNow, ShaderWatch } from "./shaderCount.js";
 import { shadersFirst } from "./shadersFirst.js";
 import { FloatingSticks, type StickPad } from "./sideways.js";
 import { boundsOf, type Silhouette } from "./silhouette.js";
@@ -681,6 +682,8 @@ export interface ViewportState {
 	heaviest: Heaviest | null;
 	/** The place's assets: needed, arrived, on the GPU, and not coming. Null while it needs none. */
 	assets: AssetProgress | null;
+	/** The shaders being compiled before the place can be drawn whole; null once they are built: see ShaderWatch. */
+	shaders: ShadersNow | null;
 	/**
 	 * The pixel probe: while armed, a tap on the view probes the spot rather
 	 * than picking, and what it found stays until the next tap or it is put away.
@@ -1274,6 +1277,7 @@ export class ViewportController {
 		gizmos: DEFAULT_GIZMOS,
 		heaviest: null,
 		assets: null,
+		shaders: null,
 		probe: { armed: false, result: null },
 		statsOverlay: overlayKept(),
 		capture: null,
@@ -7113,7 +7117,9 @@ export class ViewportController {
 		updated: boolean;
 	} | null = null;
 
-	/** Starts `view`, the readout following its shaders as they compile. */
+	private readonly shaderWatch = new ShaderWatch((shaders) => this.set({ shaders }));
+
+	/** Starts `view`, the readout and the card over the view following its shaders as they compile. */
 	private async initView(view: ViewRenderer, canvas: HTMLCanvasElement, place: PlaceScene) {
 		const startup = {
 			backend: view.backend,
@@ -7121,6 +7127,15 @@ export class ViewportController {
 			updated: view.backend === "WebGPU" && shadersNew(shaderFingerprint()),
 		};
 		this.startup = startup;
+		const run = this.mounted;
+		let begun = () => {};
+		void this.shaderWatch.follow(
+			new Promise<void>((done) => {
+				begun = done;
+			}),
+			() => view.shadersNow?.() ?? { made: null, of: null, share: startup.shaders },
+			() => run === this.mounted,
+		);
 		try {
 			await view.init(canvas, place, (shaders) => {
 				if (shaders === startup.shaders) return;
@@ -7130,6 +7145,7 @@ export class ViewportController {
 			});
 		} finally {
 			if (this.startup === startup) this.startup = null;
+			begun();
 		}
 	}
 
@@ -7282,6 +7298,12 @@ export class ViewportController {
 		// update (canary.259, 6 Dec 2026; the author's idea to keep them apart).
 		// A start with the shaders kept waits a moment; a slow build as long as
 		// it goes on, and a stuck one SHADERS_FIRST_MS from its last progress.
+		const built = view.pipelinesReady();
+		void this.shaderWatch.follow(
+			built,
+			() => view.shadersNow?.() ?? { made: null, of: null, share: null },
+			() => this.view === view,
+		);
 		const assetsFor = this.place ?? place;
 		const loadAssets = () => {
 			if (this.view !== view) return;
@@ -7295,7 +7317,7 @@ export class ViewportController {
 		};
 		this.assetsAsked =
 			view.backend === "WebGPU"
-				? shadersFirst(view.pipelinesReady(), () => this.readyAt, SHADERS_FIRST_MS).then(loadAssets)
+				? shadersFirst(built, () => this.readyAt, SHADERS_FIRST_MS).then(loadAssets)
 				: Promise.resolve(loadAssets());
 		logStep("Scene given to the view");
 		this.firstFrameLog = true;

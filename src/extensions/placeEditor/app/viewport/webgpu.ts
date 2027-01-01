@@ -232,6 +232,7 @@ import {
 	sameRows,
 	type Touched,
 } from "./rowMoves.js";
+import { ShaderCount, type ShadersNow } from "./shaderCount.js";
 import {
 	MASK_PICKED,
 	SILHOUETTE_RING,
@@ -6741,10 +6742,19 @@ export class WebGpuView implements ViewRenderer {
 		this.pageDevice = gpu.device;
 		// The page's device, what this view makes on it counted as its own, to
 		// give back when it goes (see destroy).
-		this.device = trackedDevice(gpu.device, this.memory, this.shaderLog);
+		// Its pipelines are counted where they are asked for: in the lines below, where there are any.
+		const apple = /apple/i.test(this.gpuName);
+		const lined = apple || this.beside;
+		this.device = trackedDevice(
+			gpu.device,
+			this.memory,
+			this.shaderLog,
+			lined ? undefined : this.shaderCount,
+		);
 		// An Apple GPU's pipelines compiled one at a time, from wherever asked: see pipelineLine.ts.
-		if (/apple/i.test(this.gpuName)) this.device = linedDevice(this.device, WARM_PAUSE_MS);
-		else if (this.beside) this.device = linedDevice(this.device, 0, secondLines());
+		if (apple) this.device = linedDevice(this.device, WARM_PAUSE_MS, 1, this.shaderCount);
+		else if (this.beside)
+			this.device = linedDevice(this.device, 0, secondLines(), this.shaderCount);
 		gpu.device.addEventListener("uncapturederror", this.onGpuError);
 		if (timed) {
 			const n = WebGpuView.STAMPS;
@@ -20848,6 +20858,11 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 	private pageDevice: GPUDevice | null = null;
 	/** The shader modules this view built lately, for what a refused frame was: see shaderErrors. */
 	private readonly shaderLog: ShaderLog = [];
+	private readonly shaderCount = new ShaderCount();
+
+	shadersNow(): ShadersNow {
+		return this.shaderCount.now();
+	}
 
 	/** See ViewRenderer.shaderErrors: asked by a benchmark that saw a frame refused, never while drawing. */
 	shaderErrors(): Promise<string[]> {

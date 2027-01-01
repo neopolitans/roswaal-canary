@@ -10,6 +10,8 @@
  * deleted, or when the browser collects one dropped without either.
  */
 
+import type { ShaderCount } from "./shaderCount.js";
+
 /** What a texture or buffer is for, as the Performance panel lists them. */
 export type MemoryKind =
 	| "frame"
@@ -326,21 +328,31 @@ export function trackWebGpu(device: GPUDevice, memory: GpuMemory): void {
  * `device` as one view sees it: what it makes counted into that view's
  * `memory`, the device itself untouched, so views made one after another on
  * one device each count, and give back, their own (see WebGpuView.init).
+ * `count`: told of each pipeline asked for.
  * Everything else is the device's own, called on it.
  */
 export function trackedDevice(
 	device: GPUDevice,
 	memory: GpuMemory,
 	shaders?: ShaderLog,
+	count?: ShaderCount,
 ): GPUDevice {
 	const counting = countedMakers(device, memory);
-	const told = shaders ? loggedMakers(device, shaders) : null;
+	const told = {
+		...(shaders ? loggedMakers(device, shaders) : {}),
+		...(count
+			? {
+					createRenderPipelineAsync: count.counted(device.createRenderPipelineAsync.bind(device)),
+					createComputePipelineAsync: count.counted(device.createComputePipelineAsync.bind(device)),
+				}
+			: {}),
+	};
 	const bound = new Map<PropertyKey, unknown>();
 	return new Proxy(device, {
 		get(target, key) {
 			if (key === "createTexture") return counting.createTexture;
 			if (key === "createBuffer") return counting.createBuffer;
-			if (told && key in told) return told[key as keyof typeof told];
+			if (key in told) return told[key as keyof typeof told];
 			const value = Reflect.get(target, key, target);
 			if (typeof value !== "function") return value;
 			let fn = bound.get(key);

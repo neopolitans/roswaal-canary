@@ -83,8 +83,17 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 		together.length > 1 && together.includes(row) ? together : [row];
 	const thingsOf = (all: readonly BesideRow[]) =>
 		all.flatMap(({ of }) => (of.kind === "thing" ? of.thing.id : []));
+	/** The shapes that are picked, where the one at `index` is of them; else that alone. */
+	const shapesWith = (index: number): number[] => {
+		const picked = shapes.flatMap((one) => (chosen.has(one.index) ? one.index : []));
+		return picked.includes(index) ? picked : [index];
+	};
 	const pick = (row: BesideRow, keys: { shift: boolean; more: boolean } = ALONE) => {
-		if (row.of.kind === "shape") return at.pick(row.of.index, keys.more || keys.shift);
+		if (row.of.kind === "shape") {
+			const order = rows.flatMap(({ of }) => (of.kind === "shape" ? of.index : []));
+			const held = { shiftKey: keys.shift, ctrlKey: keys.more, metaKey: false };
+			return at.press(row.of.index, held, order);
+		}
 		if (row.of.kind === "thing" && (keys.shift || keys.more) && beside?.startsWith("thing:")) {
 			const [from, to] = [beside, row.id].map((id) => rows.findIndex((one) => one.id === id));
 			const now = new Set(besideAll.size > 0 ? besideAll : [beside]);
@@ -126,10 +135,8 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 		const on = !hidden;
 		const all = withIt(row);
 		const label = `${on ? "Hide" : "Show"} ${calledOf(all, name)}`;
-		if (of.kind === "shape") {
-			const picked = shapes.flatMap(({ index }) => (chosen.has(index) ? index : []));
-			controller.hideShapes(picked.includes(of.index) ? picked : [of.index], on);
-		} else if (of.kind === "thing")
+		if (of.kind === "shape") controller.hideShapes(shapesWith(of.index), on);
+		else if (of.kind === "thing")
 			book?.markThings(thingsOf(all), { hidden: on || undefined }, label);
 		else if (of.kind === "layer") book?.setLayer(of.layer.id, { hidden: on }, false, label);
 		else if (of.kind === "page") book?.setPage(of.page.id, { hidden: on }, label);
@@ -152,7 +159,7 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 		const all = withIt(row);
 		const label = `Delete ${calledOf(all, name)}`;
 		if (of.kind === "shape")
-			requestTreeAction({ action: "delete", stamp: at.stamp, indexes: [of.index] });
+			requestTreeAction({ action: "delete", stamp: at.stamp, indexes: shapesWith(of.index) });
 		else if (of.kind === "thing") book?.removeThings(thingsOf(all), label);
 		else if (of.kind === "layer") book?.removeLayer(of.layer.id, label);
 		else if (of.kind === "page") book?.removePage(of.page.id, label);
@@ -310,7 +317,9 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 								? undefined
 								: `${name}. ${of.kind === "shape" ? "Double-click to go to where it was made" : "Double-click to go to where it was drawn"}.`
 						}
-						onClick={(e) => pick(row, { shift: e.shiftKey, more: e.ctrlKey || e.metaKey })}
+						onClick={(e) =>
+							pick(row, { shift: e.shiftKey, more: e.ctrlKey || e.metaKey || at.adding })
+						}
 						onDoubleClick={() => !plain && !busy && go(row)}
 						onContextMenu={(e) => {
 							e.preventDefault();

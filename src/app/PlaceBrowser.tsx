@@ -591,6 +591,12 @@ export interface PlaceBrowserProps {
 }
 
 /** What the rows beside the place are told of the tree they are in, and may ask of it. */
+/** The keys held as a row is pressed. */
+export interface RowKeys {
+	shiftKey: boolean;
+	ctrlKey: boolean;
+	metaKey: boolean;
+}
 export interface BesideAt {
 	/** What is typed in the filter. */
 	filter: string;
@@ -600,6 +606,10 @@ export interface BesideAt {
 	chosen: ReadonlySet<number>;
 	/** An instance picked, as a press on its row does; `open` brings Properties out. */
 	pick(index: number, open: boolean): void;
+	/** A press on one of these rows, which are in that order: alone, or with what is picked, as on a row of the tree. */
+	press(index: number, keys: RowKeys, order: readonly number[]): void;
+	/** Add to selection is on: a press adds, for a finger. */
+	adding: boolean;
 	/** No instance is picked any more. */
 	clear(): void;
 	/** The rows have the keys. */
@@ -1264,7 +1274,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	const pressed = useRef<[number | null, number | null]>([null, null]);
 	const clickPick = (
 		index: number,
-		e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean },
+		e: RowKeys,
+		order: readonly number[] = rows.flatMap((r) => (r.kind === "node" ? [r.index] : [])),
 	) => {
 		// A reference being picked in Properties takes the row instead.
 		if (offerRefPick([index])) return;
@@ -1275,7 +1286,6 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			else pick(index, false);
 			return;
 		}
-		const order = rows.flatMap((r) => (r.kind === "node" ? [r.index] : []));
 		const next = clickRow(selection, index, mode, order);
 		setSelection(next);
 		const last = primaryOf(next);
@@ -2671,6 +2681,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 						outline: place.outline,
 						chosen,
 						pick: (i, open) => (open ? reveal(i, true) : pick(i, false)),
+						press: clickPick,
+						adding: addingRows,
 						clear: () => {
 							if (selection.items.length > 0) setSelection(NO_SELECTION);
 							if (inspecting !== null) onInspect(null, false);

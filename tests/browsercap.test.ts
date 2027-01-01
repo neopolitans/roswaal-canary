@@ -22,7 +22,7 @@ import {
 	cappedGaps,
 	paceOf,
 } from "../src/extensions/placeEditor/app/viewport/browserCap.js";
-import { AutoQuality, autoTime } from "../src/extensions/placeEditor/app/viewport/quality.js";
+import { AutoQuality, autoTime, HOLD } from "../src/extensions/placeEditor/app/viewport/quality.js";
 import {
 	eventsBetween,
 	NO_WORK,
@@ -183,29 +183,25 @@ describe("Automatic while frames are held at 30 Hz", () => {
 		expect(autoTime(CAP_MS, true, Number.NaN)).toBe(0);
 	});
 
+	/** Where Automatic is after two minutes of frames that cost `work`, held at 30 Hz or read as if they were not. */
+	const after = (start: number, held: boolean, work: number) => {
+		const auto = new AutoQuality(start);
+		for (let now = 0; now < 2 * HOLD; now += CAP_MS) auto.frame(autoTime(CAP_MS, held, work), now);
+		return auto.level;
+	};
+
 	it("does not step down for the cap's pace", () => {
-		const held = new AutoQuality(15);
-		const misread = new AutoQuality(15);
-		for (let i = 0; i < 300; i++) {
-			held.frame(autoTime(CAP_MS, true, 8));
-			misread.frame(autoTime(CAP_MS, false, 8));
-		}
-		expect(held.level).toBe(15);
-		// As it was: every two seconds of 33.3 ms frames, a level down.
-		expect(misread.level).toBeLessThan(15);
+		expect(after(15, true, 15)).toBe(15);
+		// As it was: 33.3 ms frames, and a level down.
+		expect(after(15, false, 15)).toBeLessThan(15);
 	});
 
 	it("still steps down where frames held at 30 Hz cost more than it allows", () => {
-		const auto = new AutoQuality(15);
-		let level = 15;
-		for (let i = 0; i < 100; i++) level = auto.frame(autoTime(CAP_MS, true, 25)) ?? level;
-		expect(level).toBe(14);
+		expect(after(15, true, 25)).toBe(10);
 	});
 
 	it("climbs without a cost known no more than it falls", () => {
-		const auto = new AutoQuality(10);
-		for (let i = 0; i < 600; i++) auto.frame(autoTime(CAP_MS, true, Number.NaN));
-		expect(auto.level).toBe(10);
+		expect(after(10, true, Number.NaN)).toBe(10);
 	});
 });
 

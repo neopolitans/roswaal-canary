@@ -5,14 +5,17 @@
 
 import { describe, expect, it } from "vitest";
 import {
+	AUTO_LEVELS,
 	AutoQuality,
 	DOWN_AFTER,
 	FAR_AFTER,
-	FAR_STEP,
+	FAR_HOLD,
+	HOLD,
 	levelPreset,
 	presetLevel,
 	QUALITY_LEVELS,
 	qualityLevel,
+	SETTLE,
 	startLevel,
 	UP_AFTER,
 	viewQuality,
@@ -219,42 +222,103 @@ describe("Automatic", () => {
 		).toBe(21);
 	});
 
-	const run = (auto: AutoQuality, ms: number, forMs: number) => {
-		let moved: number | null = null;
-		for (let t = 0; t < forMs; t += ms) moved = auto.frame(ms) ?? moved;
-		return moved;
+	/** A device drawing frames of `ms` one after another, and its clock. */
+	const device = (start: number) => {
+		const auto = new AutoQuality(start);
+		const own = {
+			auto,
+			now: 0,
+			/** The levels it went to, in order. */
+			went: [] as number[],
+			draw(ms: number, forMs: number, busy = false) {
+				for (const until = own.now + forMs; own.now < until; ) {
+					own.now += ms;
+					const to = auto.frame(ms, own.now, busy);
+					if (to !== null) own.went.push(to);
+				}
+				return own;
+			},
+		};
+		return own;
 	};
 
-	it("steps down after slow frames and up after a long run of fast ones", () => {
-		const auto = new AutoQuality(10);
-		expect(run(auto, 25, DOWN_AFTER - 100)).toBeNull();
-		expect(run(auto, 25, 200)).toBe(9);
+	it("chooses among five levels alone", () => {
+		expect(AUTO_LEVELS).toEqual([1, 5, 10, 15, 21]);
+		expect([1, 4, 6, 12, 20, 21, 25].map((level) => new AutoQuality(level).level)).toEqual([
+			1, 1, 5, 10, 15, 21, 21,
+		]);
+	});
+
+	it("keeps its level for a minute, then steps down after slow frames", () => {
+		const on = device(15).draw(40, HOLD);
+		expect(on.went).toEqual([]);
+		on.draw(40, DOWN_AFTER + 200);
+		expect(on.went).toEqual([10]);
+		// Another minute before the next.
+		on.draw(40, HOLD);
+		expect(on.went).toEqual([10]);
+		on.draw(40, DOWN_AFTER + 200);
+		expect(on.went).toEqual([10, 5]);
 		// Never back up to a level it came down from.
-		expect(run(auto, 8, UP_AFTER * 3)).toBeNull();
-		expect(auto.level).toBe(9);
-		expect(run(auto, 25, DOWN_AFTER + 50)).toBe(8);
-		// A level it has not come down from it climbs to.
-		const fresh = new AutoQuality(10);
-		expect(run(fresh, 8, UP_AFTER + 50)).toBe(11);
+		on.draw(8, 5 * HOLD);
+		expect(on.went).toEqual([10, 5]);
+	});
+
+	it("climbs after a minute of fast frames, a level at a time", () => {
+		const on = device(10).draw(8, HOLD);
+		expect(on.went).toEqual([]);
+		on.draw(8, UP_AFTER + 50);
+		expect(on.went).toEqual([15]);
+		on.draw(8, HOLD + UP_AFTER + 50);
+		expect(on.went).toEqual([15, 21]);
+		on.draw(8, 3 * HOLD);
+		expect(on.went).toEqual([15, 21]);
+	});
+
+	it("counts no frame while the place loads or shaders are built, and its minute begins after that", () => {
+		// An iPad opening a place: slow for as long as it loads, and fast once it has.
+		const on = device(10).draw(150, 2 * HOLD, true);
+		expect(on.went).toEqual([]);
+		on.draw(40, SETTLE + HOLD - 500);
+		expect(on.went).toEqual([]);
+		// Shaders built again, a while later: what was slow so far says nothing.
+		on.draw(15, HOLD)
+			.draw(40, DOWN_AFTER - 400)
+			.draw(150, 1000, true);
+		on.draw(40, SETTLE + DOWN_AFTER - 400);
+		expect(on.went).toEqual([]);
+		on.draw(40, 800);
+		expect(on.went).toEqual([5]);
+	});
+
+	it("does not go on through level after level where each one's shaders slow it", () => {
+		const on = device(21).draw(40, HOLD + SETTLE + DOWN_AFTER + 200);
+		expect(on.went).toEqual([15]);
+		// Built for eight seconds, a few frames to a second, and then it fits.
+		on.draw(200, 8000, true).draw(14, 10 * HOLD);
+		expect(on.went).toEqual([15]);
 	});
 
 	it("starts again after a pause, and holds between the bounds", () => {
-		const auto = new AutoQuality(20);
-		run(auto, 25, DOWN_AFTER - 100);
+		const on = device(21)
+			.draw(15, HOLD + SETTLE)
+			.draw(25, DOWN_AFTER - 100);
 		// The controller passes 0 for a frame that does not run on from the last.
-		auto.frame(0);
-		expect(run(auto, 25, DOWN_AFTER - 100)).toBeNull();
-		expect(run(auto, 15, 20000)).toBeNull();
-		expect(auto.level).toBe(20);
+		on.auto.frame(0, on.now);
+		on.draw(25, DOWN_AFTER - 100).draw(15, 20_000);
+		expect(on.went).toEqual([]);
 	});
 
-	it("counts a long frame in a run in full, and goes several levels down at once from one far too high", () => {
+	it("leaves a level far too high sooner, for the one below the next", () => {
 		// A Chromebook's HD 400 orbiting: 150-240 ms a frame, which once read as pauses.
-		// Four levels at a time past FAR_OVER: from 15, three steps in 2.2 s.
-		expect(run(new AutoQuality(15), 200, FAR_AFTER)).toBe(15 - FAR_STEP);
-		expect(run(new AutoQuality(15), 200, DOWN_AFTER + 200)).toBe(15 - 3 * FAR_STEP);
-		// Slow, not far too slow: one level at a time, as before.
-		expect(run(new AutoQuality(15), 40, DOWN_AFTER + 200)).toBe(14);
+		const on = device(15).draw(200, FAR_HOLD);
+		expect(on.went).toEqual([]);
+		on.draw(200, FAR_AFTER + 2000);
+		expect(on.went).toEqual([5]);
+		on.draw(200, FAR_HOLD + FAR_AFTER + 2000);
+		expect(on.went).toEqual([5, 1]);
+		on.draw(200, 3 * HOLD);
+		expect(on.went).toEqual([5, 1]);
 	});
 
 	it("starts a computer with few threads low, whatever its GPU is called", () => {

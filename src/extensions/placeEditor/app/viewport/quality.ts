@@ -207,7 +207,7 @@ export interface DeviceClass {
  * from an Apple silicon Mac (8 or more), as from any recent laptop.
  */
 export const WEAK_CORES = 4;
-export const WEAK_START = 6;
+export const WEAK_START = 5;
 
 /**
  * A computer, not a touch screen, with WEAK_CORES threads or fewer: it takes
@@ -224,7 +224,7 @@ export function weakComputer(
 
 /**
  * Automatic's first level: a phone 5, a tablet 10, a laptop's built-in GPU
- * 15 and any other computer 21. Frame times then move it (see AutoQuality).
+ * 15 and any other computer 21. Frame times may move it later (see AutoQuality).
  */
 export function startLevel(device: DeviceClass): number {
 	if (device.touch) return device.shortSide < 600 ? 5 : 10;
@@ -244,59 +244,75 @@ export function startLevel(device: DeviceClass): number {
 const BUILT_IN_GPU =
 	/intel|uhd|iris|swiftshader|llvmpipe|basic render|powervr|imagination|img-tec|mali|\barm\b|adreno|qualcomm/i;
 
-/** Frame times past this, for DOWN_AFTER, take Automatic a level down; under UP_UNDER for UP_AFTER, one up. */
+/**
+ * The levels Automatic chooses among. Each level has shaders of its own, and
+ * one level at a time it built those of many that it did not stay at: an M2
+ * iPad slowed to a crawl (May, 1 Jan 2027).
+ */
+export const AUTO_LEVELS: readonly number[] = [1, 5, 10, 15, TOP_LEVEL];
+
+/** Frame times past this, for DOWN_AFTER, take Automatic down to its next level; under UP_UNDER for UP_AFTER, up. */
 export const DOWN_OVER = 20;
 export const DOWN_AFTER = 2000;
 export const UP_UNDER = 11;
 export const UP_AFTER = 5000;
+/** It keeps a level this long, from when the place is loaded and its shaders are built, before it chooses another. */
+export const HOLD = 60_000;
+/** And counts no frame sooner than this after anything was loaded or built. */
+export const SETTLE = 1500;
 /**
- * Frames past this, for FAR_AFTER, take Automatic FAR_STEP levels down at
- * once: from a level far too high one at a time took most of a minute of
- * frames a few to a second (a 2015 MacBook, 22 Dec 2026).
+ * Frames past this, for FAR_AFTER, are of a level far too high: it is left
+ * after FAR_HOLD, for the one below the next. A minute at a few frames to a
+ * second cannot be worked in (a 2015 MacBook, 22 Dec 2026).
  */
 export const FAR_OVER = 100;
-export const FAR_AFTER = 600;
-export const FAR_STEP = 4;
+export const FAR_AFTER = 3000;
+export const FAR_HOLD = 10_000;
 
 /**
  * Automatic's steps: frames drawn one after another (the camera moving) are
- * timed; a slow run takes a level down, a long fast run one up, never back
- * up to a level it has come down from. A pause between frames starts a new
- * run, as an idle view's frame times say nothing.
+ * timed; a slow run takes it down to its next level, a long fast run up, never
+ * back up to a level it has come down from. A pause between frames starts a
+ * new run, as an idle view's frame times say nothing, and so does anything
+ * being loaded or built: those frames are slow at every level, and a level
+ * left for them has more built, which slows the next.
  */
 export class AutoQuality {
 	level: number;
-	/** The lowest level it has come down from: it climbs no higher than one under. */
-	private ceiling = TOP_LEVEL;
+	/** The lowest level it has come down from: it climbs no higher than under it. */
+	private ceiling = TOP_LEVEL + 1;
 	private slowFor = 0;
 	private fastFor = 0;
 	private farFor = 0;
+	/** When the level was first drawn with nothing left to load or build; null until then. */
+	private since: number | null = null;
+	/** When something was last being loaded or built. */
+	private busyAt = Number.NEGATIVE_INFINITY;
 
 	constructor(start: number) {
-		// Studio's levels alone: from one of Roswaal's, Level 21.
-		this.level = Math.min(TOP_LEVEL, qualityLevel(start).level);
+		// Of its own levels, the one at or under that: from one of Roswaal's own, Level 21.
+		const from = qualityLevel(start).level;
+		this.level = AUTO_LEVELS.filter((level) => level <= from).at(-1) ?? AUTO_LEVELS[0];
 	}
 
 	/**
-	 * One frame, `ms` after the last one ended; 0 is a pause. The controller
-	 * says which frames run on from the one before (FRAME_RUN), so a long
-	 * frame in a run counts in full: on a Chromebook's HD 400 every orbit
-	 * frame took 150-240 ms, and a cut-off at 100 ms read each as a pause, so
-	 * Automatic never came down (Dec 2026).
+	 * One frame, drawn at `now`, `ms` after the last one ended; 0 is a pause.
+	 * `busy`: the place is still loading, or shaders are being built. The
+	 * controller says which frames run on from the one before (FRAME_RUN), so
+	 * a long frame in a run counts in full: on a Chromebook's HD 400 every
+	 * orbit frame took 150-240 ms, and a cut-off at 100 ms read each as a
+	 * pause, so Automatic never came down (Dec 2026).
 	 * Returns the new level when it changes, otherwise null.
 	 */
-	frame(ms: number): number | null {
-		if (!(ms > 0)) {
-			this.slowFor = 0;
-			this.fastFor = 0;
-			this.farFor = 0;
-			return null;
-		}
+	frame(ms: number, now: number, busy = false): number | null {
+		if (busy) this.busyAt = now;
+		if (busy || now - this.busyAt < SETTLE || !(ms > 0)) return this.again();
+		this.since ??= now;
+		const held = now - this.since;
+		if (held < FAR_HOLD) return this.again();
 		this.farFor = ms > FAR_OVER ? this.farFor + ms : 0;
-		if (this.farFor >= FAR_AFTER && this.level > 1) {
-			this.ceiling = this.level - 1;
-			return this.move(Math.max(1, this.level - FAR_STEP));
-		}
+		if (this.farFor >= FAR_AFTER) return this.down(2);
+		if (held < HOLD) return null;
 		if (ms > DOWN_OVER) {
 			this.slowFor += ms;
 			this.fastFor = 0;
@@ -307,19 +323,29 @@ export class AutoQuality {
 			this.slowFor = 0;
 			this.fastFor = 0;
 		}
-		if (this.slowFor >= DOWN_AFTER && this.level > 1) {
-			this.ceiling = this.level - 1;
-			return this.move(this.level - 1);
-		}
-		if (this.fastFor >= UP_AFTER && this.level < this.ceiling) return this.move(this.level + 1);
+		if (this.slowFor >= DOWN_AFTER) return this.down(1);
+		const up = AUTO_LEVELS.find((level) => level > this.level);
+		if (this.fastFor >= UP_AFTER && up !== undefined && up < this.ceiling) return this.move(up);
 		return null;
 	}
 
-	private move(level: number): number {
-		this.level = level;
+	private down(steps: number): number | null {
+		const at = AUTO_LEVELS.indexOf(this.level);
+		if (at === 0) return this.again();
+		this.ceiling = this.level;
+		return this.move(AUTO_LEVELS[Math.max(0, at - steps)]);
+	}
+	/** The runs begin again. */
+	private again(): null {
 		this.slowFor = 0;
 		this.fastFor = 0;
 		this.farFor = 0;
+		return null;
+	}
+	private move(level: number): number {
+		this.level = level;
+		this.since = null;
+		this.again();
 		return level;
 	}
 }

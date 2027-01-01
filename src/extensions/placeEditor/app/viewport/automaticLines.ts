@@ -89,7 +89,7 @@ export function automaticLines(
 		label: "Quality",
 		value: quality.auto ? `Automatic · Level ${quality.level}` : `Level ${quality.level}`,
 		detail: quality.auto
-			? "Moves a level down or up with how fast frames are drawn."
+			? "Level 1, 5, 10, 15 or 21, by how fast frames are drawn. It keeps one for at least a minute."
 			: "Chosen in Settings or Picture's Quality.",
 	});
 

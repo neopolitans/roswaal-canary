@@ -8519,8 +8519,16 @@ export class ViewportController {
 		if (changedFrom(render.features, this.levelFeatures(this.level())).length > 0) return;
 		const gpuMs = gpu ? gpu.shadows + gpu.scene + gpu.post : Number.NaN;
 		const ms = !run ? 0 : Number.isFinite(gpuMs) && gpuMs > 0 ? gpuMs : this.paced(interval);
-		const next = auto.frame(ms);
+		const next = auto.frame(ms, performance.now(), this.stillBuilding());
 		if (next !== null) void this.toLevel(next, true);
+	}
+
+	/** The place is still loading, or shaders are being built for it: its frames are slow at any level. */
+	private stillBuilding(): boolean {
+		const shaders = this.view?.shadersNow?.();
+		if (this.warming || this.state.shaders || (shaders?.of ?? 0) > (shaders?.made ?? 0))
+			return true;
+		return assetsPending(this.tally.progress) > 0;
 	}
 
 	/** A frame's time for Automatic where the GPU is not timed: see autoTime. */

@@ -40,6 +40,8 @@ export const RELEASES_1_1: Release[] = [
 			"`F` and `T` go by the circle: in towards its middle is smaller, out is larger.",
 			"In Edit in Sketch, `Shift` and a drag goes round several, as in Shape. `Space`, `Shift` and a drag moves the view.",
 			"A protractor is made larger round its centre.",
+			"A long line begun near the end of another long one in a note joins it, from the same view too. Letters stay where you write them.",
+			"The eye in DataModel hides or shows every shape that is picked.",
 			"With Move in hand, a sketched line moves by any place of it.",
 			"The website's front page moves at an even 30 Hz on a battery, or where 60 cannot be held. A device too slow for it is shown a film.",
 		],

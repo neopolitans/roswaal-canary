@@ -168,6 +168,8 @@ interface From {
 	plane: Plane;
 	/** It begins right there, and belongs with that line; else it is only as far off as that. */
 	joined: boolean;
+	/** It goes on only once it is larger than a letter. */
+	grows?: boolean;
 }
 
 /** Strokes that are one piece of writing. */
@@ -260,7 +262,7 @@ const SAID = {
 };
 
 /** Small enough on the page to be a letter: so many pixels, or this share of how high the view is; a stroke that goes up and down may be a word, so many times as long. */
-const LETTER = { px: 90, share: 0.11, word: 7 };
+const LETTER = { px: 90, share: 0.11, word: 7, long: 1.6 };
 /** One that goes on with writing begins within so many times how tall that is, or so many pixels, and so many milliseconds; close by it may be longer. */
 const GOES_ON = { tall: 2, px: 70, ms: 6000, close: 1.2, closeMs: 60_000 };
 /** What is drawn beside another thing begins, or comes, this near it: pixels, or a share of how large that is; and within so many milliseconds. */
@@ -664,6 +666,18 @@ export class Planes {
 		];
 		return dot(was, back) > (nearly ? FROM.turned : 1 - 1e-6);
 	}
+	/** `line` is longer on the page than any letter, and no word of joined ones. */
+	private isLong(line: SketchLine): boolean {
+		const { at, box } = this.shown(line);
+		const [left, top, right, foot] = box;
+		const most = Math.max(LETTER.px, this.view.height * LETTER.share);
+		if (Math.max(right - left, foot - top) < most * LETTER.long) return false;
+		const raw = Array.from({ length: at.length / 3 }, (_, i) => ({
+			x: at[i * 3],
+			y: at[i * 3 + 1],
+		}));
+		return !this.small(raw, [left, top, right, foot]);
+	}
 	/** `line` may be a letter written from here, or nearly: what is drawn close by is one more, and nothing that goes on from it. */
 	private isLetter(line: SketchLine): boolean {
 		const [, top, , foot] = this.shown(line).box;
@@ -811,7 +825,9 @@ export class Planes {
 		const apartFrom = !!was && !this.on(was.plane, p);
 		const joined =
 			!note || (this.isFromHere(own) ? apartFrom && !this.isLetter(own) : !this.isLetter(own));
-		return { touch: found, plane: { ...flat, group }, joined };
+		// From the end of a long line it goes on all the same, once it is no letter itself (May, 1 Jan 2027).
+		const grows = !joined && end && this.isLong(own);
+		return { touch: found, plane: { ...flat, group }, joined: joined || grows, grows };
 	}
 	/** Where `line` lies, which goes on from another. */
 	private from(line: AirLine, { touch: start, plane }: From, way: Way): Laid {
@@ -1563,7 +1579,9 @@ export class Planes {
 		const { raw } = line;
 		const way = wayOf(raw);
 		if (line.from === undefined) line.from = this.goesFrom(line);
-		if (line.from?.joined) return this.from(line, line.from, way);
+		// What is written beside the end of a line stays where it is written.
+		const waits = line.from?.grows && this.small(raw, boxOf(raw));
+		if (line.from?.joined && !waits) return this.from(line, line.from, way);
 		const written = line.chosen ? null : this.writes(line, way);
 		if (written) return written;
 		const from = raw[0];

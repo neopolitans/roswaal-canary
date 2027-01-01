@@ -126,8 +126,10 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 		const on = !hidden;
 		const all = withIt(row);
 		const label = `${on ? "Hide" : "Show"} ${calledOf(all, name)}`;
-		if (of.kind === "shape") controller.hideShape(of.index, on);
-		else if (of.kind === "thing")
+		if (of.kind === "shape") {
+			const picked = shapes.flatMap(({ index }) => (chosen.has(index) ? index : []));
+			controller.hideShapes(picked.includes(of.index) ? picked : [of.index], on);
+		} else if (of.kind === "thing")
 			book?.markThings(thingsOf(all), { hidden: on || undefined }, label);
 		else if (of.kind === "layer") book?.setLayer(of.layer.id, { hidden: on }, false, label);
 		else if (of.kind === "page") book?.setPage(of.page.id, { hidden: on }, label);

@@ -5235,19 +5235,20 @@ export class ViewportController {
 	}
 	/** A sculpture picked and gone to, in the view again where it was left out of it. */
 	goToShape(row: number): void {
-		if (this.state.shapesUnseen.has(row)) this.hideShape(row, false);
+		if (this.state.shapesUnseen.has(row)) this.hideShapes([row], false);
 		this.select([row]);
 		this.focus();
 	}
 	/** The sculptures left out of the view, through the changes to the place meanwhile. */
 	private unseen: Isolation | null = null;
-	/** One left out of the view, or in it again: the place, its file and what is saved of it have it as ever. */
-	hideShape(row: number, on: boolean): void {
+	/** Some left out of the view, or in it again: the place, its file and what is saved of it have them as ever. */
+	hideShapes(some: readonly number[], on: boolean): void {
 		const { nodes } = this.wholePlace()?.outline ?? {};
-		if (!nodes?.[row]) return;
+		const all = some.filter((row) => nodes?.[row]);
+		if (!nodes || all.length === 0) return;
 		this.unseen?.follow(nodes);
-		const rows = (this.unseen?.roots ?? []).filter((one) => one !== row);
-		if (on) rows.push(row);
+		const rows = (this.unseen?.roots ?? []).filter((one) => !all.includes(one));
+		if (on) rows.push(...all);
 		this.unseen = rows.length > 0 ? new Isolation(nodes, rows) : null;
 		this.tellUnseen();
 		this.drawAgain();

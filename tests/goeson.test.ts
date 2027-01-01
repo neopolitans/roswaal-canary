@@ -158,10 +158,44 @@ describe("a line begun on one drawn from elsewhere", () => {
 		expect(from && Math.abs(dot(from.plane.n, FRONT.back))).toBeGreaterThan(0.9);
 		expect(hand.planes.guess(x + 9, y + 9, 17, 20_000).start?.line).toBe(line);
 		expect(hand.planes.noteFrom(x + 40, y, 17, 20_000)).toBeNull();
-		// From where it was drawn itself there is nothing to be told.
+		// From where it was drawn itself its ends are told too, and nothing else of it.
 		hand.planes.look(ABOVE, hand.lines);
 		const [u, v] = pageOf(ABOVE, end);
-		expect(hand.planes.noteFrom(u, v, 17, 90_000)).toBeNull();
+		const again = hand.planes.noteFrom(u + 9, v + 9, 17, 90_000);
+		expect(again && apart(again.touch.p, end)).toBeLessThan(0.01);
+		expect(hand.planes.noteFrom(u + 40, v, 17, 90_000)).toBeNull();
+		const [a, b] = ring()[20];
+		expect(hand.planes.noteFrom(a, b, 17, 90_000)).toBeNull();
+	});
+
+	it("catches the end of a long note from where that was drawn, a little beside it", () => {
+		for (const by of [0, 6, 12]) {
+			const { hand, line } = drawn();
+			const [, end] = ends(line);
+			const at = pageOf(ABOVE, end);
+			const spots = [off(at, [by, 0]), off(at, [by + 200, 60])];
+			const { line: on } = hand.draw(through(spots, 90_000), { note: true });
+			expect(begins(on, end)).toBeLessThan(0.02);
+		}
+	});
+
+	it("leaves a letter beside the end of a long note where it is written", () => {
+		const { hand, line } = drawn();
+		const [x, y] = pageOf(ABOVE, ends(line)[1]);
+		const { line: letter } = hand.draw(
+			through(
+				[
+					[x + 10, y],
+					[x + 30, y + 40],
+				],
+				90_000,
+			),
+			{
+				note: true,
+			},
+		);
+		const [u, v] = pageOf(ABOVE, ends(letter)[0]);
+		expect(Math.hypot(u - x - 10, v - y)).toBeLessThan(0.5);
 	});
 
 	it("is a kilometre off where that line is, and as wide on the page as any", () => {

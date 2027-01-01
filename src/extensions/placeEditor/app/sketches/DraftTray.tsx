@@ -11,7 +11,7 @@ import { type DraftKind, PLAIN_SIZES } from "../../../../core/sketches/drafting.
 import type { Lies } from "../../../../core/sketches/laid.js";
 import { SettingGroup, SettingRow, TickRow } from "../shapes/SettingRow.jsx";
 import type { DraftMode } from "./draftHandles.js";
-import type { DraftWays, Glass } from "./draftWays.js";
+import { DRAW_FROM, type DraftWays, type DrawFrom, type Glass } from "./draftWays.js";
 import type { SketchSession, SketchState } from "./session.js";
 
 export const DRAFTS: readonly (readonly [DraftKind, Action, string])[] = [
@@ -50,6 +50,7 @@ const GLASS: { value: Glass; text: string }[] = [
 	{ value: "soft", text: "Soft" },
 	{ value: "full", text: "Dark" },
 ];
+const FROMS = DRAW_FROM.map(([value, text]) => ({ value, text }));
 /** What a mark may be, and what it is where that is none of those. */
 const marksOf = (size: number): { value: number; text: string }[] =>
 	[...new Set([...PLAIN_SIZES, size])]
@@ -110,7 +111,7 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 	const { ways, out, kind: own } = draft;
 	const tick = (
 		label: string,
-		which: Exclude<keyof DraftWays, "glass" | "lies" | "handles" | "turn">,
+		which: Exclude<keyof DraftWays, "from" | "glass" | "lies" | "handles" | "turn">,
 	) => (
 		<TickRow
 			label={label}
@@ -227,6 +228,15 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 						</SettingGroup>
 					)}
 					<SettingGroup name="Lines">
+						<div className="shapes-number">
+							<span className="shapes-name">Draw from</span>
+							<StepSlider<DrawFrom>
+								label="Draw from"
+								stops={FROMS}
+								value={ways.from}
+								onChange={(from) => session.draftSet({ from })}
+							/>
+						</div>
 						{tick("Go on from edge to edge", "follows")}
 						<TickRow
 							label="Join ends and corners"

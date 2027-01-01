@@ -188,6 +188,54 @@ describe("in Sketch", () => {
 		}
 		own.session.draftLies("facing");
 	});
+	it("Draw From says where a line lands, however the tool lies and whatever is drawn on", async () => {
+		for (const on of ["air", "note", "surface"] as const)
+			for (const turned of [0, 40])
+				for (const from of ["overlay", "surface"] as const) {
+					const own = here(on);
+					own.session.draftSet({ from });
+					own.session.draftLies("facing");
+					own.session.draftWith("ruler");
+					if (turned) own.session.draftTurn(1, turned);
+					if (turned) own.session.draftTurned();
+					const { pose, page } = lying(own);
+					const [a, b] = [page(outOf(pose, [1, 0])), page(outOf(pose, [9, 0]))];
+					await draw(own, [a, b]);
+					const all = placesOf(own, 0);
+					expect(all.length, `${on} ${turned} ${from}`).toBeGreaterThan(1);
+					const deep = all.map((p) => -dot(sub(p, see.eye), see.back));
+					for (const [i, p] of all.entries()) {
+						if (from === "overlay") expect(Math.abs(deep[i] - 25)).toBeLessThan(0.05);
+						else expect(Math.min(Math.abs(p[1]), Math.abs(p[2] + 10))).toBeLessThan(0.25);
+						// As it is seen it is the ruler's edge.
+						const [x, y] = own.session["pageOf"](p);
+						const off = Math.abs((x - a[0]) * (b[1] - a[1]) - (y - a[1]) * (b[0] - a[0]));
+						expect(off / Math.hypot(b[0] - a[0], b[1] - a[1])).toBeLessThan(3);
+					}
+					own.session.draftSet({ from: "tool" });
+					own.session.draftLies("facing");
+				}
+	});
+	it("a compass draws round as it is seen, and the tool stays where it is", async () => {
+		const own = here("note");
+		own.session.draftSet({ from: "overlay" });
+		own.session.draftWith("compass");
+		const { pose, page } = lying(own);
+		const was = own.session.draft.place;
+		const at = (deg: number) =>
+			page(
+				outOf(pose, [
+					pose.r * Math.cos((deg * Math.PI) / 180),
+					pose.r * Math.sin((deg * Math.PI) / 180),
+				]),
+			);
+		await draw(own, [0, 20, 40, 60, 80, 100].map(at));
+		const all = placesOf(own, 0);
+		expect(all.length).toBeGreaterThan(8);
+		for (const p of all) expect(Math.abs(-dot(sub(p, see.eye), see.back) - 25)).toBeLessThan(0.05);
+		expect(own.session.draft.place).toEqual(was);
+		own.session.draftSet({ from: "tool" });
+	});
 	it("a tool is put on the end of a line that is not on its sheet: the sheet goes there", async () => {
 		const own = here();
 		own.session.draftLies("facing");

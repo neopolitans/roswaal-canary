@@ -742,12 +742,12 @@ export class SketchSession {
 			this.untold = true;
 			return true;
 		}
-		const ruled = draft === "run" ? this.draft.plane : null;
+		const ruled = draft === "run" ? this.drawnFrom : null;
 		// One that begins on a mark is there exactly, and on the sheet that is on.
 		const begins = draft === "mark" ? this.draft.begins : null;
 		// With a tool out every line is where the tools are: on their sheet, or on what lies behind it.
 		const lands = this.draftLands;
-		const lain = this.on === "paper" || lands || !this.draft.isOut ? null : this.draft.plane;
+		const lain = this.on === "paper" || lands || !this.draft.isOut ? null : this.drawnFrom;
 		const flat = lain && (begins ? { ...lain, o: begins } : lain);
 		if (lineCount(book.sketch) >= SKETCH_MOST.lines) {
 			this.say(`${SKETCH_MOST.lines.toLocaleString("en-GB")} lines is the most.`);
@@ -1165,7 +1165,21 @@ export class SketchSession {
 	/** Lines along a tool, and all others while one is out, lie on what is there behind it. */
 	private get draftLands(): boolean {
 		if (!this.draft.isOut || this.on === "paper") return false;
-		return this.on === "surface" || this.draft.ways.lies === "surface";
+		const { from, lies } = this.draft.ways;
+		if (from !== "tool") return from === "surface";
+		return this.on === "surface" || lies === "surface";
+	}
+	/** The flat that a line lies on with a tool out: the tool's own, or the one right before the camera. */
+	private get drawnFrom(): { o: V3; n: V3 } | null {
+		const { draft, host } = this;
+		const { plane } = draft;
+		if (!plane || draft.ways.from !== "overlay") return plane;
+		const { eye, back, target } = host.look();
+		const tan = host.shot()?.tan ?? 0;
+		if (tan <= 0) return plane;
+		const n = unit(back);
+		// With no perspective all is as large wherever it is: where one looks.
+		return { o: tan < FLAT ? (target ?? plane.o) : add(eye, n, -OVERLAID / (2 * tan)), n };
 	}
 	/** How the tools lie: those that are out are turned that way at once, and stay where they are. */
 	draftLies(lies: Lies): void {

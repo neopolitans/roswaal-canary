@@ -29,7 +29,7 @@ import { brushTaker } from "../shapes/brushAsk.js";
 import { brushHand, OWN_SETS } from "../shapes/brushHand.js";
 import { DRAFTS, HANDLED, LAID } from "../sketches/DraftTray.jsx";
 import { type DraftOffer, drafting } from "../sketches/draftNow.js";
-import type { DraftWays } from "../sketches/draftWays.js";
+import { DRAW_FROM, type DraftWays, type DrawFrom } from "../sketches/draftWays.js";
 import { RENDER_MODES } from "../viewport/view.js";
 
 /** The ways of working, a row each. */
@@ -148,6 +148,11 @@ const drafted = (
 		if (now) does.run(now);
 	},
 });
+const FROM_ICONS = {
+	overlay: "vpBox",
+	surface: "sketchWash",
+	tool: "draftRuler",
+} as const satisfies Record<DrawFrom, IconName>;
 const DRAFT_STEPS = [
 	["move", "Snap to a Grid", "tileGrid", "A tool goes from half a mark to the next"],
 	["line", "Snap Lengths", "draftRuler", "Lines, rulers and circles are whole half marks long"],
@@ -588,6 +593,12 @@ export const MODE_ROWS: readonly (Row & { mode: RowMode })[] = [
 					drafted(`draft.${lies}`, label, icon, says, "Placement", {
 						on: (now) => now.ways.lies === lies,
 						run: (now) => now.set({ lies }),
+					}),
+				),
+				...DRAW_FROM.map(([from, label, says]) =>
+					drafted(`draft.from.${from}`, label, FROM_ICONS[from], says, "Draw From", {
+						on: (now) => now.ways.from === from,
+						run: (now) => now.set({ from }),
 					}),
 				),
 				...DRAFT_STEPS.map(([which, label, icon, says]) =>

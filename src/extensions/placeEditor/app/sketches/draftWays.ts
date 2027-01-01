@@ -6,7 +6,20 @@ import { DRAFT_MODES, type DraftMode } from "./draftHandles.js";
 /** How much of what is behind a tool is seen through it. */
 export type Glass = "clear" | "soft" | "full";
 
+/**
+ * Where a line drawn with a tool out lands, as it is seen along that: right
+ * before the camera, on what is there behind it, or on the tool's own sheet
+ * (May, 1 Jan 2027). How the tool itself lies is another thing (`lies`).
+ */
+export type DrawFrom = "overlay" | "surface" | "tool";
+export const DRAW_FROM: readonly (readonly [DrawFrom, string, string])[] = [
+	["overlay", "Overlay", "Lines lie right in front of you, as you see them along the tool"],
+	["surface", "Surface", "Lines land on what you look at behind the tool"],
+	["tool", "Tool Transform", "Lines lie on the tool itself, however it is turned"],
+];
+
 export interface DraftWays {
+	from: DrawFrom;
 	/** How one that is laid lies. */
 	lies: Lies;
 	/** The handles the one in hand has; none, and nothing is between one and its edges. */
@@ -31,6 +44,7 @@ export interface DraftWays {
 }
 
 const FIRST: DraftWays = {
+	from: "tool",
 	lies: "overlay",
 	handles: "move",
 	move: false,
@@ -57,10 +71,11 @@ export function waysRead(text: string | null): DraftWays {
 	} catch {
 		// As at first.
 	}
-	type Switch = Exclude<keyof DraftWays, "lies" | "handles" | "glass" | "turn">;
+	type Switch = Exclude<keyof DraftWays, "from" | "lies" | "handles" | "glass" | "turn">;
 	const on = (which: Switch): boolean =>
 		typeof found[which] === "boolean" ? (found[which] as boolean) : FIRST[which];
 	return {
+		from: DRAW_FROM.find(([one]) => one === found.from)?.[0] ?? FIRST.from,
 		// Before there was Overlay, Facing was what was kept for all who had chosen nothing.
 		lies:
 			LIES.find((one) => one === found.lies && (one !== "facing" || found.since === SINCE)) ??

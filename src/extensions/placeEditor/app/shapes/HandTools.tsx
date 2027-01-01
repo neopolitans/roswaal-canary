@@ -26,7 +26,7 @@ import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { LAYER } from "../../../../app/layers.js";
 import { bloom, type Flower, leaving, wilt } from "../../../../app/motion.js";
 import { type Readout, SliderReadout } from "../../../../app/SliderField.jsx";
-import { fineWords, scrubStep, startScrub } from "../../../../app/scrub.js";
+import { fineWords } from "../../../../app/scrub.js";
 import { useHandMenu } from "../rooms/handMenu.js";
 import type { RowMode } from "../rooms/menuRows.js";
 import { placed, type RingMode, useOwnRing, useToolRing } from "../rooms/ownRing.js";
@@ -48,7 +48,8 @@ import {
 	ringSize,
 	wayTo,
 } from "./ringPlace.js";
-import { isWhole, LONG, rangeOf, type SizeOf, sizeSaid } from "./SizeNumber.jsx";
+import { type SizeOf, sizeSaid } from "./SizeNumber.jsx";
+import { middleBeside, sizeRound } from "./sizeRound.js";
 
 /** A hand that is gone from nearer to the window's edge than this went over it, in pixels. */
 const EDGE = 12;
@@ -486,8 +487,8 @@ function ToolRing({
 const TAPPED = 260;
 
 /**
- * A size that follows the hand: more to the right, finer with Shift, in round
- * steps with Ctrl. A press or its key keeps it, held or pressed again; Esc and
+ * A size that follows the hand: in towards the middle of its circle is smaller
+ * and out is larger (`sizeRound.ts`), finer with Shift, in round steps with Ctrl. A press or its key keeps it, held or pressed again; Esc and
  * the other button put it back.
  */
 function SizeByHand({
@@ -500,6 +501,8 @@ function SizeByHand({
 	onClose: () => void;
 }) {
 	const [from] = useState(opened);
+	/** The middle of the circle, and the hand. */
+	const [reach, setReach] = useState<{ x: number; y: number; to: At } | null>(null);
 	const latest = useRef({ size, onClose });
 	latest.current = { size, onClose };
 	const [readout, setReadout] = useState<Readout>(() => ({
@@ -512,20 +515,25 @@ function SizeByHand({
 	useEffect(() => {
 		const { size } = latest.current;
 		const was = size.value ?? 0;
-		// The ring it was asked for from took the brush's own circle away: the view shows it again.
+		const onView = (x: number) =>
+			document
+				.elementsFromPoint(x, from.y)
+				.find((el, i) => i === 0 && el instanceof HTMLCanvasElement);
+		const round = sizeRound(size);
+		const middle = middleBeside(from.x, round.from, (x) => !!onView(x));
+		setReach({ x: middle, y: from.y, to: from });
+		// The brush's own circle stands there. The ring it was asked for from took it away: the view shows it again.
 		const view = document
 			.elementsFromPoint(from.x, from.y)
 			.find((el) => el instanceof HTMLCanvasElement);
 		view?.dispatchEvent(
 			new PointerEvent("pointermove", {
-				...{ clientX: from.x, clientY: from.y, pointerType: "mouse", pointerId: 1 },
+				...{ clientX: middle, clientY: from.y, pointerType: "mouse", pointerId: 1 },
 				bubbles: true,
 			}),
 		);
-		const range = rangeOf(size);
-		const by = startScrub(range, was, { width: LONG, trackY: 0 }, false, isWhole(size));
 		const since = performance.now();
-		let last = from.x;
+		let last = from;
 		let now = was;
 		const show = (v: number) => {
 			now = v;
@@ -542,14 +550,12 @@ function SizeByHand({
 		};
 		const move = (e: PointerEvent) => {
 			own(e);
-			const step = scrubStep(by, range, {
-				dx: e.clientX - last,
-				y: 0,
-				shift: e.shiftKey,
-				ctrl: e.ctrlKey || e.metaKey,
+			last = { x: e.clientX, y: e.clientY };
+			const step = round.to(Math.hypot(last.x - middle, last.y - from.y), {
+				fine: e.shiftKey,
+				round: e.ctrlKey || e.metaKey,
 			});
-			last = e.clientX;
-			by.raw = step.raw;
+			setReach({ x: middle, y: from.y, to: last });
 			if (step.value !== now) show(step.value);
 			setReadout({
 				value: sizeSaid(size, step.value, step.decimals),
@@ -572,7 +578,7 @@ function SizeByHand({
 			if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
 			// Held while the hand moved: let go, it is kept. Only pressed, it goes on following.
 			removeEventListener("keyup", keyUp, true);
-			const far = Math.abs(last - from.x);
+			const far = Math.hypot(last.x - from.x, last.y - from.y);
 			// A pen is never still: what it wandered in a tap is no size drawn out.
 			if (far > (e.timeStamp - since < TAPPED ? FLICK : FLICK / 4)) end(true);
 		};
@@ -595,6 +601,12 @@ function SizeByHand({
 	}, [from]);
 	return (
 		<div data-own-keys="">
+			{reach && (
+				<svg className="size-reach" aria-hidden="true">
+					<line x1={reach.x} y1={reach.y} x2={reach.to.x} y2={reach.to.y} />
+					<circle cx={reach.x} cy={reach.y} r={3} />
+				</svg>
+			)}
 			{shown !== "hidden" && (
 				<SliderReadout
 					label={size.label}

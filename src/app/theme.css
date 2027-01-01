@@ -11563,6 +11563,29 @@ select.place-edit-field {
 	transform: translateX(-50%);
 }
 
+/* F and T: from the middle of the circle to the hand that sizes it. */
+.size-reach {
+	position: fixed;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+	z-index: 1000;
+}
+
+.size-reach line {
+	stroke: #fff;
+	stroke-width: 1.5;
+	stroke-dasharray: 4 4;
+	filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 2px #000);
+}
+
+.size-reach circle {
+	fill: #fff;
+	stroke: #0b0d11;
+	stroke-width: 1.5;
+}
+
 .num-readout-name {
 	font-size: var(--text-sm);
 	color: var(--fg-muted);

@@ -45,6 +45,9 @@ function standsAt(kind: DraftKind, pose: Pose): At {
 			return [0, 0];
 	}
 }
+/** What of it stays where it is as all of it is made larger: a protractor lies with its centre on something, and is sized round that (May, 1 Jan 2027). Else its handles. */
+const sizedRound = (kind: DraftKind, pose: Pose): At =>
+	outOf(pose, kind === "protractor" ? [0, 0] : standsAt(kind, pose));
 /** What a pull along its own ways makes longer; where it is nothing of its own, all of it is larger. */
 const LONGER: Readonly<Record<DraftKind, readonly ("long" | "high" | "r" | null)[]>> = {
 	arm: ["long", "high"],
@@ -175,6 +178,6 @@ export function draftGone(
 		return { pose: next, sheet, said: holdSaid(longer === "r" ? "open" : longer, next, size) };
 	}
 	const big = bigOf(pose.big * times, size, snap);
-	const next = { ...pose, ...about(kind, pose, 0, big / pose.big), big };
+	const next = { ...pose, ...about(kind, pose, 0, big / pose.big, sizedRound(kind, pose)), big };
 	return { pose: next, sheet, said: holdSaid("big", next, size) };
 }

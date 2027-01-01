@@ -150,6 +150,45 @@ describe("a drafting tool by our own handles", () => {
 		expect(seenOf().pose.big).toBeGreaterThan(1.5);
 		expect(length(sub(target().at, middle))).toBeLessThan(1e-6);
 	});
+	it("Scale: a protractor is made larger round its centre, half or all the way round, by any handle", async () => {
+		for (const full of [false, true])
+			for (const grip of [arrow(0), arrow(1), { kind: "middle" } as Grip]) {
+				start("protractor", "size", "facing");
+				if (own.session.draft.seen()?.what.pose.full !== full) own.session.draftWith("protractor");
+				const { pose } = seenOf();
+				expect(!!pose.full).toBe(full);
+				const centre = world(outOf(pose, [0, 0]));
+				const { at, on } = handle(grip, "size");
+				await draw(own, [at, grip.kind === "middle" ? [at[0] + 60, at[1] - 60] : pageOf(on(3))]);
+				expect(seenOf().pose.big).toBeGreaterThan(pose.big);
+				expect(length(sub(world(outOf(seenOf().pose, [0, 0])), centre))).toBeLessThan(1e-6);
+				own.session.draftAway();
+			}
+	});
+	it("Scale: Shift held from the start or only on the way comes to the same, and let go to round sizes again", () => {
+		for (const kind of ["protractor", "square", "ruler"] as const) {
+			start(kind, "size", "facing");
+			const { draft } = own.session;
+			const was = draft.step();
+			const [x, y] = handle({ kind: "middle" }, "size").at;
+			const sized = (shifts: readonly boolean[]) => {
+				draft.goTo(was);
+				expect(draft.press(x, y, false, shifts[0])).toBe("held");
+				shifts.forEach((other, i) => {
+					draft.drag(x + 12 * (i + 1), y - 12 * (i + 1), other);
+				});
+				const { pose } = seenOf();
+				draft.letGo();
+				return pose;
+			};
+			const plain = sized([false, false, false, false, false]);
+			const held = sized([true, true, true, true, true]);
+			expect(held.big).not.toBe(plain.big);
+			expect(sized([false, false, false, true, true])).toEqual(held);
+			expect(sized([false, true, true, false, false])).toEqual(plain);
+			own.session.draftAway();
+		}
+	});
 	it("has none where none are asked for, and the same keys choose them as elsewhere", () => {
 		start("arm", "move");
 		own.session.edit("turn");

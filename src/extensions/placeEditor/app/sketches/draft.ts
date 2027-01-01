@@ -683,9 +683,10 @@ export class Draft {
 		built.onTop = true;
 		drawGrips(built, this.stood(target), mode, view, { hot, held: !!held?.by });
 	}
-	/** While one is turned its rings stay as they were, for the hand to go round them. */
+	/** While one is turned or sized its handles stay as they were, for the hand that holds one. */
 	private stood(target: Target): Target {
 		const { held } = this;
+		if (held?.by?.mode === "size") return held.by.target;
 		return held?.by?.mode === "turn" ? { ...held.by.target, at: target.at } : target;
 	}
 

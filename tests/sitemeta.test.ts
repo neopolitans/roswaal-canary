@@ -35,7 +35,7 @@ describe("a page's preview tags", () => {
 		for (const name of ["og:title", "og:description", "og:image", "og:url", "og:site_name"]) {
 			expect(tag(home, name), name).toBeTruthy();
 		}
-		expect(tag(home, "og:image")).toBe("https://roswaal.app/social-aemoria.png");
+		expect(tag(home, "og:image")).toBe("https://roswaal.app/social-aemoria.png?v=2");
 		expect(tag(home, "og:url")).toBe("https://roswaal.app/");
 		expect(home).toContain('rel="canonical" href="https://roswaal.app/"');
 		expect(home).toContain('href="https://roswaal.app/favicon-32.png"');
@@ -65,10 +65,10 @@ describe("a page's preview tags", () => {
 	it("plays the short film of her for the front page's link alone, small enough for every chat", () => {
 		const own = { title: "x", description: "x", path: "" };
 		const html = metaTags({ ...own, film: true }, { canary: false });
-		expect(tag(html, "og:video")).toBe("https://roswaal.app/social-aemoria.mp4");
+		expect(tag(html, "og:video")).toBe("https://roswaal.app/social-aemoria.mp4?v=2");
 		expect(tag(html, "og:video:type")).toBe("video/mp4");
 		// Where none is played there is the picture still.
-		expect(tag(html, "og:image")).toBe("https://roswaal.app/social-aemoria.png");
+		expect(tag(html, "og:image")).toBe("https://roswaal.app/social-aemoria.png?v=2");
 		expect(metaTags(own, { canary: false })).not.toContain("og:video");
 		const file = new URL("../site/social-aemoria.mp4", import.meta.url);
 		expect(statSync(file).size).toBeLessThan(8e6);
@@ -108,7 +108,7 @@ describe("a page's preview tags", () => {
 			canary,
 		);
 		expect(tag(html, "og:url")).toBe("https://canary.roswaal.app/try.html");
-		expect(tag(html, "og:image")).toBe("https://canary.roswaal.app/social-aemoria-canary.png");
+		expect(tag(html, "og:image")).toBe("https://canary.roswaal.app/social-aemoria-canary.png?v=2");
 		expect(tag(html, "theme-color")).toBe("#b8860b");
 		expect(tag(html, "og:title")).toBe("Try Roswaal in your browser · Canary");
 		// Not twice, where the title already says so.
@@ -119,7 +119,7 @@ describe("a page's preview tags", () => {
 	it("sends the copy at the old address to roswaal.app", () => {
 		const html = metaTags({ title: "Roswaal", description: "x", path: "try.html" }, backup);
 		expect(tag(html, "og:url")).toBe("https://roswaal.app/try.html");
-		expect(cardUrl(backup)).toBe("https://roswaal.app/social-aemoria.png");
+		expect(cardUrl(backup)).toBe("https://roswaal.app/social-aemoria.png?v=2");
 	});
 
 	it("points the app's docs page at the static docs, the ones to index", () => {

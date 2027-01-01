@@ -113,14 +113,17 @@ export function siteUrl(build: SiteBuild, path: string): string {
 	return `${origin(build)}/${path.replace(/^\/+/, "")}`;
 }
 
+/** Which drawing of them these are: a chat keeps a picture and a film for weeks by their address, so new ones have another. */
+const DRAWN = "?v=2";
+
 /** Once round Aemoria, each of the tools rising beside her: silent, 16 seconds, and it begins and ends on the picture. */
-const FILM = "social-aemoria.mp4";
+const FILM = `social-aemoria.mp4${DRAWN}`;
 
 /** The preview picture for a build. */
 export function cardUrl(build: SiteBuild): string {
 	return siteUrl(
 		build,
-		build.canary && !build.backup ? "social-aemoria-canary.png" : "social-aemoria.png",
+		(build.canary && !build.backup ? "social-aemoria-canary.png" : "social-aemoria.png") + DRAWN,
 	);
 }
 

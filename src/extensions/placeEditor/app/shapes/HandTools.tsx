@@ -563,9 +563,10 @@ function SizeByHand({
 			end(e.button === 0);
 		};
 		const keyDown = (e: KeyboardEvent) => {
-			if (["Shift", "Control", "Alt", "Meta"].includes(e.key) || e.repeat) return;
+			if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
+			// Held down, its own key is heard again and again: let on, each went to the view, whose F brings near what is picked, and the picture shook (May, 1 Jan 2027).
 			own(e);
-			end(e.key !== "Escape");
+			if (!e.repeat) end(e.key !== "Escape");
 		};
 		const keyUp = (e: KeyboardEvent) => {
 			if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;

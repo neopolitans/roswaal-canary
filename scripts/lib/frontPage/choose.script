@@ -32,19 +32,39 @@ function plainlyWeak(g){let name='';try{const x=g.getExtension('WEBGL_debug_rend
  return''}
 
 /**
+ * How often the live view is drawn: about sixty pictures a second, or an even thirty. Thirty while the device runs on its battery
+ * (where the browser tells), and where it cannot hold sixty: an even thirty looks smoother than a pace that wanders between the
+ * two. A device that only just misses sixty is given a slightly coarser picture first, and keeps sixty if that is enough.
+ * Uneven is two rounds of 24 pictures running with over three late each, or one with over 11; a just miss is 22 ms a picture or
+ * less. After half a minute of thirty held well, sixty is tried once more; if that is uneven too, it is thirty for the visit.
+ * ?hz=30 and ?hz=60 hold one. Safari and Firefox do not tell of a battery.
+ */
+const THIRTY=29,AGAIN=30000,HZ=+ARG.get('hz')||0,pace={thirty:0,rough:0,falls:0};
+rate=()=>!RATE?0:HZ?HZ<=30?THIRTY:RATE:!watch&&(pace.thirty||battery&&!battery.charging)?THIRTY:RATE;
+/** After each round of 24 pictures, `late` of them late. True where the pace has answered it, and the picture stays as it is now. */
+uneven=(late,now)=>{if(HZ||!RATE)return false;
+ if(rate()===THIRTY){if(pace.thirty&&pace.falls<2&&late<2&&fine>=1&&now-pace.thirty>AGAIN)pace.thirty=0;return false}
+ const last=perf.list.slice(-24),near=last.reduce((a,b)=>a+b,0)<=22*last.length;
+ pace.rough=late>3?pace.rough+1:0;
+ if(late>11&&!near||pace.rough>1){pace.rough=0;
+  if(near&&fine>=1&&!watch)fine=.8;else{pace.thirty=now;pace.falls++;fine=1;mirrors=true}return true}
+ // a coarser picture that holds sixty is kept: made finer, it would only miss again
+ return!!watch||fine<1};
+
+/**
  * The live view, measured as it begins, behind the still picture: nobody sees it tried. Every frame is drawn for the first 36
  * frames or two seconds (the first three are left out: they hold the shaders' making), and the film takes over at once if the
  * middle frame took over 50 ms or as soon as three took over 100: under
  * twenty a second, where the page's coarser picture (a quarter of the dots, no mirror in the sea) cannot bring back thirty. After
- * that the page makes its own picture coarser as it does; the film takes over if it is at its coarsest and the middle frame of two
- * rounds of 24 is still over 33 ms, or if the drawing has stalled three times in the visit.
+ * that the page goes to thirty a second first (`uneven`), and then makes its own picture coarser; the film takes over if it is at
+ * its coarsest and the middle frame of two rounds of 24 is still late for thirty, or if the drawing has stalled three times in the visit.
  */
 function measure(){const gaps=[];let skip=3,spent=0,stalls=0,slowRounds=0;document.body.classList.add('measuring');
  const middle=list=>{const s=list.slice().sort((a,b)=>a-b);return s[s.length>>1]||0};
  watch=gap=>{if(skip-->0)return;gaps.push(Math.min(gap,1000));spent+=Math.min(gap,1000);if(gaps.length<36&&spent<2000&&gaps.filter(g=>g>100).length<3)return;watch=null;
   const m=middle(gaps),over=gaps.filter(g=>g>100).length,rate=Math.round(1000/Math.max(1,m));
   if(m>50||over>=3)toFilm(`this device drew ${rate} frames a second`);else{document.body.classList.remove('measuring');say('live',`this device draws ${rate} frames a second`)}};
- judged=()=>{if(shows!=='live'||fine>.56||mirrors){slowRounds=0;return}const m=middle(perf.list.slice(-24));slowRounds=m>33?slowRounds+1:0;
+ judged=()=>{if(shows!=='live'||fine>.56||mirrors){slowRounds=0;return}const m=middle(perf.list.slice(-24));slowRounds=m>Math.max(33,due()*1.3)?slowRounds+1:0;
   if(slowRounds>=2)toFilm(`this device drew ${Math.round(1000/m)} frames a second with the picture at its coarsest`)};
  onLag=()=>{if(++stalls>=3)toFilm(`the drawing stalled ${stalls} times`)}}
 

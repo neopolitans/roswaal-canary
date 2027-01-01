@@ -413,7 +413,7 @@ const REST={eye:ringAt(0,250,80),at:[0,58,0],fov:40,x:0,y:0};
 const meltEl=document.createElement('canvas');meltEl.id='melt';meltEl.setAttribute('aria-hidden','true');view.after(meltEl);
 // the picture as it is now is laid over the view and let go slowly, so that one shot melts into the next
 function melt(secs){try{meltEl.width=view.width;meltEl.height=view.height;meltEl.getContext('2d').drawImage(view,0,0)}catch{return}meltEl.style.transition='none';meltEl.style.opacity='1';meltEl.getBoundingClientRect();meltEl.style.transition=`opacity ${secs}s ease-in-out`;meltEl.style.opacity='0'}
-function reelMay(now){return sNow>.5&&live&&!lagging&&(fine>=1||perf.lags===1&&fine>=.7)&&mirrors&&!calm.matches&&!document.hidden&&!turn&&fixed===null&&!ARG.has('noreel')&&!document.body.classList.contains('writing')&&(!document.activeElement||document.activeElement===document.body)&&!(battery&&!battery.charging&&battery.level<.3)&&now-lastInput>REEL_AFTER}
+function reelMay(now){return sNow>.5&&live&&!lagging&&(fine>=.8||perf.lags===1&&fine>=.7)&&mirrors&&!calm.matches&&!document.hidden&&!turn&&fixed===null&&!ARG.has('noreel')&&!document.body.classList.contains('writing')&&(!document.activeElement||document.activeElement===document.body)&&!(battery&&!battery.charging&&battery.level<.3)&&now-lastInput>REEL_AFTER}
 function reelStart(now){fine=1;/* one hitch, as in loading, is forgiven; a second ends the reel */document.body.classList.toggle('atfirst',sNow<.5);reel={t0:now,shots:reelShots(),at:-1,home:sNow,was:[...drawn],total:0,last:null,change:MELT,secs:now/1000};reel.total=reel.shots.reduce((a,q)=>a+q.secs,0);document.body.classList.add('reeling');addEventListener('wheel',reelBlock,{capture:true,passive:false});addEventListener('touchstart',reelBlock,{capture:true,passive:false})}
 // the picture last shown is drawn once more and kept over the view, to melt into what comes
 function reelSnap(R,secs,melting){if(R.last){for(let g=1;g<=8;g++)drawn[g]=g===R.last.s?1:0;draw(R.last.s,secs,true,R.last.v)}else draw(R.home,secs,false);melt(melting)}
@@ -461,12 +461,14 @@ function badge(s){badgeEl.classList.toggle('ink',inkAt(Math.round(s)));document.
 // and at most about sixty a second by the clock, whatever the screen's own rate. If one takes far too long, the view jumps to the stop
 // and its still picture is shown until the card has caught up.
 const STALL=+ARG.get('stall')||0,RATE=ARG.has('uncapped')?0:15.5,GATE=!ARG.has('uncapped');
-let fence=null,sent=0,lagging=0,goodSince=0,watch=null,judged=null,onLag=null,filmAt=null,hz=null;
+let fence=null,sent=0,lagging=0,goodSince=0,watch=null,judged=null,onLag=null,filmAt=null,hz=null,rate=()=>RATE,uneven=null,step=1000/60,seenT=0;
+// how far apart two pictures come at the pace asked for: whole refreshes of this screen, the shortest seen
+const due=()=>Math.max(1,Math.ceil(rate()/step-.05))*step;
 function lag(t){if(watch)return;if(reel)reelEnd();if(!lagging){perf.lags++;document.body.classList.remove('live');stills();if(onLag)onLag()}lagging=t;goodSince=0;sNow=where();fine=Math.min(fine,.7);mirrors=false}
-function frame(t){asked=false;if(!live||document.hidden||fixed!==null)return;const now=performance.now();
+function frame(t){asked=false;if(!live||document.hidden||fixed!==null)return;const now=performance.now();if(t-seenT>3)step=Math.min(step,t-seenT);seenT=t;
  if(fence){const st=gl.clientWaitSync(fence,0,0);if(st===gl.TIMEOUT_EXPIRED){if(now-sent>150)lag(now);wake();return}
   gl.deleteSync(fence);fence=null;const took=now-sent;perf.gpu.push(took);if(took>150)lag(now);else if(lagging){goodSince=goodSince||now;if(now-goodSince>900&&now-lagging>1500){lagging=0;mirrors=true;document.body.classList.add('live')}}}
- if(t-lastT<RATE){wake();return}
+ if(t-lastT<rate()){wake();return}
  const dt=Math.min(.1,(t-lastT)/1000)||.016,gap=t-lastT;lastT=t;if(watch)watch(gap);if(hz)hz();
  const goal=where();
  if(turn){const v=turnView(now),T=turn,al=v.u<.5?1-smooth(v.u/.16):smooth((v.u-.8)/.2),at_=T.jumped?T.to:Math.round(T.was);if(!T.jumped&&v.u>.17){jump(T.to,T.P);T.jumped=true;mark()}
@@ -489,7 +491,7 @@ function frame(t){asked=false;if(!live||document.hidden||fixed!==null)return;con
  if(!lagging)busy=true;if(sNow<.02&&!moving)spin+=dt*SPIN;else if(sNow>=1)spin=0; // at the logo screen the view turns
  if(!busy&&t-lastDraw<(lagging?250:90)){wake();return}
  // behind: fewer pixels first, then no mirror in the sea
- if(busy&&gap<200){perf.n++;perf.sum+=gap;perf.max=Math.max(perf.max,gap);perf.list.push(gap);if(gap>21)slow++;else quick++;if(slow+quick>=24){if(slow>11){if(fine>.56)fine*=.8;else mirrors=false}else if(slow<2&&fine<1&&quick>22&&!lagging)fine=Math.min(1,fine/.9);slow=quick=0;if(judged)judged()}}
+ if(busy&&gap<200){perf.n++;perf.sum+=gap;perf.max=Math.max(perf.max,gap);perf.list.push(gap);if(gap>due()*1.3)slow++;else quick++;if(slow+quick>=24){if(uneven&&uneven(slow,now));else if(slow>11){if(fine>.56)fine*=.8;else mirrors=false}else if(slow<2&&fine<1&&quick>22&&!lagging)fine=Math.min(1,fine/.9);slow=quick=0;if(judged)judged()}}
  const t0=performance.now();draw(sNow,t/1000,busy);lastDraw=t;if(!moving&&!turn)probe();if(STALL&&sNow>3.1&&sNow<4.9)while(performance.now()-t0<STALL); // ?stall=300 plays a card that cannot keep up, between stops 3 and 5
 if(busy){const w=performance.now()-t0;perf.work+=w;perf.worst=Math.max(perf.worst,w)}
  if(GATE){fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();sent=performance.now()}wake()}

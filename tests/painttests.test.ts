@@ -405,6 +405,8 @@ describe.skipIf(!found)("the painted looks' test switches on Dawn", () => {
 		v.turn("strokesTightTest");
 		await v.frame(lightingOf([["PainterlyEffect", {}]]), FRONT);
 		expect(v.view.gpuErrors()).toEqual([]);
+		// The guard of the frame before has answered: its word, that the frame was in time, would start the count again between the two.
+		await new Promise((r) => setTimeout(r, v.view.paintTestLate + 50));
 		v.view.paintTestLate = 5;
 		const { queue } = v.inner.pageDevice as GPUDevice;
 		const done = queue.onSubmittedWorkDone;

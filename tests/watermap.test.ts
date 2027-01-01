@@ -290,4 +290,19 @@ describe("what a view keeps of it", () => {
 		state.setMap(null);
 		expect(state.isUnder([48, 48, 48])).toBe(false);
 	});
+	it("is never under it in an orthographic view, which looks from nowhere", () => {
+		const cave = read(
+			gridOf([0, 0, 0], [0, 0, 0], (x, y, z) =>
+				[x, y, z].every((v) => v >= 8 && v < 16) ? water : rock,
+			),
+		);
+		const state = new WaterState();
+		state.look = WATER_DEFAULT;
+		state.setMap(cave.map);
+		state.flat = true;
+		expect(state.isUnder([48, 48, 48])).toBe(false);
+		expect(state.hidesSky([48, 48, 48])).toBe(false);
+		state.flat = false;
+		expect(state.isUnder([48, 48, 48])).toBe(true);
+	});
 });

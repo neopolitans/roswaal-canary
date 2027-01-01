@@ -12041,6 +12041,7 @@ fn at(c: vec2i) -> u32 {
 	private ortho = false;
 
 	draw(camera: Camera, still = false): void {
+		this.water.flat = camera.ortho === true;
 		const started = performance.now();
 		this.ortho = !!camera.ortho;
 		this.stampThis =

@@ -148,12 +148,16 @@ export class WaterState {
 		return speed > 0 && (size > 0 || this.style() > 0);
 	}
 
+	/** The view is orthographic: it looks from nowhere, so never from under the water, however low it is turned. */
+	flat = false;
+
 	/**
 	 * Whether `eye` is in the water, worked out again only as it moves: by the
 	 * grid's voxels and the surface as drawn (waterMap.ts), or, where no map
 	 * was given, by the surface alone.
 	 */
 	isUnder(eye: readonly number[]): boolean {
+		if (this.flat) return false;
 		// A place's only water may fill a cave to its roof, with no surface to draw.
 		if (!this.look || (this.blocks.length === 0 && !this.map)) return false;
 		const a = this.underAt;

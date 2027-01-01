@@ -7572,6 +7572,7 @@ void main() {
 	private ortho = false;
 
 	draw(camera: Camera, still = false): void {
+		this.water.flat = camera.ortho === true;
 		const gl = this.gl;
 		const started = performance.now();
 		this.ortho = !!camera.ortho;

@@ -289,7 +289,9 @@ export class AutoQuality {
 	/** When something was last being loaded or built. */
 	private busyAt = Number.NEGATIVE_INFINITY;
 
-	constructor(start: number) {
+	/** `slow`: a level known to be too slow here, which it does not climb to. */
+	constructor(start: number, slow: number | null = null) {
+		if (slow !== null) this.ceiling = slow;
 		// Of its own levels, the one at or under that: from one of Roswaal's own, Level 21.
 		const from = qualityLevel(start).level;
 		this.level = AUTO_LEVELS.filter((level) => level <= from).at(-1) ?? AUTO_LEVELS[0];
@@ -327,6 +329,15 @@ export class AutoQuality {
 		const up = AUTO_LEVELS.find((level) => level > this.level);
 		if (this.fastFor >= UP_AFTER && up !== undefined && up < this.ceiling) return this.move(up);
 		return null;
+	}
+
+	/** The lowest level it has found too slow; null for none. */
+	get slow(): number | null {
+		return this.ceiling > TOP_LEVEL ? null : this.ceiling;
+	}
+	/** It has drawn at its level for as long as it keeps one, and stays. */
+	settled(now: number): boolean {
+		return this.since !== null && now - this.since >= HOLD;
 	}
 
 	private down(steps: number): number | null {

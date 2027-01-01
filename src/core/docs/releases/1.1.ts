@@ -40,7 +40,7 @@ export const RELEASES_1_1: Release[] = [
 			"`F` and `T` go by the circle: in towards its middle is smaller, out is larger.",
 			"In Edit in Sketch, `Shift` and a drag goes round several, as in Shape. `Space`, `Shift` and a drag moves the view.",
 			"A protractor is made larger round its centre.",
-			"**Automatic** quality chooses among Levels 1, 5, 10, 15 and 21. It waits until the place has loaded, and then keeps a level for at least a minute.",
+			"**Automatic** quality chooses among Levels 1, 5, 10, 15 and 21. It waits until the place has loaded, and then keeps a level for at least a minute. Each device remembers the level for each project.",
 			"A long line begun near the end of another long one in a note joins it, from the same view too. Letters stay where you write them. **Note Joining** in Pencil Settings says how near, or turns it off.",
 			"Shapes are picked several at once in DataModel too, and the eye hides or shows all that are.",
 			"With Move in hand, a sketched line moves by any place of it.",

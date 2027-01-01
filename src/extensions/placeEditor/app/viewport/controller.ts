@@ -286,6 +286,7 @@ import {
 } from "./insertSpot.js";
 import { framing, type GridChoice, gridUnder, Isolation } from "./isolate.js";
 import { drawSizes } from "./isolateSizes.js";
+import { keepLevel, keptLevel, type LevelOf } from "./keptLevel.js";
 import { KeyedDrag } from "./keyedDrag.js";
 import { isAt, type MadeFrom, madeOfRow, madeOfShape, madePose, nearPose } from "./madeFrom.js";
 import {
@@ -1417,6 +1418,7 @@ export class ViewportController {
 		if (this.isolation && this.isolatedIn !== this.placeFile) this.endIsolation();
 		const fromModel = this.modelFile;
 		this.modelFile = whole.outline.model === true;
+		this.autoAfresh();
 		// Its bar and its grid went with the last file: this one's are given below.
 		this.gridAt = null;
 		if (this.state.isolated && !this.isolation) this.set({ isolated: null });
@@ -7202,13 +7204,19 @@ export class ViewportController {
 		// Automatic's first level, from the device, before the view is made at it.
 		if (this.auto && !this.classed) {
 			this.classed = true;
-			const level = startLevel({
-				touch: touchScreen(),
-				shortSide: Math.min(screen.width, screen.height),
-				gpu: this.gpuSeen,
-				cores: navigator.hardwareConcurrency,
-			});
-			this.auto = new AutoQuality(level);
+			const kept = this.levelOf && keptLevel(this.levelOf);
+			this.auto = new AutoQuality(
+				kept?.level ??
+					startLevel({
+						touch: touchScreen(),
+						shortSide: Math.min(screen.width, screen.height),
+						gpu: this.gpuSeen,
+						cores: navigator.hardwareConcurrency,
+					}),
+				kept?.slow,
+			);
+			this.levelFor = this.placeFile && `${this.placeProject}|${this.placeFile}`;
+			const { level } = this.auto;
 			void this.toLevel(level, true);
 			logStep("Level chosen", `Level ${level}`);
 		}
@@ -8519,8 +8527,40 @@ export class ViewportController {
 		if (changedFrom(render.features, this.levelFeatures(this.level())).length > 0) return;
 		const gpuMs = gpu ? gpu.shadows + gpu.scene + gpu.post : Number.NaN;
 		const ms = !run ? 0 : Number.isFinite(gpuMs) && gpuMs > 0 ? gpuMs : this.paced(interval);
-		const next = auto.frame(ms, performance.now(), this.stillBuilding());
+		const was = auto.level;
+		const now = performance.now();
+		const next = auto.frame(ms, now, this.stillBuilding());
 		if (next !== null) void this.toLevel(next, true);
+		// Settled on, or come down to: one climbed to is only tried until it has lasted.
+		if (next !== null ? next < was : auto.settled(now)) this.keepAuto(auto);
+	}
+
+	/** Whose level Automatic keeps; null for a view that is not a project's own. */
+	private get levelOf(): LevelOf | null {
+		const { placeFile: file, placeProject: root } = this;
+		if (!file || this.looksOnly || this.modelFile) return null;
+		return { root, file, renderer: this.options.renderer === "webgl2" ? "webgl2" : "webgpu" };
+	}
+	/** The place Automatic's level is of, and what was kept of it last. */
+	private levelFor = "";
+	private levelKept = "";
+	private keepAuto({ level, slow }: AutoQuality): void {
+		const of = this.levelOf;
+		const said = of ? JSON.stringify([of, level, slow]) : "";
+		if (!of || said === this.levelKept) return;
+		this.levelKept = said;
+		keepLevel(of, { level, slow });
+	}
+	/** Another place in the view: Automatic goes to what was kept for that one. */
+	private autoAfresh(): void {
+		const of = this.levelOf;
+		const is = `${this.placeProject}|${this.placeFile}`;
+		if (!this.auto || !this.classed || !of || is === this.levelFor) return;
+		this.levelFor = is;
+		const was = this.auto.level;
+		const kept = keptLevel(of);
+		this.auto = new AutoQuality(kept?.level ?? was, kept?.slow);
+		if (this.auto.level !== was) void this.toLevel(this.auto.level, true);
 	}
 
 	/** The place is still loading, or shaders are being built for it: its frames are slow at any level. */

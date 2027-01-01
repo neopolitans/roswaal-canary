@@ -638,7 +638,7 @@ export function settingsPage(): DocPage {
 				rows: [
 					[
 						"Quality",
-						"**Automatic**, the default, chooses Level 1, 5, 10, 15 or 21. It starts at 5 on a phone or a computer with four threads or fewer, 10 on a tablet, 15 on a laptop's built-in GPU, and 21 on others. Once the place has loaded it keeps that for a minute, then goes by how fast your device draws. If your device can hardly draw at all, it comes down sooner. **Level 1** to **21** set distance, shadows and effects together. **Level 22** to **25** add extra detail.",
+						"**Automatic**, the default, chooses Level 1, 5, 10, 15 or 21. It starts at 5 on a phone or a computer with four threads or fewer, 10 on a tablet, 15 on a laptop's built-in GPU, and 21 on others. Once the place has loaded it keeps that for a minute, then goes by how fast your device draws. Each device remembers the level for each project, and opens it there the next time. If your device can hardly draw at all, it comes down sooner. **Level 1** to **21** set distance, shadows and effects together. **Level 22** to **25** add extra detail.",
 					],
 					[
 						"Render scale",

@@ -45,6 +45,7 @@ import {
 	AssetCard,
 	RenderBadge,
 	RiseButton,
+	ShaderCard,
 	Tile,
 	useFade,
 	useKeyboardOver,
@@ -263,6 +264,7 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 				{!state.tiling && rail("left", "Tools")}
 				{!state.tiling && rail("right", "The place, and its history")}
 				<div className="vp-said">
+					<ShaderCard shaders={state.shaders} />
 					<AssetCard assets={state.assets} boxed={state.summary?.unionBoxes ?? 0} />
 					{(state.render.mode !== "lit" || state.render.freezeShadows) && (
 						<RenderBadge render={state.render} />

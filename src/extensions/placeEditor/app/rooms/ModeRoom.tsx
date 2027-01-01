@@ -73,7 +73,7 @@ export function ModeRoom({
 	children,
 }: Omit<Mode, "over"> & {
 	controller: ViewportController;
-	state: Pick<ViewportState, "speed" | "render" | "assets" | "summary" | "handleNote">;
+	state: Pick<ViewportState, "speed" | "render" | "assets" | "shaders" | "summary" | "handleNote">;
 	room: Room;
 	/** The modes, where no top row has them. */
 	modes?: readonly Tool[];

@@ -8,7 +8,7 @@ import { type CSSProperties, type ReactNode, type RefObject, useEffect, useRef }
 import { cx } from "../../../../app/cx.js";
 import { useBarRoom } from "../barRoom.js";
 import { useModeForm } from "../shapes/modeForm.js";
-import { AssetCard, RenderBadge, useKeyboardOver } from "../Viewport.jsx";
+import { AssetCard, RenderBadge, ShaderCard, useKeyboardOver } from "../Viewport.jsx";
 import type { ViewportState } from "../viewport/controller.js";
 
 export function Dock({
@@ -22,7 +22,7 @@ export function Dock({
 	at,
 }: {
 	at?: RefObject<HTMLDivElement | null>;
-	state: Pick<ViewportState, "render" | "assets" | "summary" | "handleNote">;
+	state: Pick<ViewportState, "render" | "assets" | "shaders" | "summary" | "handleNote">;
 	/** A tool with options is out. */
 	tool?: boolean;
 	/** Its bar is drawn as there is room for it; `onFew`: there is too little for the whole of it. */
@@ -46,6 +46,7 @@ export function Dock({
 			style={keyboard > 0 ? ({ "--vp-keyboard": `${keyboard}px` } as CSSProperties) : undefined}
 		>
 			<div className="vp-said">
+				<ShaderCard shaders={state.shaders} />
 				<AssetCard assets={state.assets} boxed={state.summary?.unionBoxes ?? 0} />
 				{/* How it is drawn is in the View card; over the view, only what is not the picture itself. */}
 				{(state.render.mode !== "lit" || state.render.freezeShadows) && (

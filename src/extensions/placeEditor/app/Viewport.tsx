@@ -208,6 +208,7 @@ import {
 	stepOf,
 	upToStep,
 } from "./viewport/renderFeatures.js";
+import { type ShadersNow, shaderWords } from "./viewport/shaderCount.js";
 import {
 	SOAK_MINUTES,
 	soakFileName,
@@ -1237,6 +1238,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 				)}
 			<div className="vp-above">
 				<div className="vp-above-left">
+					<ShaderCard shaders={state.shaders} />
 					<AssetCard assets={state.assets} boxed={state.summary?.unionBoxes ?? 0} />
 					<RenderBadge render={state.render} />
 					<OrthoMark controller={controller} />
@@ -1769,6 +1771,28 @@ export function AssetCard({ assets, boxed }: { assets: AssetProgress | null; box
 					{note}
 				</span>
 			))}
+		</div>
+	);
+}
+
+/**
+ * The shaders on their way, where the place's assets are told of: how many of
+ * them are built, and a bar. It is there from the start of a view that needs
+ * them until the place can be drawn whole.
+ */
+export function ShaderCard({ shaders }: { shaders: ShadersNow | null }) {
+	if (!shaders) return null;
+	return (
+		<div className="vp-assets vp-shaders" role="status" aria-label="Compiling shaders">
+			<span className="vp-assets-head" aria-hidden="true">
+				{shaderWords(shaders)}
+			</span>
+			{shaders.share !== null && (
+				<span className="vp-assets-bar" aria-hidden="true">
+					<span className="vp-assets-uploaded" style={{ width: `${shaders.share * 100}%` }} />
+				</span>
+			)}
+			<span className="vp-assets-note">The place looks grey until this is done.</span>
 		</div>
 	);
 }

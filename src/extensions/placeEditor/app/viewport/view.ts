@@ -33,6 +33,7 @@ import type { PencilLook } from "./pencil.js";
 import type { Probe, StageFrame, StageSink } from "./profile.js";
 import { featureBits, type RenderFeatures, STUDIO_FEATURES } from "./renderFeatures.js";
 import type { Touched } from "./rowMoves.js";
+import type { ShadersNow } from "./shaderCount.js";
 import type { Silhouette } from "./silhouette.js";
 import type { SsrQuality } from "./ssr.js";
 import type { TerrainFill } from "./terrainFill.js";
@@ -450,6 +451,8 @@ export interface ViewRenderer {
 	 * so a profile measures those rather than the ones drawing meanwhile.
 	 */
 	pipelinesReady(): Promise<void>;
+	/** The pipelines asked for and built so far, where the renderer counts them (WebGPU). */
+	shadersNow?(): ShadersNow;
 	/**
 	 * Whether the light grid is still being filled where it is read: its
 	 * costlier cascades take some frames (planLightGrid), and what is timed

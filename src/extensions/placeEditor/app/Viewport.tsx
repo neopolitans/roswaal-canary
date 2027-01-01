@@ -1792,7 +1792,7 @@ export function ShaderCard({ shaders }: { shaders: ShadersNow | null }) {
 					<span className="vp-assets-uploaded" style={{ width: `${shaders.share * 100}%` }} />
 				</span>
 			)}
-			<span className="vp-assets-note">The place looks grey until this is done.</span>
+			<span className="vp-assets-note">The place shows once they are done.</span>
 		</div>
 	);
 }

@@ -10,7 +10,7 @@ import type { Release } from "../releases.js";
 export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-rc.34",
-		date: "2026-12-30",
+		date: "2027-01-01",
 		headline:
 			"Release candidate 34: every tool at your hand, wherever you work, and a drafting desk in Sketch.",
 		added: [
@@ -25,6 +25,7 @@ export const RELEASES_1_1: Release[] = [
 			"**Follow Line** in Shape: what hangs from a line can turn with it, or hang straight down.",
 			"The search finds the sky, the weather, water, light and every effect by name, and puts one in the place where there is none.",
 			"A note says how far off it is, on a faint paper round the pen. `G` and a scroll moves it nearer or further.",
+			"**Compiling shaders**, a card with a bar over the place, while its shaders are built for the first time.",
 		],
 		changed: [
 			"**Sculpt is now Shape.** You draw a line, and it takes shape. What you made stays as it is, and so do your keys.",
@@ -34,6 +35,7 @@ export const RELEASES_1_1: Release[] = [
 			"In Sketch and Shape, Layers and DataModel stand under the view's own buttons, and Pen is **Pen Setup**.",
 			"**Match System** and **Match Classic System** are the new names of the two themes that go with your device.",
 			"In a note only what is surely a shape is made clean. Large handwriting stays as you wrote it.",
+			"The website's front page moves at an even 30 Hz on a battery, or where 60 cannot be held. A device too slow for it is shown a film.",
 		],
 		fixed: [
 			"A curtain or a string of flags held still at its end fell off its posts, to the wall behind.",

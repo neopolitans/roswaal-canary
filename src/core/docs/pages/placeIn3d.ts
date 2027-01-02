@@ -438,7 +438,7 @@ export function placeEditorMovingPage(): DocPage {
 					],
 					[
 						"Zoom",
-						"Scroll, or pinch; zoomed in past the point it orbits, the camera keeps going forward",
+						"Scroll, or pinch. It goes straight ahead, through the middle of the view, and stops before the first thing there. Lift your fingers and pinch again, or keep scrolling, to go through",
 					],
 					[
 						"Zoom with no wheel",

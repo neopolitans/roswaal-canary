@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 import { score } from "../src/app/menuSearch.js";
 
-import { keywordNodes, LUAU_KEYWORDS } from "../src/core/keywords.js";
+import { keywordNodes, LUAU_KEYWORDS, typedName } from "../src/core/keywords.js";
 import { createRegistry } from "../src/core/nodes/index.js";
 import { classify } from "../src/core/nodes/runtimes.js";
 
@@ -40,6 +40,18 @@ describe("the keyword table", () => {
 
 	it("is case-insensitive and ignores surrounding space", () => {
 		expect(keywordNodes("  NOT  ")).toEqual(["logic.not"]);
+	});
+
+	it("reads a name as it is written in code", () => {
+		expect(typedName(".Name")).toEqual({ name: "Name", member: true });
+		expect(typedName(" :Connect( ")).toEqual({ name: "Connect", member: true });
+		expect(typedName("Players:GetPlayers()")).toEqual({
+			name: "Players:GetPlayers",
+			member: false,
+		});
+		// These are the marks themselves, a number, and a title with its parameters.
+		for (const text of ["..", "...", ".", ":", ".5", "()", "vector3.new(x", "Get health"])
+			expect(typedName(text), text).toEqual({ name: text, member: false });
 	});
 
 	it("says nothing about a word that is not Luau", () => {

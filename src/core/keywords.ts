@@ -80,6 +80,32 @@ export const LUAU_KEYWORDS: Readonly<Record<string, readonly string[]>> = ownTab
 	print: ["debug.print"],
 });
 
+/** A name as it is searched for, and whether it was written as somebody's member. */
+export interface TypedName {
+	name: string;
+	member: boolean;
+}
+
+/**
+ * A query without the marks Luau puts round a name: `.Name`, `:Connect` and
+ * `GetPlayers()` are looked for as Name, Connect and GetPlayers. No row's
+ * title begins with a dot, so with them on, typing it as in code found nothing.
+ *
+ * Only a mark with a name after it: `..`, `.`, `:` and `.5` are as they were.
+ * A parameter list with something in it stays too, since a constructor's title
+ * has one: `Vector3.new(x`.
+ */
+export function typedName(query: string): TypedName {
+	const text = query.trim();
+	const bare = text.replace(/^[.:](?=[a-z_])/i, "");
+	return { name: bare.replace(/(?<=\w)\(\s*\)?$/, ""), member: bare !== text };
+}
+
+/** Whether `query` is a title's Luau name in full: `findfirstchild` for Find First Child. */
+export function spelledAsCode(title: string, query: string): boolean {
+	return title.includes(" ") && title.replaceAll(" ", "").toLowerCase() === query;
+}
+
 /**
  * The nodes a query names outright, in the order they should be offered.
  *

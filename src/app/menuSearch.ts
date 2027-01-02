@@ -38,7 +38,7 @@ import {
 	paramsVisibleFrom,
 	visibleFrom,
 } from "../core/functionGraph.js";
-import { keywordNodes } from "../core/keywords.js";
+import { keywordNodes, spelledAsCode, typedName } from "../core/keywords.js";
 import { LEGACY_MEMBERS } from "../core/legacyMembers.js";
 import { luneMenuItems, lunePins } from "../core/luneCalls.js";
 import { LUAU_PRIMITIVES } from "../core/luneTypes.js";
@@ -979,7 +979,8 @@ export function searchMenu(
 	const items = from ? sources.items.filter((item) => fitFor(item, from) > 0) : sources.items;
 	const fitting = sources.callbacks ?? [];
 	const callbacks = from ? fitting.filter((item) => fitFor(item, from) > 0) : fitting;
-	const q = query.trim().toLowerCase();
+	const typed = typedName(query);
+	const q = typed.name.toLowerCase();
 	if (!q) {
 		// A dragged Collection's own callbacks are the answer to the drag, so
 		// they lead. The ones any collection has follow the nodes they are
@@ -1045,7 +1046,7 @@ export function searchMenu(
 			const as = shown(item);
 			return {
 				item: as,
-				score: Math.max(score(item, q), as === item ? 0 : score(as, q)),
+				score: Math.max(score(item, q, typed.member), as === item ? 0 : score(as, q, typed.member)),
 				fit: from ? fitFor(item, from) : 1,
 			};
 		})
@@ -1057,11 +1058,38 @@ export function searchMenu(
 				b.fit - a.fit ||
 				Number(a.item.deep === true) - Number(b.item.deep === true),
 		);
+	shorterFirst(ranked);
 	if (!lead) return ranked.map((x) => x.item);
 	return leadWith(
 		lead,
 		ranked.map((x) => x.item),
 		new Set(ranked.filter((x) => x.score >= EXACT).map((x) => x.item.key)),
+	);
+}
+
+/**
+ * Of rows that match alike, a name goes before the longer names that begin with
+ * it, whichever was declared first: `FindFirstCh` is oftener Find First Child
+ * than Find First Child Of Class. Names that only differ in length stay as
+ * they were, so Connect Event keeps its place before Connect Once.
+ */
+function shorterFirst(rows: { item: MenuItem; score: number; fit: number }[]): void {
+	const tie = (x: (typeof rows)[number], title: string) =>
+		`${x.score} ${x.fit} ${x.item.deprecated === true} ${title}`;
+	const place = new Map<string, number>();
+	for (const [i, x] of rows.entries())
+		if (!place.has(tie(x, x.item.title))) place.set(tie(x, x.item.title), i);
+	for (const [i, x] of rows.entries()) {
+		const words = x.item.title.split(" ");
+		for (let n = 1; n < words.length; n++) {
+			const shorter = tie(x, words.slice(0, n).join(" "));
+			const now = place.get(shorter);
+			if (now !== undefined && now > i) place.set(shorter, i - 0.5);
+		}
+	}
+	const at = new Map(rows.map((x) => [x, place.get(tie(x, x.item.title)) ?? 0]));
+	rows.sort(
+		(a, b) => (at.get(a) ?? 0) - (at.get(b) ?? 0) || a.item.title.length - b.item.title.length,
 	);
 }
 
@@ -1384,9 +1412,12 @@ export function flattenGroups(groups: readonly MenuGroup[]): MenuItem[] {
  *
  * **An exact title** comes next, because "Print" typed in full and matched
  * against Print and Print Table is not an ambiguous question.
+ *
+ * `query` is a `typedName`, lower-cased. One written as a `member` is never a
+ * keyword: `.Type` is a property.
  */
-export function score(item: MenuItem, query: string): number {
-	const keywords = keywordNodes(query);
+export function score(item: MenuItem, query: string, member = false): number {
+	const keywords = member ? [] : keywordNodes(query);
 	const at = keywords.indexOf(item.def.id);
 	// Ordered within the keyword's own answer: `for` offers For Range, then For
 	// Each, then For Each (Array), which is the order somebody means them in.
@@ -1413,6 +1444,9 @@ export function score(item: MenuItem, query: string): number {
 	if (title.startsWith(query)) return wholeWordAt(title, query, true) ? 120 : 100;
 	// The query as a word of the title, as Create Tween has "tween".
 	if (wholeWordAt(full, query, false)) return 110;
+	// `FindFirstChild` in full is that node, before Find First Child Of Class.
+	// After the word itself: `GetPlayers` is Players:GetPlayers first.
+	if (spelledAsCode(full, query)) return 105;
 	if (alias > 0) return alias;
 	if (wordStartAt(full, query)) return 70;
 	if (full.includes(query)) return 60;

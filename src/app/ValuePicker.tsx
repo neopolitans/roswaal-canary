@@ -37,6 +37,7 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { classIconOf, purposeLabel } from "../core/classIcons.js";
+import { typedName } from "../core/keywords.js";
 import { classGlyph, isScriptClass } from "../core/rbx/browse.js";
 import { classChain, classGroup, isInstanceClass } from "../core/roblox.js";
 import { withKey } from "./actions/keys.js";
@@ -138,10 +139,14 @@ export function rankMatches(
 ): string[] | null {
 	const needle = query.trim().toLowerCase();
 	if (needle === "") return null;
+	// `.Name` and `:Connect`, as they are written. What is typed goes first: a
+	// list may have names with such marks of their own.
+	const name = typedName(needle).name;
+	const rank = (label: string) => score(label, needle) || score(label, name);
 	return options
 		.map((name) => ({
 			name,
-			rank: score(labelOf?.(name) ?? name, needle),
+			rank: rank(labelOf?.(name) ?? name),
 			old: deprecatedOf?.(name) === true,
 		}))
 		.filter((entry) => entry.rank > 0)

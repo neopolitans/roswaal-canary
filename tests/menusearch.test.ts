@@ -62,6 +62,35 @@ describe("searching the palette", () => {
 		expect(searchMenu("zzzqqq", sources(items), undefined)).toEqual([]);
 	});
 
+	it("finds a name written as in code, with its dot, colon or brackets", () => {
+		const all = {
+			...sources(items),
+			services: serviceItems(registry, "roblox", undefined),
+			draggedMembers: [{ ...items[0], key: "member.Name", title: "Name" }],
+		};
+		const first = (query: string) => searchMenu(query, all, undefined)[0]?.title;
+		expect(first(".Name")).toBe("Name");
+		expect(first(".PlayerAdded")).toBe("On Players.PlayerAdded");
+		expect(first(":Connect")).toBe("Connect Event");
+		expect(first(":Connect(")).toBe("Connect Event");
+		expect(first(":GetPlayers()")).toBe("Players:GetPlayers");
+		// Half typed already finds it: `.Nam` said that nothing matched.
+		expect(first(".Nam")).toBe("Name");
+		expect(first("..")).toBe("Concatenate");
+	});
+
+	it("never takes a member for a keyword", () => {
+		const all = { ...sources(items), draggedMembers: [{ ...items[0], key: "m", title: "Until" }] };
+		expect(searchMenu("until", all, undefined)[0].def.id).toBe("flow.repeat");
+		expect(searchMenu(".Until", all, undefined)[0].key).toBe("m");
+	});
+
+	it("offers a function typed in full before the longer names that begin with it", () => {
+		// Half typed as well: of names that match alike, the shortest is first.
+		for (const query of ["FindFirstChild", ":FindFirstChild()", ":FindFirstCh", "find first"])
+			expect(searchMenu(query, sources(items), undefined)[0].title, query).toBe("Find First Child");
+	});
+
 	it("finds a node by a word of its summary, not by a member in code it quotes", () => {
 		const services = serviceItems(registry, "roblox", undefined);
 		const found = searchMenu("GetPlayers", { ...sources(items), services }, undefined);

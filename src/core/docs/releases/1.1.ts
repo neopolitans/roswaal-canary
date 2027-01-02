@@ -47,6 +47,7 @@ export const RELEASES_1_1: Release[] = [
 			"The website's front page moves at an even 30 Hz on a battery, or where 60 cannot be held. A device too slow for it is shown a film.",
 		],
 		fixed: [
+			"**Search for a node as you would write it**: `.Name`, `:Connect` and `GetPlayers()` find what the name alone does, and a function's name in full comes first.",
 			"A curtain or a string of flags held still at its end fell off its posts, to the wall behind.",
 			"A pen held over the view turned it by shaking, with `Space` down.",
 			"A drag that moves the view crept after zooming in. It goes as far as what is under the hand is.",

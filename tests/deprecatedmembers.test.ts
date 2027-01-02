@@ -452,6 +452,7 @@ describe("the Inspector's pickers", () => {
 			"Touch",
 		]);
 		expect(rankMatches(["Touch", "Touched"], "touch")?.[0]).toBe("Touch");
+		expect(rankMatches(["Touch", "Touched"], ".Touched")).toEqual(["Touched"]);
 	});
 
 	it("say a call is deprecated, and what to use", () => {

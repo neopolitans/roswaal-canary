@@ -28,7 +28,7 @@ import { createPortal } from "react-dom";
 import { aliasScore } from "../core/aliases.js";
 import { categoryLabel } from "../core/categories.js";
 import { type PreviewOptions, previewOf, previewSvg } from "../core/docs/preview.js";
-import { keywordNodes } from "../core/keywords.js";
+import { keywordNodes, spelledAsCode, typedName } from "../core/keywords.js";
 import { categories, type Registry } from "../core/nodes/index.js";
 import { classify } from "../core/nodes/runtimes.js";
 import type { Literal, NodeConfig, NodeDef } from "../core/schema.js";
@@ -157,9 +157,9 @@ export function pickerHeadings(
  * Variable and would never match. The keyword and id rules still read the
  * definition, because those are questions about the node.
  */
-export function score(hit: Hit, query: string): number {
+export function score(hit: Hit, query: string, member = false): number {
 	const def = hit.def;
-	const at = keywordNodes(query).indexOf(def.id);
+	const at = member ? -1 : keywordNodes(query).indexOf(def.id);
 	if (at >= 0) return 1000 - at;
 	const title = hit.title.toLowerCase();
 	if (title === query) return 500;
@@ -169,6 +169,7 @@ export function score(hit: Hit, query: string): number {
 	if (alias === 450) return alias;
 	if (def.operator?.toLowerCase() === query) return 400;
 	if (title.startsWith(query) || callbackSearchTitle(title).startsWith(query)) return 100;
+	if (spelledAsCode(title, query)) return 95;
 	if (alias > 0) return alias;
 	if (title.includes(query)) return 60;
 	if (categoryLabel(hit.category).toLowerCase().includes(query)) return 30;
@@ -288,12 +289,13 @@ export function NodePicker({
 	const made = useMemo(() => makeItems(registry, target), [registry, target]);
 
 	const matches = useMemo(() => {
-		const q = query.trim().toLowerCase();
+		const typed = typedName(query);
+		const q = typed.name.toLowerCase();
 		// Browsing: everything but the members, which are found by name. See
 		// `Preset.deep`.
 		if (q === "") return all.filter((hit) => !hit.deep);
 		const ranked = all
-			.map((hit) => ({ hit, score: score(hit, q) }))
+			.map((hit) => ({ hit, score: score(hit, q, typed.member) }))
 			.filter((x) => x.score > 0)
 			.sort(
 				(a, b) =>

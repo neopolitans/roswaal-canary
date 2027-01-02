@@ -317,6 +317,10 @@ export function membersAndFieldsPage({ registry }: PageContext): DocPage {
 						"That type's members in the node menu, under their own heading. Picking one places a Get Member already wired",
 					],
 					[
+						"Type `.Name`, `:Connect` or `GetPlayers()` in either node search",
+						"The same as the name alone, so you can type it as you would in code",
+					],
+					[
 						"Type `input.` in either node search",
 						"Every member of everything this graph names — a variable, a local, a parameter. Picking one places the getter and the Get Member on it, wired",
 					],

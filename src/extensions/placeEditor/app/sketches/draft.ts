@@ -227,8 +227,37 @@ export class Draft {
 	}
 	/** Whether any of it goes by steps. */
 	get snap(): boolean {
-		const { move, turn, line } = this.ways;
-		return move || turn > 0 || line;
+		const { move, turn, curve, line } = this.ways;
+		return move || turn > 0 || curve > 0 || line;
+	}
+	/** By how many degrees a curve goes. `other`: by whole ones where it goes by more, and by 15 where it goes freely. */
+	private curveBy(other = false): number {
+		const { curve } = this.ways;
+		return !other ? curve : curve > 1 ? 1 : curve > 0 ? 0 : 15;
+	}
+	/** The compass's arm: how far round it stands, in degrees, and how far it is open, in studs. */
+	get arm(): { at: number; open: number } {
+		const { a, r, big } = this.poses.compass;
+		const at = Math.round((a * 1800) / Math.PI) / 10;
+		const open = r * big * (this.sheets.compass?.size ?? 1);
+		return { at: (at + 360) % 360, open: Math.round(open * 1000) / 1000 };
+	}
+	armAt(degrees: number): void {
+		this.poses.compass = { ...this.poses.compass, a: (degrees * Math.PI) / 180 };
+		this.clear();
+	}
+	openTo(studs: number): void {
+		const { compass } = this.poses;
+		const r = studs / (compass.big * (this.sheets.compass?.size ?? 1));
+		this.poses.compass = { ...compass, r: Math.max(0.5, Math.min(60, r)) };
+		this.clear();
+	}
+	/** As it was, for a line along it to be undone with what that did to the arm. */
+	get compass(): Pose | null {
+		return this.out.includes("compass") ? this.poses.compass : null;
+	}
+	set compass(to: Pose | null) {
+		if (to && this.out.includes("compass")) this.poses.compass = to;
 	}
 	set(ways: Partial<DraftWays>): void {
 		this.ways = { ...this.ways, ...ways };
@@ -578,7 +607,10 @@ export class Draft {
 				return "held";
 			}
 			const marks = this.marksOn(sheet);
-			const run = runFrom(kind, pose, at, reach, this.ways.line !== other, marks);
+			const run = runFrom(
+				...([kind, pose, at, reach, this.ways.line !== other, marks] as const),
+				this.curveBy(other),
+			);
 			if (!run) continue;
 			this.kind = kind;
 			this.run = run;
@@ -705,7 +737,8 @@ export class Draft {
 		const steps = held.hold === "move" ? ways.move : ways.line;
 		// Held the other way: freely where it goes by steps, and by steps where it goes freely.
 		const snap = turns ? (other ? (ways.turn ? 0 : 15) : ways.turn) : steps !== other;
-		const to = { kind, marks: this.marks, reach: here.reach, size: sheet.size };
+		const curve = this.curveBy(other);
+		const to = { kind, marks: this.marks, reach: here.reach, size: sheet.size, curve };
 		const pose = dragged(held.was, held.hold, held.from, here.at, snap, to);
 		this.poses[kind] = pose;
 		if (held.hold === "move") this.reachOut(kind);
@@ -736,7 +769,7 @@ export class Draft {
 		if (here && this.run) {
 			this.run = runTo(
 				...([kind, this.run, here.at, this.ways.line !== other] as const),
-				...([this.marks, here.reach] as const),
+				...([this.marks, here.reach, this.curveBy(other)] as const),
 			);
 			// Its legs go round with it.
 			if (kind === "compass") this.poses.compass = { ...this.run.t, a: this.run.t.a + this.run.to };
@@ -1000,7 +1033,7 @@ export class Draft {
 				return;
 			}
 			const marks = this.marksOn(this.sheets[kind]);
-			const run = runFrom(kind, pose, at, reach, this.ways.line, marks);
+			const run = runFrom(kind, pose, at, reach, this.ways.line, marks, this.curveBy());
 			if (!run) continue;
 			this.over = { kind, lit: edgeAt(kind, pose, at, reach)?.edge ?? null, grip: null };
 			this.start = startOf(run);

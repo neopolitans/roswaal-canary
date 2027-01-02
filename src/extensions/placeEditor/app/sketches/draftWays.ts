@@ -28,6 +28,8 @@ export interface DraftWays {
 	move: boolean;
 	/** It is turned by so many degrees at a time; 0, by any whole one. */
 	turn: number;
+	/** A curve along it sweeps so many degrees at a time, and the compass's arm goes round by them; 0, any tenth of one. */
+	curve: number;
 	/** A line along it is so many halves long. */
 	line: boolean;
 	/** A line goes on from one edge to the next that the hand comes to. */
@@ -49,6 +51,7 @@ const FIRST: DraftWays = {
 	handles: "move",
 	move: false,
 	turn: 15,
+	curve: 15,
 	line: true,
 	follows: true,
 	beside: false,
@@ -71,7 +74,7 @@ export function waysRead(text: string | null): DraftWays {
 	} catch {
 		// As at first.
 	}
-	type Switch = Exclude<keyof DraftWays, "from" | "lies" | "handles" | "glass" | "turn">;
+	type Switch = Exclude<keyof DraftWays, "from" | "lies" | "handles" | "glass" | "turn" | "curve">;
 	const on = (which: Switch): boolean =>
 		typeof found[which] === "boolean" ? (found[which] as boolean) : FIRST[which];
 	return {
@@ -91,6 +94,13 @@ export function waysRead(text: string | null): DraftWays {
 				: found.turn === false
 					? 0
 					: FIRST.turn,
+		// Before it had a number of its own it went as lines do: by 15 degrees, or by whole ones.
+		curve:
+			typeof found.curve === "number" && Number.isFinite(found.curve)
+				? Math.max(0, Math.min(360, found.curve))
+				: found.line === false
+					? 1
+					: FIRST.curve,
 		line: on("line"),
 		follows: on("follows"),
 		beside: on("beside"),

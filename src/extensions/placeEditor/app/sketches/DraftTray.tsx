@@ -111,7 +111,7 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 	const { ways, out, kind: own } = draft;
 	const tick = (
 		label: string,
-		which: Exclude<keyof DraftWays, "from" | "glass" | "lies" | "handles" | "turn">,
+		which: Exclude<keyof DraftWays, "from" | "glass" | "lies" | "handles" | "turn" | "curve">,
 	) => (
 		<TickRow
 			label={label}
@@ -216,6 +216,25 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 									set={() => session.draftFlip()}
 								/>
 							)}
+							{own === "compass" && (
+								<>
+									<SettingRow
+										label="Arm at"
+										{...{ ...ANGLE, min: 0, max: 360, step: 0.1, limits: [0, 360] as const }}
+										value={draft.arm.at}
+										onChange={(at) => session.draftArm({ at })}
+										onEnd={() => session.draftTurned()}
+									/>
+									<SettingRow
+										label="Open by"
+										{...{ min: 0.5, max: 60, step: 0.1, unit: "studs" as const }}
+										limits={[0.05, 10_000]}
+										value={draft.arm.open}
+										onChange={(open) => session.draftArm({ open })}
+										onEnd={() => session.draftTurned()}
+									/>
+								</>
+							)}
 							{own === "arm" && (
 								<SettingRow
 									label="Between rulers"
@@ -244,6 +263,15 @@ export function DraftTray({ session, state }: { session: SketchSession; state: S
 							set={(on) => session.join(on)}
 						/>
 						{tick("Snap lengths to half marks", "line")}
+						<SettingRow
+							label="Curves by"
+							{...{ ...ANGLE, min: 0, max: 180, step: 0.1 }}
+							limits={[0, 360]}
+							words={ways.curve === 0 ? "Any angle" : undefined}
+							value={ways.curve}
+							onChange={(curve) => session.draftSet({ curve })}
+							onEnd={() => undefined}
+						/>
 					</SettingGroup>
 					<SettingGroup name="Look">
 						<div className="shapes-number">

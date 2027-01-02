@@ -151,6 +151,35 @@ describe("a tool in the hand", () => {
 		expect(turned.a / DEGREE).toBeCloseTo(120, 9);
 		expect(holdSaid("turn", turned, 1)).toBe("120°");
 	});
+	it("a curve sweeps as many degrees at a time as it is told to, from where it was begun", () => {
+		const t = at("compass", { r: 3, a: 20 * DEGREE });
+		const swept = (hand: number, curve?: number) => {
+			let run = runFrom("compass", t, foot(t), 0.5, true, [], curve);
+			for (let a = 0; run && a <= hand; a += 2) {
+				const way = t.a + a * DEGREE;
+				run = runTo("compass", run, [Math.cos(way) * 3, Math.sin(way) * 3], true, [], 0, curve);
+			}
+			return run && Math.round(((run.to - run.from) / DEGREE) * 100) / 100;
+		};
+		// As it was: by 15. Then by 7.5, by 50, by 120, and freely.
+		expect([swept(52), swept(52, 7.5), swept(52, 50), swept(52, 120), swept(52, 0)]).toEqual([
+			45, 52.5, 50, 0, 52,
+		]);
+		expect(
+			runSaid("compass", { ...runFrom("compass", t, foot(t), 0.5, true)!, to: 7.5 * DEGREE }, 1),
+		).toBe("3 studs round · 7.5°");
+	});
+
+	it("the compass's arm is laid by those steps too, and on a mark where there is one", () => {
+		const t = at("compass", { r: 4, a: 0 });
+		const laid = (curve: number | undefined, marks: At[] = []) =>
+			dragged(t, "open", [4, 0], [3, 2.5], true, { kind: "compass", marks, reach: 0.3, curve }).a /
+			DEGREE;
+		expect(laid(10)).toBeCloseTo(40, 6);
+		expect(laid(undefined)).toBeCloseTo(Math.atan2(2.5, 3) / DEGREE, 6);
+		expect(laid(10, [[3.1, 2.5]])).toBeCloseTo(Math.atan2(2.5, 3.1) / DEGREE, 6);
+	});
+
 	it("the compass's pencil goes where the hand does, by halves", () => {
 		const t = at("compass");
 		const pencil = foot(t);

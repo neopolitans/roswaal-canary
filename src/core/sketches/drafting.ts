@@ -296,6 +296,14 @@ export const turnOf = (a: number, snap: boolean | number): number => {
 	return Math.round(a / by) * by;
 };
 
+/** The nearest to `a` that is so many degrees on from nothing, be it 7.5 of them; 0, any tenth of one. */
+export const curveOf = (a: number, by: number): number => {
+	const step = (by > 0 ? by : 0.1) * DEGREE;
+	return Math.round(a / step) * step;
+};
+/** A curve by steps of more than this may still begin at each of these. */
+const CURVE_BEGINS = 15;
+
 /** The edge within `reach` of a place, and how far along it that is; null for none. */
 export const edgeAt = (
 	kind: DraftKind,
@@ -432,7 +440,14 @@ export function dragged(
 	at: At,
 	/** By steps, or any at all; for a turn, by so many degrees. */
 	snap: boolean | number,
-	to: { kind: DraftKind; marks: Marks; reach: number; size?: number } | null = null,
+	to: {
+		kind: DraftKind;
+		marks: Marks;
+		reach: number;
+		size?: number;
+		/** The compass's arm goes round by so many degrees; without, as the hand does. */
+		curve?: number;
+	} | null = null,
 ): Pose {
 	const angle = (p: At) => Math.atan2(p[1] - was.y, p[0] - was.x);
 	const [x, y] = into(was, at);
@@ -478,9 +493,10 @@ export function dragged(
 			const met = to && markAt(to.marks, p, to.reach);
 			const [dx, dy] = met ? [met[0] - was.x, met[1] - was.y] : [p[0] - was.x, p[1] - was.y];
 			const r = Math.hypot(dx, dy);
+			const a = Math.atan2(dy, dx);
 			return {
 				...was,
-				a: whole(Math.atan2(dy, dx)),
+				a: whole(met || to?.curve === undefined ? a : curveOf(a, to.curve)),
 				r: Math.max(0.5, Math.min(60, met ? r / was.big : stepOf(r / was.big, snap))),
 			};
 		}
@@ -530,6 +546,10 @@ function turnedTo(kind: DraftKind, t: Pose, marks: Marks, reach: number): number
 	return best;
 }
 
+/** Where on a round edge a line begins near `s`. */
+const begunAt = (s: number, snap: boolean, curve?: number): number =>
+	curve === undefined ? turnOf(s, snap) : curveOf(s, Math.min(curve, CURVE_BEGINS));
+
 /** A line begun at `at`: along the edge near it, or round the compass; null where neither is. On a mark that is there it begins on that. */
 export function runFrom(
 	kind: DraftKind,
@@ -538,6 +558,8 @@ export function runFrom(
 	reach: number,
 	snap: boolean,
 	marks: Marks = NONE,
+	/** A curve goes by so many degrees: see `curveOf`. Without, as `snap` has it for a turn. */
+	curve?: number,
 ): Run | null {
 	if (kind === "compass") {
 		if (pieceAt(kind, t, at, reach) !== "draw") return null;
@@ -546,7 +568,9 @@ export function runFrom(
 	}
 	const near = edgesAt(kind, t, at, reach).map(({ edge, s }) => ({
 		edge,
-		s: markOn(edge, t, s, marks, reach) ?? ("round" in edge ? turnOf(s, snap) : stepOf(s, snap)),
+		s:
+			markOn(edge, t, s, marks, reach) ??
+			("round" in edge ? begunAt(s, snap, curve) : stepOf(s, snap)),
 	}));
 	if (near.length === 0) return null;
 	const [{ edge, s }] = near;
@@ -564,14 +588,18 @@ export function runTo(
 	snap: boolean,
 	marks: Marks = NONE,
 	reach = 0,
+	curve?: number,
 ): Run {
 	const { edge, t } = run;
+	// From where it was begun: it is what it sweeps that is so many degrees.
+	const swept = (a: number): number =>
+		curve === undefined ? turnOf(a, snap) : run.from + curveOf(a - run.from, curve);
 	if (!run.or && isAround(edge)) {
 		const a = Math.atan2(at[1] - t.y, at[0] - t.x);
 		const by = a - run.last;
 		const all = run.sum + by - Math.round(by / TURN) * TURN;
 		const sum = Math.max(run.from - TURN, Math.min(run.from + TURN, all));
-		return { ...run, last: a, sum, to: turnOf(sum, snap) };
+		return { ...run, last: a, sum, to: swept(sum) };
 	}
 	const [x, y] = into(t, at);
 	if (run.or) {
@@ -594,11 +622,12 @@ export function runTo(
 			snap,
 			marks,
 			reach,
+			curve,
 		);
 	}
 	if ("round" in edge) {
 		const a = angleOn(edge, x, y);
-		const to = markOn(edge, t, a, marks, reach) ?? turnOf(a, snap);
+		const to = markOn(edge, t, a, marks, reach) ?? swept(a);
 		return { ...run, to: Math.max(edge.lo ?? to, Math.min(edge.hi ?? to, to)) };
 	}
 	const { o, d, lo, hi } = edge;
@@ -626,7 +655,7 @@ export function runSaid(kind: DraftKind, run: Run, size: number): string {
 	const { edge, from, to, t } = run;
 	const own = size * t.big;
 	if ("round" in edge) {
-		const swept = `${Math.round(Math.abs(to - from) / DEGREE)}°`;
+		const swept = `${(Math.round((Math.abs(to - from) / DEGREE) * 10) / 10).toLocaleString("en-GB")}°`;
 		return kind === "compass" ? `${number(edge.round * own)} studs round · ${swept}` : swept;
 	}
 	const long = Math.abs(to - from);

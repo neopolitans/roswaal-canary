@@ -93,6 +93,34 @@ describe("the tool itself", () => {
 			expect(Math.abs(length(sub(p, middle)) / sheet.size - pose.r)).toBeLessThan(0.03);
 		expect(length(sub(all[0], all[all.length - 1]))).toBeLessThan(sheet.size * 0.1);
 	});
+	it("the compass's arm is set by number with no line drawn, and a line's Undo brings it back", async () => {
+		const own = open(null, "air");
+		own.session.draftWith("compass");
+		own.session.draftArm({ at: 30 });
+		own.session.draftArm({ open: 6 });
+		own.session.draftTurned();
+		expect(own.session.getState().draft?.arm).toEqual({ at: 30, open: 6 });
+		expect(linesOf(own)).toHaveLength(0);
+		const { pose, page } = lying(own);
+		await draw(
+			own,
+			Array.from({ length: 30 }, (_, i): [number, number] => {
+				const a = pose.a + (i / 29) * Math.PI * 0.5;
+				const big = pose.r * pose.big;
+				return page([pose.x + Math.cos(a) * big, pose.y + Math.sin(a) * big]);
+			}),
+		);
+		expect(linesOf(own)).toHaveLength(1);
+		const arm = () => own.session.getState().draft?.arm.at;
+		expect(arm()).toBe(120);
+		own.session.step("undo");
+		expect([linesOf(own).length, arm()]).toEqual([0, 30]);
+		own.session.step("redo");
+		expect([linesOf(own).length, arm()]).toEqual([1, 120]);
+		own.session.step("undo");
+		own.session.step("undo");
+		expect(arm()).not.toBe(30);
+	});
 	it("put away, nothing of it is left, and it was never in the sketch", async () => {
 		const own = open(null, "note");
 		own.session.draftWith("square");

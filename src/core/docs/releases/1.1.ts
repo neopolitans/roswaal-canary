@@ -30,6 +30,8 @@ export const RELEASES_1_1: Release[] = [
 			"**Compiling shaders**, a card with a bar over the place, while its shaders are built for the first time.",
 		],
 		changed: [
+			"**Curves by**, in the drafting tools' Options: a curve along the protractor or the compass sweeps any number of degrees at a time, 7.5 or 180 as you like. It was 15, or whole degrees with `Shift`.",
+			"**Arm at** and **Open by** set the compass before you draw, by number. Undo after a line brings its arm back too.",
 			"**Sculpt is now Shape.** You draw a line, and it takes shape. What you made stays as it is, and so do your keys.",
 			"A ring drawn round something in a note is as far off as what is in it.",
 			"A wire connects to a pin near where you let go of it.",

@@ -14,7 +14,7 @@ import type { Vec } from "../../../../core/flow/recipe.js";
 import type { CleanShape } from "../../../../core/flow/tidy/shapes.js";
 import { perfected } from "../../../../core/flow/tidy/shapes.js";
 import { Built, type BuiltBlock } from "../../../../core/sketches/built.js";
-import type { DraftKind } from "../../../../core/sketches/drafting.js";
+import type { DraftKind, Pose } from "../../../../core/sketches/drafting.js";
 import { facesOf, type Lies, outOfThree } from "../../../../core/sketches/laid.js";
 import { layerAt, withLayer, withLinesOf } from "../../../../core/sketches/layers.js";
 import { JOINT } from "../../../../core/sketches/line.js";
@@ -219,6 +219,8 @@ export interface SketchState {
 		/** How it is turned in the place, in degrees about X, Y and Z, and the angle between the arm's rulers. */
 		turned: readonly [number, number, number] | null;
 		swing: number;
+		/** The compass's arm: how far round, in degrees, and how far open, in studs. */
+		arm: { at: number; open: number };
 		/** It is its second form. */
 		second: boolean;
 		/** The protractor is all the way round, whichever is in hand. */
@@ -531,6 +533,7 @@ export class SketchSession {
 				size: mark,
 				turned: this.draft.turned,
 				swing: this.draft.swing,
+				arm: this.draft.arm,
 				second: this.draft.isSecond(kind),
 				full: this.draft.isSecond("protractor"),
 			},
@@ -737,6 +740,7 @@ export class SketchSession {
 		);
 		// Only what is held has a step to go back to: a line left its own here, and the next turn by numbers began from before that line.
 		this.draftWas = this.draft.isHeld ? lay : null;
+		this.armWas = draft === "run" ? lay.poses.compass : null;
 		if (draft) this.draftHandles();
 		if (draft === "held") {
 			// Which of them it is, the bar says.
@@ -1000,6 +1004,21 @@ export class SketchSession {
 	private draftWas: DraftStep | null = null;
 	private draftPast: DraftStep[] = [];
 	private draftBack: DraftStep[] = [];
+	/** What a line did to the compass's arm, which goes round with it: undone with that line, and made again with it. */
+	private readonly armOf = new WeakMap<object, { was: Pose; now: Pose }>();
+	private armSteps: { undo: number; redo: number; was: Pose; now: Pose }[] = [];
+	private armWas: Pose | null = null;
+	private stepArm(which: "undo" | "redo", at: number): void {
+		const arm = this.armSteps.find((one) => one[which] === at);
+		if (!arm) return;
+		arm[which === "undo" ? "redo" : "undo"] = this.book.steppedAt(
+			which === "undo" ? "redo" : "undo",
+		);
+		arm[which] = -2;
+		if (!this.draft.ways.undoes) return;
+		this.draft.compass = which === "undo" ? arm.was : arm.now;
+		this.host.handles?.();
+	}
 	private draftStepped(was: DraftStep | null): void {
 		if (!was || !this.draft.ways.undoes || !this.draft.isMoved(was)) return;
 		this.draftPast = [...this.draftPast.slice(1 - DRAFT_STEPS), stepped(was)];
@@ -1089,6 +1108,7 @@ export class SketchSession {
 		// What is not there is not put back.
 		this.draftPast = [];
 		this.draftBack = [];
+		this.armSteps = [];
 		// What is drawn next is the hand's own again.
 		this.planes.free();
 		this.changed();
@@ -1096,7 +1116,7 @@ export class SketchSession {
 	/** All steps off, or all on. */
 	draftSnap(): void {
 		const on = !this.draft.snap;
-		this.draftSet({ move: on, turn: on ? 15 : 0, line: on });
+		this.draftSet({ move: on, turn: on ? 15 : 0, curve: on ? 15 : 0, line: on });
 		this.say(on ? "Drafting tools snap" : "Drafting tools go freely", STEP_SAID);
 	}
 	draftSet(ways: Partial<DraftWays>): void {
@@ -1125,6 +1145,14 @@ export class SketchSession {
 	draftSwing(degrees: number): void {
 		this.draftWas ??= this.draft.step();
 		this.draft.swingTo(degrees);
+		this.draftHandles();
+		this.tell();
+	}
+	/** The compass's arm set by number: no line is drawn. */
+	draftArm(to: { at?: number; open?: number }): void {
+		this.draftWas ??= this.draft.step();
+		if (to.at !== undefined) this.draft.armAt(to.at);
+		if (to.open !== undefined) this.draft.openTo(to.open);
 		this.draftHandles();
 		this.tell();
 	}
@@ -1256,6 +1284,11 @@ export class SketchSession {
 		if (stroke.along) {
 			const { ran } = this.draft;
 			if (ran) this.alongTool(stroke, e, true);
+			const [was, now] = [this.armWas, this.draft.compass];
+			if (ran) {
+				if (was && now && was !== now) this.armOf.set(stroke, { was, now });
+				this.armWas = null;
+			}
 			this.draft.letGo();
 			return ran ? this.putDown(stroke) : this.drop();
 		}
@@ -1297,8 +1330,9 @@ export class SketchSession {
 		return { hand: { ...hand, x: hx, y: hy }, tip: { ...tip, x, y } };
 	}
 
-	private put({ line, id, layer }: NonNullable<SketchSession["stroke"]>): void {
+	private put(stroke: NonNullable<SketchSession["stroke"]>): void {
 		if (this.over) return;
+		const { line, id, layer } = stroke;
 		const { book } = this;
 		const lines = line.lines();
 		if (lines.length === 0) return this.nothingThere();
@@ -1312,6 +1346,12 @@ export class SketchSession {
 		);
 		[this.lastDrawn] = lines;
 		book.commit();
+		const arm = this.armOf.get(stroke);
+		if (arm)
+			this.armSteps = [
+				...this.armSteps.slice(1 - DRAFT_STEPS),
+				{ undo: book.steppedAt("undo"), redo: -2, ...arm },
+			];
 		this.visits = [];
 		this.resumes = null;
 		const clean = line.cleaned();
@@ -1356,6 +1396,9 @@ export class SketchSession {
 			this.draftWas = null;
 			return this.changed();
 		}
+		// No line came of it: nor was the compass's arm moved.
+		if (this.armWas) this.draft.compass = this.armWas;
+		this.armWas = null;
 		this.draft.letGo();
 		if (this.editing.isHeld) {
 			this.editing.drop();
@@ -2602,6 +2645,7 @@ export class SketchSession {
 		if (!was)
 			return this.say(which === "undo" ? "Nothing more to undo" : "Nothing to redo", STEP_SAID);
 		if (isAir(this.on)) this.lookAir();
+		this.stepArm(which, own);
 		const now = book.sketch;
 		if (this.tool === "edit") {
 			this.editing.follow(was);

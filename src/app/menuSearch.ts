@@ -1080,9 +1080,10 @@ function shorterFirst(rows: { item: MenuItem; score: number; fit: number }[]): v
 	for (const [i, x] of rows.entries())
 		if (!place.has(tie(x, x.item.title))) place.set(tie(x, x.item.title), i);
 	for (const [i, x] of rows.entries()) {
-		const words = x.item.title.split(" ");
+		// At a space or a capital: Name is the beginning of NameDisplayDistance too.
+		const words = x.item.title.split(/(?= )|(?<=[a-z0-9])(?=[A-Z])/);
 		for (let n = 1; n < words.length; n++) {
-			const shorter = tie(x, words.slice(0, n).join(" "));
+			const shorter = tie(x, words.slice(0, n).join(""));
 			const now = place.get(shorter);
 			if (now !== undefined && now > i) place.set(shorter, i - 0.5);
 		}

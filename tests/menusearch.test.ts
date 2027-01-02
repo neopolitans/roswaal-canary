@@ -91,6 +91,13 @@ describe("searching the palette", () => {
 			expect(searchMenu(query, sources(items), undefined)[0].title, query).toBe("Find First Child");
 	});
 
+	it("offers a member before the longer ones that begin with its name", () => {
+		const member = (title: string) => ({ ...items[0], key: `member.${title}`, title });
+		const draggedMembers = ["NameDisplayDistance", "Neutral", "Name"].map(member);
+		const found = searchMenu(".Nam", { ...sources([]), draggedMembers }, undefined);
+		expect(found.map((item) => item.title)).toEqual(["Name", "NameDisplayDistance"]);
+	});
+
 	it("finds a node by a word of its summary, not by a member in code it quotes", () => {
 		const services = serviceItems(registry, "roblox", undefined);
 		const found = searchMenu("GetPlayers", { ...sources(items), services }, undefined);

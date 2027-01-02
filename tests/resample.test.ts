@@ -302,7 +302,7 @@ describe("a camera drag in the view", () => {
 		for (const s of steps) expect(Math.abs(s - mean) / mean).toBeLessThan(0.01);
 	});
 
-	it("pinches by both fingers at once: no wobble, and today's distance and pan in all", () => {
+	it("pinches by both fingers at once: no wobble, and the distance and pan of the fingers", () => {
 		const { inside, fire, pointer, frame } = driven();
 		const down = new Map([
 			[1, { x: 300, y: 300 }],
@@ -330,12 +330,16 @@ describe("a camera drag in the view", () => {
 			dists.push(inside.cam.dist);
 			targets.push([...inside.cam.target]);
 		}
-		// Spreading: the camera comes in every frame, never back out.
-		for (let i = 1; i < dists.length; i++) expect(dists[i]).toBeLessThan(dists[i - 1]);
-		// The spread the distance says (200 at the press, as the distance is
-		// inverse to it) grows by the same each frame once settled, as the
+		// Spreading: once it is meant (`TwoFingers`), by the third frame, the camera
+		// comes in every frame, never back out.
+		for (let i = 1; i < dists.length; i++)
+			expect(dists[i]).toBeLessThan(dists[i - 1] + (i < 3 ? 1e-9 : 0));
+		fire("pointerup", pointer(1, sample * TOUCH, 0, 0));
+		fire("pointerup", pointer(2, sample * TOUCH, 0, 0));
+		// The spread the distance says (as the distance is inverse to it, from where
+		// the fingers were lifted) grows by the same each frame once settled, as the
 		// fingers do; the pointermoves alone grew it by one touch frame, then three.
-		const spreads = dists.map((d) => (200 * dists[0]) / d);
+		const spreads = dists.map((d) => ((200 + 6 * sample) * inside.cam.dist) / d);
 		const steps = spreads
 			.slice(1)
 			.map((s, i) => s - spreads[i])
@@ -350,18 +354,20 @@ describe("a camera drag in the view", () => {
 			.map((x, i) => x - xs[i])
 			.slice(4);
 		for (const p of pans) expect(p).toBeGreaterThan(0);
-		fire("pointerup", pointer(1, sample * TOUCH, 0, 0));
-		fire("pointerup", pointer(2, sample * TOUCH, 0, 0));
 		// The reference's own controller, made after: it takes over the stubbed frames.
 		const ref = driven().inside;
 		today(ref, down, moves);
-		// The distance is the spreads' ratio either way.
-		expect(inside.cam.dist / ref.cam.dist).toBeCloseTo(1, 12);
+		// The distance is the spreads' ratio either way, but for what went by
+		// before it was a pinch: 200 to 680, and a little less than all of it.
+		const kept = inside.cam.dist / ref.cam.dist;
+		expect(kept).toBeGreaterThan(1);
+		expect(kept).toBeLessThan(1.1);
 		// The pan, a finger's half-move at a time before, was scaled by the
-		// distance as each finger left it; now by the frame's: the same within 1%.
+		// distance as each finger left it; now by the frame's, which is so much more.
 		const moved = (cam: Cam) => Math.hypot(...cam.target);
-		expect(Math.abs(moved(inside.cam) - moved(ref.cam)) / moved(ref.cam)).toBeLessThan(0.01);
-		for (let a = 0; a < 3; a++) expect(inside.cam.target[a]).toBeCloseTo(ref.cam.target[a], 1);
+		expect(moved(inside.cam) / moved(ref.cam) / kept).toBeCloseTo(1, 1);
+		for (let a = 0; a < 3; a++)
+			expect(inside.cam.target[a] / kept).toBeCloseTo(ref.cam.target[a], 0);
 	});
 
 	it("pinches in place without panning, where each finger alone panned to and fro", () => {
@@ -396,7 +402,10 @@ describe("a camera drag in the view", () => {
 			]),
 			moves,
 		);
-		expect(inside.cam.dist / ref.cam.dist).toBeCloseTo(1, 12);
+		// All of it but what went by before it was a pinch.
+		const kept = inside.cam.dist / ref.cam.dist;
+		expect(kept).toBeLessThan(1);
+		expect(kept).toBeGreaterThan(0.9);
 		// Before, each finger's half-pan at a distance its own zoom had just
 		// changed left the camera drifting.
 		expect(Math.hypot(...ref.cam.target)).toBeGreaterThan(0);

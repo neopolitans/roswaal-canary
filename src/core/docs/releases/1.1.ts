@@ -47,6 +47,7 @@ export const RELEASES_1_1: Release[] = [
 			"The website's front page moves at an even 30 Hz on a battery, or where 60 cannot be held. A device too slow for it is shown a film.",
 		],
 		fixed: [
+			"Two fingers that slide together only move the 3D view. It bobbed nearer and further, as each small change between them was a pinch.",
 			"The front page stands still where less motion is asked for, also once it is open, and hears Roswaal's own **Reduced UX Animations**.",
 			"**Motion** in Getting Started and in Settings follows your device until you choose otherwise. Pressing the one that was on already stopped it.",
 			"DataModel, open beside Sketch, shows each note and drawing as it is drawn. It said that there were none.",

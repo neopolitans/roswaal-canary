@@ -399,6 +399,7 @@ import {
 	toolAfter,
 } from "./tools.js";
 import { trickle } from "./trickle.js";
+import { TwoFingers } from "./twoFingers.js";
 import { loadUnionModels } from "./unions.js";
 import type { UpscaleMode } from "./upscale.js";
 import { makesNv12Frames, Nv12Reader } from "./videoRead.js";
@@ -11745,8 +11746,9 @@ export class ViewportController {
 		// A drag of the camera by a mouse's button or a pen: what it does is by the keys as it goes on.
 		let keyed: KeyedDrag | null = null;
 		const taps = new PenTaps();
-		/** The next step of two fingers is the first of a pinch. */
+		/** The next step of a trackpad's pinch is its first. */
 		let pinches = true;
+		const fingers = new TwoFingers();
 		// Where a left-drag's box started, and whether it adds to what is picked.
 		let start: { x: number; y: number; adding: boolean } | null = null;
 		// Every pressed pointer's samples, which move the camera once a frame: see resample.ts.
@@ -11900,7 +11902,7 @@ export class ViewportController {
 		 * held, a box or no tool move nothing. Answers whether it moved.
 		 *
 		 * Two pointers pinch by both at once: the camera's distance by the change
-		 * of their spread, and the pan by their middle's move. Each finger's
+		 * of their spread, once that is meant (`TwoFingers`), and the pan by their middle's move. Each finger's
 		 * pointermove zoomed and panned on its own before, so a pinch went
 		 * "finger A, finger B" in turn and wobbled; the products of the spreads'
 		 * ratios and the halves of each finger's moves add up to the same.
@@ -11912,12 +11914,11 @@ export class ViewportController {
 				const [a, b] = steps;
 				const was = Math.hypot(a.from.x - b.from.x, a.from.y - b.from.y);
 				const now = Math.hypot(a.to.x - b.to.x, a.to.y - b.to.y);
-				if (was > 0 && now > 0) this.zoomBy(was / now, "hand", pinches);
-				pinches = false;
-				this.pan(
-					(a.to.x - a.from.x + b.to.x - b.from.x) / 2,
-					(a.to.y - a.from.y + b.to.y - b.from.y) / 2,
-				);
+				const dx = (a.to.x - a.from.x + b.to.x - b.from.x) / 2;
+				const dy = (a.to.y - a.from.y + b.to.y - b.from.y) / 2;
+				const pinch = fingers.step(was, now, dx, dy, performance.now());
+				if (pinch.factor !== 1) this.zoomBy(pinch.factor, "hand", pinch.begins);
+				this.pan(dx, dy);
 				return true;
 			}
 			let dx = 0;
@@ -12130,6 +12131,7 @@ export class ViewportController {
 			};
 			mode = does();
 			pinches = true;
+			fingers.reset();
 			// A handle pressed drags it; a part pressed, with editing on, drags rather
 			// than drawing a box, whatever the tool, as in Studio. A finger drags only
 			// what is picked, and orbits (or with Box, draws a box) over the rest, as

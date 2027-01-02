@@ -1,109 +1,105 @@
-# Roswaal
+<p align="center">
+  <a href="https://canary.roswaal.app/"><img src="site/social-aemoria.png" width="100%" alt="Roswaal. The flow of creation, in your palms. And it's yours! Aemoria, a tall goddess of blue and jade stone, stands on the sea with water falling from her hands."></a>
+</p>
 
-Visual scripting for Roblox Luau and Lune Luau. Graphs live on disk as
-`.nodescript` files and compile to plain `.luau` that Rojo syncs like any other
-source file.
+<h3 align="center">Sketch, shape, build and script for Roblox and Luau.</h3>
 
-```
-.roswaal/scripts/*.nodescript  →  roswaal  →  src/*.luau  →  rojo  →  your place
-```
+<p align="center">
+  <b><a href="https://canary.roswaal.app/">Open Canary</a></b>
+  &nbsp;·&nbsp; <a href="https://canary.roswaal.app/docs/release-notes">What's New</a>
+  &nbsp;·&nbsp; <a href="https://canary.roswaal.app/docs/">Docs</a>
+  &nbsp;·&nbsp; <a href="https://roswaal.app/">Stable</a>
+</p>
 
-**[Try it in your browser](https://roswaal.app/)** — no
-install, a demo project already in it. Opening a folder of your own needs the
-File System Access API, so that part is Chrome and Edge.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/readme/sketch-still.webp"><img src="assets/readme/sketch.webp" width="100%" alt="A pair of compasses draws a garland of light under the roof of a shrine."></picture>
+      <h3>Sketch in Space</h3>
+      Draw what you see, where it should be. In full 3D.
+    </td>
+    <td width="50%" valign="top">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/readme/shape-still.webp"><img src="assets/readme/shape.webp" width="100%" alt="On a street of red houses a sketched line lights up, and a string of bright flags hangs itself along it."></picture>
+      <h3>Shape Freely</h3>
+      Cloth, rope, water, lanterns. In a single stroke.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/readme/build-still.webp"><img src="assets/readme/build.webp" width="100%" alt="A harbour house is carried from the water, past Aemoria, up to the spot that was sketched for it."></picture>
+      <h3>Build Places</h3>
+      Edit your places and see them as your players will.
+    </td>
+    <td width="50%" valign="top">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/readme/script-still.webp"><img src="assets/readme/script.webp" width="100%" alt="A wire is pulled from a node, and the next one is found by typing its name."></picture>
+      <h3>Script</h3>
+      Bring them to life with graphs of nodes, or the Luau you know.
+    </td>
+  </tr>
+</table>
 
-> In active development. The compiler and its tests are the load-bearing parts
-> and are solid; the editor is complete enough to build real graphs with.
-> **Lune support is experimental** — Roswaal is built and checked against
-> Roblox.
+<p align="center">Free forever, and 0BSD. No account or price, ever.</p>
 
-## Install
+> [!NOTE]
+> You're seeing the future of Roswaal! Our creativity is still finding its course, so things may not flow naturally.
+> For everyday work, there is [stable Roswaal](https://roswaal.app/).
 
-Download `roswaal` from the [latest release](https://github.com/neopolitans/Roswaal/releases/latest):
-one file, for macOS on Apple Silicon or Windows on x86-64, with the daemon and
-the editor inside it. [Getting started](https://roswaal.app/docs/getting-started.html)
-has the steps for each, including the one macOS needs until the build is
-notarised.
+## Get Roswaal
 
-Or build it from source, on any computer with Node.js 24:
+**[Open it in your browser](https://canary.roswaal.app/)**, on a tablet, phone or computer. Nothing to install.
+
+**Or [download it](https://github.com/neopolitans/Roswaal/releases/latest)** for macOS (Apple Silicon) or Windows, and run it beside your project:
 
 ```sh
-git clone https://github.com/neopolitans/Roswaal
-cd Roswaal
+roswaal init      # once per project
+roswaal serve     # prints the editor's address
+```
+
+Graphs are saved in your project and become plain Luau, which Rojo syncs like any other file.
+[Getting Started](https://canary.roswaal.app/docs/getting-started.html) has every step.
+
+<details>
+<summary><b>Build it from source</b></summary>
+
+With Node.js 24:
+
+```sh
+git clone https://github.com/neopolitans/roswaal-canary
+cd roswaal-canary
 npm install
 npm run build
-npm link
+npm link           # puts roswaal on your PATH; npm unlink -g roswaal undoes it
 ```
 
-`npm link` puts `roswaal` on your PATH pointing at this checkout, so a rebuild
-takes effect without reinstalling, and `npm unlink -g roswaal` undoes it. To
-avoid a global install, add this checkout's `bin/` to your PATH instead — note
-that PATH changes only apply to terminals opened afterwards.
+`npm run dev` starts it with hot reload.
 
-## Start
+`npm test` runs over 10,000 tests. That takes about 10 minutes on a fast computer, and a good deal longer on a slower one. To run only some, name them: `npx vitest run tests/keywords.test.ts`.
 
-```sh
-cd path/to/your/roblox/project
-roswaal init      # writes roswaal.json and .roswaal/. Once per project.
-roswaal serve     # prints the editor's address, with its key; docs at /docs
-```
+</details>
 
-There is a project you can open without writing anything first in
-[`examples/demo`](examples/demo): `cd` into it and run `roswaal serve`.
+## Learn More
 
-`roswaal help` lists every command. Restart the daemon after rebuilding —
-`serve` loads the CLI bundle once, so a rebuild does not reach a daemon that is
-already running.
+| | |
+|---|---|
+| **[Docs](https://canary.roswaal.app/docs/)** | Guides, every node, and the controls |
+| **[Roswaal Technical](https://canary.roswaal.app/technical/)** | How it works, and why |
+| **[Contributing](CONTRIBUTING.md)** | How to help, and our [Code of Conduct](CODE_OF_CONDUCT.md) |
+| **[Report a problem](https://github.com/neopolitans/Roswaal/issues/new/choose)** | Bugs, or a docs page that is wrong. For security, see [SECURITY.md](SECURITY.md) |
 
-## The documentation
+## Is There a Studio Plugin?
 
-**Everything else is in the docs**, served by the daemon at
-<http://127.0.0.1:4471/docs>: the guides, a reference page for every node
-including your own packs, the controls, and *Coming from Blueprints* for anyone
-arriving from Unreal Engine. It opens in its own window, so it can sit beside
-the graph you are reading about.
+Roswaal won't be porting the full editor at this time. The technical debt would be massive, and a strain on the limited resources I have, even with Claude working beside me. We're trying out the Place Editor's UX design as a plugin, as a start.
 
-Published copy: <https://roswaal.app/docs/>.
+If you were hoping for the full editor, what would it fix for you? Not having to set up Rojo? Having everything in one application? Jumping between scripts and graphs? [Open an issue](https://github.com/neopolitans/Roswaal/issues/new/choose) and tell me which.
 
-How Roswaal works, the concepts behind it, and its specification:
-[Roswaal Technical](https://technical.roswaal.app/).
+## How Roswaal Is Made
 
-```sh
-npm run dev        # daemon on :4471, editor on :4470 with hot reload
-npm test           # the compiler, the emitter, and the editor's pure parts
-npm run build:docs # the documentation as a static site, into dist-docs/
-```
+Roswaal is designed and directed by its maintainer, and much of its code is
+written with Claude, Anthropic's AI model. The commits Claude helped write
+credit it as a co-author.
 
-## Is there a Studio plugin?
-
-Roswaal won't be porting the full editor at this time. The technical debt that
-would bring, to a project still working on its own tooling, is massive, and a
-strain on the limited resources I have, even with Claude working beside me.
-
-We're trying out the Place Editor's UX design as a plugin, as many plugins have
-done over the years, as a start.
-
-If you've asked for a plugin hoping for a port of the full editor suite, what
-would it fix for you?
-
-- Not having to set up Rojo? (A pain point I've felt many times over myself.)
-- Having everything in one application?
-- Jumping between scripts and graphs?
-
-[Open an issue](https://github.com/neopolitans/Roswaal/issues/new/choose) and
-tell me which.
-
-## Reporting a problem
-
-[Open an issue](https://github.com/neopolitans/Roswaal/issues/new/choose) on
-this repository: bugs, Lune trouble, a documentation page that is wrong. Every
-documentation page has an edit button that opens a report for that page. A
-security problem is reported privately instead; see [SECURITY.md](SECURITY.md).
-
-Pull requests are welcome, here or on
-[roswaal-canary](https://github.com/neopolitans/roswaal-canary), where new work
-lands first. What a change brings with it is in [CONTRIBUTING.md](CONTRIBUTING.md),
-and everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+Nothing of Anthropic's is in Roswaal, and Roswaal is not affiliated with or
+endorsed by Anthropic.
 
 ## Licence
 
@@ -116,6 +112,10 @@ and in its pictures. The same goes for every earlier commit.
 What is someone else's keeps its own terms: the icons (Material
 Symbols, Apache-2.0), three of the seven colour schemes (MIT), and the
 open-source packages each build bundles, with Node.js in the release binaries.
+
+<details>
+<summary><b>What is someone else's, and other names in the docs</b></summary>
+
 Two generated files carry documentation text under its own licence and not
 0BSD: summaries from Roblox's Creator Documentation (CC BY 4.0) in
 `src/core/robloxEngine.json` and `src/core/robloxMembers.ts`, and parameter
@@ -126,12 +126,6 @@ the `THIRD-PARTY-NOTICES.txt` written beside each build and zipped with each
 release, and in full under **Settings → About**. Who made what is in
 [ATTRIBUTIONS.md](ATTRIBUTIONS.md).
 
-Roblox, Luau and the names of the engine's classes and services belong to
-Roblox Corporation; Lune is Filip Tibell's and its contributors'. Both are named
-throughout Roswaal — in the code it generates, and in the editor, where the
-nodes that need one runtime or the other are grouped under its name. That is
-what a name is for: saying which product this one works with.
-
 Unreal Engine and Blueprint are trademarks of Epic Games, Inc.; Unity and Bolt
 of Unity Technologies; Blender of the Blender Foundation; Affinity of Canva, its
 affiliates or its licensors. Procreate® is a registered trademark of Savage
@@ -139,24 +133,13 @@ Interactive Pty Ltd. Chrome, ChromeOS and Chromebook are trademarks of Google
 LLC, and Roswaal is not affiliated with Google LLC or Alphabet Inc. They appear in the documentation to name someone else's
 product while explaining this one.
 
+</details>
+
+Roblox, Luau and the names of the engine's classes and services belong to
+Roblox Corporation; Lune is Filip Tibell's and its contributors'. Both are named
+throughout Roswaal — in the code it generates, and in the editor, where the
+nodes that need one runtime or the other are grouped under its name. That is
+what a name is for: saying which product this one works with.
+
 **Roswaal is not affiliated with, endorsed by, or approved by any of them, and
 claims no rights in their names.**
-
-## How Roswaal is made
-
-Roswaal is designed and directed by its maintainer, and much of its code is
-written with Claude, Anthropic's AI model. The commits Claude helped write
-credit it as a co-author.
-
-Nothing of Anthropic's is in Roswaal, and Roswaal is not affiliated with or
-endorsed by Anthropic.
-
-## For anyone picking this up
-
-**Contributing** is in the docs, built from this repository's own scripts and
-tests: how to build it, what a change brings with it, how the documentation is
-reviewed, and where help is wanted.
-
-The architecture map, the wording rules and the release working notes are
-written for the maintainer and are kept out of the repository until they have
-been read through for publication.

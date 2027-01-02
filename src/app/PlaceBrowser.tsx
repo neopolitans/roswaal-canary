@@ -4242,8 +4242,8 @@ export function sameShape(value: unknown, was: unknown): boolean {
 	return value !== null && typeof value === typeof was && typeof was !== "object";
 }
 
-/** Values of several numbers, whose fields run across the panel on a touch screen. */
-const FIELDS_ACROSS: ReadonlySet<string> = new Set(["vector", "cframe", "color"]);
+/** What runs across the panel on a touch screen: values of several numbers, and a reference, which has three buttons beside its name. */
+const FIELDS_ACROSS: ReadonlySet<string> = new Set(["vector", "cframe", "color", "ref"]);
 
 /** The busy and refusal labels for changes that are not one property's. */
 const ATTRIBUTES = "::attributes";
@@ -5385,6 +5385,14 @@ function RefPicker({
 				const root = found.paths[found.rootOf[Number(value)]];
 				return path === root ? path : path.slice(root.length + 1);
 			}}
+			leadOf={(value) => {
+				if (value === NOTHING) return undefined;
+				const path = found.paths[Number(value)];
+				const root = found.paths[found.rootOf[Number(value)]];
+				const name = node(value)?.[1] ?? "";
+				return path.slice(root.length + 1, path.length - name.length) || undefined;
+			}}
+			variant="value-picker-wide"
 			detailOf={(value) =>
 				value === NOTHING
 					? `${edit.stored} points at nothing`
@@ -5567,7 +5575,7 @@ function PropEditor({
 					{set ? (
 						<>
 							<Icon name="instance" size={12} />
-							{edit.value as string}
+							<span className="place-ref-name">{edit.value as string}</span>
 						</>
 					) : property.auto ? (
 						<span className="place-auto">Auto: Parent</span>

@@ -50,6 +50,7 @@ export const RELEASES_1_1: Release[] = [
 			"The website's front page moves at an even 30 Hz on a battery, or where 60 cannot be held. A device too slow for it is shown a film.",
 		],
 		fixed: [
+			"A reference in Properties, such as Adornee, has its name on one line on a tablet, and the list to choose from says each part's own name first.",
 			"Swiped on quickly, the front page's film goes from one place to the next. It spun round Aemoria in between.",
 			"Two fingers that slide together only move the 3D view. It bobbed nearer and further, as each small change between them was a pinch.",
 			"The front page stands still where less motion is asked for, also once it is open, and hears Roswaal's own **Reduced UX Animations**.",

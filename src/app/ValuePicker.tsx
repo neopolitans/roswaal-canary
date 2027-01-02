@@ -93,6 +93,12 @@ export interface ValuePickerProps {
 	 */
 	subOf?: (value: string) => string | undefined;
 	/**
+	 * The start of a value's label to draw on that line instead: where an
+	 * instance is, whose own name comes last. Cut short, seven parts of one
+	 * Model were the same path seven times.
+	 */
+	leadOf?: (value: string) => string | undefined;
+	/**
 	 * The values are classes and types: each with an icon has it beside it, and
 	 * the classes are grouped as Settings › Appearance › Layout and Size › Sort classes says.
 	 */
@@ -381,7 +387,10 @@ export function ValuePicker(props: ValuePickerProps) {
 		// A script class is drawn as the project tree draws a script.
 		const script = props.classes && isScriptClass(name) && classGlyph(name, false, false);
 		const label = labelOf?.(name) ?? name;
-		const [head, sub] = splitLabel(label, subOf?.(name));
+		const lead = props.leadOf?.(name);
+		const [head, sub] = lead
+			? [label.slice(lead.length), lead.replace(/\.$/, "")]
+			: splitLabel(label, subOf?.(name));
 		const own = props.iconOf?.(name);
 		return (
 			<button

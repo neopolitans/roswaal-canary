@@ -38,3 +38,23 @@ describe("a DataModel row dragged onto a reference in Properties", () => {
 		expect(field).toContain("place-ref-over");
 	});
 });
+
+describe("a reference on a touch screen", () => {
+	const css = readFileSync(new URL("../src/app/theme.css", import.meta.url), "utf8");
+
+	it("has a line of its own, as its name has three buttons beside it", () => {
+		expect(source).toMatch(/FIELDS_ACROSS: ReadonlySet<string> = new Set\(\[[^\]]*"ref"/);
+		expect(css).toMatch(/\.place-prop-fields \.place-ref-edit \{\s*display: flex;\s*width: 100%;/);
+	});
+
+	it("has its name on one line, cut and not broken", () => {
+		expect(source).toContain('<span className="place-ref-name">{edit.value as string}</span>');
+		expect(css).toMatch(/\.place-ref-edit > \.place-edit \{[^}]*white-space: nowrap;/);
+		expect(css).toMatch(/\.place-ref-name \{[^}]*text-overflow: ellipsis;/);
+	});
+
+	it("is chosen from a list that says each one's own name first, and where it is under that", () => {
+		const list = source.slice(source.indexOf("leadOf={(value) => {"));
+		expect(list.slice(0, 400)).toContain("path.length - name.length");
+	});
+});

@@ -10106,6 +10106,19 @@ button.tb.primary.danger:hover:not(:disabled) {
 	min-width: 0;
 }
 
+/* The name has what its buttons leave, on one line, and is cut and not broken letter by letter. */
+.place-ref-edit > .place-edit {
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+}
+
+.place-ref-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
 /* A DataModel row dragged over a reference that can take it; and one it refused. */
 .place-ref-edit.place-ref-over {
 	outline: 2px solid var(--accent);
@@ -11189,6 +11202,17 @@ select.place-edit-field {
 
 	.place-prop-fields .place-prop-value {
 		grid-column: 1 / -1;
+	}
+
+	/* A reference: its name from the left, and its buttons at the end. */
+	.place-prop-fields .place-ref-edit {
+		display: flex;
+		width: 100%;
+	}
+
+	.place-prop-fields .place-ref-edit > .place-edit {
+		flex: 1;
+		min-height: 44px;
 	}
 
 	.place-prop-sub.place-prop-fields .place-prop-value {

@@ -13,6 +13,7 @@ import {
 	OPENING,
 	onSecond,
 	outOf,
+	POSES,
 	type Pose,
 	ROUND,
 	RULER,
@@ -26,6 +27,10 @@ const [RIM, INK] = ["#c9ecf7", "#f2fbff"];
 /** Dark, so that its numbers can be read before the sky as well as before a cliff: how much so is one's own to say. */
 const GLASS = { clear: "#12344d47", soft: "#12344d85", full: "#12344dd1" } as const;
 const [WARM, KNOB, BLUE] = ["#ffd479", "#173a55", "#6cc4dc"];
+/** An edge that is in a wall. */
+const WALL = "#ff9470";
+/** Places that are the sheet's own already. */
+const FLAT: Pose = { ...POSES.ruler, x: 0, y: 0, a: 0, big: 1 };
 
 /** Marks of a ruler nearer each other than this, in pixels, are not drawn. */
 const TICKS_APART = 2.2;
@@ -72,7 +77,19 @@ export function cutAt(
 /** Draws `seen` with `pen`. `put`: where a place of the sheet is in the picture; null behind the camera. */
 export function drawDraft(
 	pen: CanvasRenderingContext2D,
-	{ kind, pose: t, sheet, lit, grip, near, glass: how, said, free: handles, idle }: DraftSeen,
+	{
+		kind,
+		pose: t,
+		sheet,
+		lit,
+		grip,
+		near,
+		glass: how,
+		said,
+		free: handles,
+		idle,
+		walls,
+	}: DraftSeen,
 	put: (at: At) => readonly [number, number] | null,
 	/** How far before the camera a place of the sheet is, studs. */
 	deep: (at: At) => number,
@@ -310,6 +327,30 @@ export function drawDraft(
 				pen.fillStyle = "#fff";
 				pen.fill();
 			}
+	}
+
+	// What one would not see of a line drawn there, and where it goes in.
+	for (const [wide, colour, dash] of [
+		[5, "#0b1d2eb3", []],
+		[2.8, WALL, [3, 6]],
+	] as const) {
+		pen.lineWidth = wide;
+		pen.strokeStyle = colour;
+		pen.lineCap = "round";
+		pen.setLineDash([...dash]);
+		for (const part of walls.hidden) if (path(part, false, FLAT)) pen.stroke();
+	}
+	pen.setLineDash([]);
+	for (const at of walls.through) {
+		const p = deep(at) >= near0 && put(at);
+		if (!p) continue;
+		pen.beginPath();
+		pen.arc(p[0], p[1], 5.5, 0, Math.PI * 2);
+		pen.fillStyle = WALL;
+		pen.fill();
+		pen.lineWidth = 2;
+		pen.strokeStyle = "#0b1d2e";
+		pen.stroke();
 	}
 
 	if (lit) {

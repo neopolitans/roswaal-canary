@@ -62,6 +62,7 @@ import {
 	middleOf,
 	placeOn,
 } from "./draftHandles.js";
+import { type Walls, wallsOf } from "./draftWalls.js";
 import { type DraftWays, type Glass, keepWays, keptWays } from "./draftWays.js";
 
 /** A flat in the place: a place on it, the ways to the right and up, as one looks at it, and out of it to the eye. */
@@ -92,6 +93,8 @@ export interface DraftSeen {
 	said: { at: V3; words: string } | null;
 	/** Where the handles are before it, for it to leave them free. */
 	free: readonly GripLine[];
+	/** What of its edges is inside something, or behind it. */
+	walls: Walls;
 }
 export interface DraftHost {
 	eye(): V3;
@@ -105,6 +108,8 @@ export interface DraftHost {
 	/** The view as its handles stand in it, a point of the page from its corner, and the snaps. */
 	view?(): GripView | null;
 	corner?(x: number, y: number): [number, number];
+	/** The place under a point of the page, as it is this moment; null for the sky. */
+	met?(x: number, y: number): V3 | null;
 	snaps?(): { move: number; rotate: number };
 }
 /** All of them as they lie, to go back to. */
@@ -159,6 +164,9 @@ interface NextEdge {
 	off: number;
 	pixel: number;
 }
+/** Places of an edge nearer each other than so many pixels are not both looked at, nor more than so many of one; and it is done again no sooner than so many milliseconds on, or so many times as long as it took. */
+const WALLS = { apart: 7, most: 72, every: 40, rests: 12 };
+const NO_WALLS: Walls = { hidden: [], through: [] };
 const sameEdge = (a: Edge, b: Edge): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 export class Draft {
@@ -1047,6 +1055,50 @@ export class Draft {
 		if (!this.start) this.startOff = this.markOff(x, y, REACH.pen);
 	}
 
+	/** What of each is in a wall, and for how it lay and was looked at; it is looked for again as either changes, and no oftener than it has time for. */
+	private readonly walled = new Map<
+		DraftKind,
+		{ pose: Pose; sheet: DraftSheet; from: string; walls: Walls; at: number; took: number }
+	>();
+	/** `isOld`: it has changed since, and is looked for in a moment. */
+	private wallsOn(kind: DraftKind, now: number): { walls: Walls; isOld: boolean } {
+		const { host } = this;
+		const [pose, sheet] = [this.poses[kind], this.sheets[kind]];
+		if (!host.met || !sheet) return { walls: NO_WALLS, isOld: false };
+		const eye = host.eye();
+		const o = host.page(sheet.o);
+		const x = host.page(add(sheet.o, sheet.x, sheet.size));
+		const from = [...eye, ...o, ...x].map((v) => v.toFixed(2)).join();
+		const had = this.walled.get(kind);
+		if (had && had.pose === pose && had.sheet === sheet && had.from === from)
+			return { walls: had.walls, isOld: false };
+		if (had && now - had.at < Math.max(WALLS.every, had.took * WALLS.rests))
+			return { walls: had.walls, isOld: true };
+		const began = performance.now();
+		const behind = (at: At): number => {
+			const p = this.world(at, sheet);
+			if (dot(sub(p, eye), host.ray(...o)) <= 0) return Number.NEGATIVE_INFINITY;
+			const met = host.met?.(...host.page(p));
+			if (!met) return Number.NEGATIVE_INFINITY;
+			return Math.hypot(...sub(p, eye)) - Math.hypot(...sub(met, eye));
+		};
+		const walls: Walls = { hidden: [], through: [] };
+		for (const edge of this.edgesOf(kind)) {
+			const long =
+				"round" in edge
+					? edge.round * ((edge.hi ?? ALL_ROUND) - (edge.lo ?? 0))
+					: edge.hi - edge.lo;
+			const pixels = Math.hypot(x[0] - o[0], x[1] - o[1]) * long * pose.big;
+			const many = Math.max(8, Math.min(WALLS.most, Math.ceil(pixels / WALLS.apart)));
+			const near = Math.max(0.06, sheet.size * pose.big * 0.03);
+			const own = wallsOf(edge, pose, many, near, behind);
+			walls.hidden.push(...own.hidden);
+			walls.through.push(...own.through);
+		}
+		this.walled.set(kind, { pose, sheet, from, walls, at: now, took: performance.now() - began });
+		return { walls, isOld: false };
+	}
+
 	/** What there is to draw of them now, the one in hand and those beside it, and whether its number is still to go. */
 	seen(
 		now = performance.now(),
@@ -1065,7 +1117,14 @@ export class Draft {
 						held: !!held?.by,
 					})
 				: [];
+		let isOld = false;
+		const walls = (kind: DraftKind): Walls => {
+			const on = this.wallsOn(kind, now);
+			isOld ||= on.isOld;
+			return on.walls;
+		};
 		const one = (kind: DraftKind): DraftSeen => ({
+			walls: walls(kind),
 			kind,
 			pose: this.poses[kind],
 			sheet: this.sheets[kind] ?? sheet,
@@ -1085,11 +1144,9 @@ export class Draft {
 			glass: this.ways.glass,
 			said: kind === own && !idle ? this.said : null,
 		});
-		return {
-			what: one(own),
-			beside: this.all.slice(1).map(one),
-			goes: this.said !== null && this.said.until !== Number.POSITIVE_INFINITY,
-		};
+		const [what, beside] = [one(own), this.all.slice(1).map(one)];
+		const goes = this.said !== null && this.said.until !== Number.POSITIVE_INFINITY;
+		return { what, beside, goes: goes || isOld };
 	}
 	/** Where the middle of it is, for the view to stand square to. */
 	get middle(): V3 | null {

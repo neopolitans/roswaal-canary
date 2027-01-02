@@ -984,6 +984,7 @@ export class SketchSession {
 		marks: () => (this.planes.joins && !this.book.hidden ? this.marksThere() : NO_MARKS),
 		view: () => this.gripView(),
 		corner: (x, y) => this.onCanvas(x, y),
+		met: (x, y) => this.host.met?.(x, y) ?? null,
 		snaps: () => this.gripSnaps(),
 	});
 	/** The ends and corners of all that is shown, found once for each sketch there is. */

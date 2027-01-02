@@ -6,6 +6,7 @@
  */
 
 import type { Action } from "../../../../app/actions/action.js";
+import { viewWay } from "../../../../app/actions/bound.js";
 import { capsOf, heard, keysOf } from "../../../../app/actions/keys.js";
 import { PLACE_MORE } from "../../../../app/actions/more.js";
 import { HOLD, VIEW } from "../../../../app/actions/place.js";
@@ -60,11 +61,13 @@ export interface Gesture<Key extends string = ShapeKey, Tool extends string = Sc
 	/** Each does it by itself: they are not pressed together. */
 	each?: boolean;
 	/** And what is done with it, where a key alone does nothing. */
-	beside?: "drag" | "tap" | "pen button" | "pen tap" | "let go" | "scroll";
+	beside?: "drag" | "middle drag" | "tap" | "pen button" | "pen tap" | "let go" | "scroll";
 	/** What it does, in a word or two. */
 	does: string;
 	/** The one it is of; none, all of them. */
 	tool?: Tool;
+	/** What it is done with, where the others do another thing by it. */
+	hand?: "pen";
 	/** What the page hears it as, for a key by itself. */
 	key?: Key;
 	/** Said while nothing is held, where the others' keys are on their buttons. */
@@ -147,7 +150,15 @@ export const GESTURES: readonly Gesture[] = [
 	own(SCULPT.make, "make"),
 	own(SCULPT.back, "back"),
 	{ keys: ["Space", "Shift"], beside: "drag", does: "Move the view" },
-	{ keys: ["Shift"], beside: "drag", does: "Move the view", tool: "draw", rest: true },
+	{
+		keys: ["Shift"],
+		beside: "drag",
+		does: "Move the view",
+		tool: "draw",
+		hand: "pen",
+		rest: true,
+	},
+	{ keys: [], beside: "middle drag", does: "Move the view", tool: "draw", rest: true },
 	{ keys: ["Hold still"], does: "Make it clean", tool: "draw", rest: true },
 	{ keys: [], beside: "tap", does: "Set points", tool: "draw", rest: true },
 	{ keys: ["Twice"], beside: "tap", does: "A point more, or one less", tool: "edit", rest: true },
@@ -312,6 +323,8 @@ export function shownOf<K extends string, T extends string>(
 ): Shown[] {
 	const drag: Record<NonNullable<Gesture["beside"]>, Act | null> = {
 		drag: ask.hand === "touch" ? null : "drag",
+		// With keys that match another program's, it may turn the view.
+		"middle drag": ask.hand === "mouse" && viewWay() === "own" ? "middleDrag" : null,
 		tap: "click",
 		scroll: ask.hand === "touch" ? null : "scroll",
 		"let go": ask.hand === "touch" ? null : "letGo",
@@ -319,8 +332,8 @@ export function shownOf<K extends string, T extends string>(
 		"pen tap": ask.hand === "touch" ? null : "rightClick",
 	};
 	const out: Shown[] = [];
-	for (const { keys, each, beside, does, tool: of, key, rest } of table) {
-		if (of && of !== tool) continue;
+	for (const { keys, each, beside, does, tool: of, hand, key, rest } of table) {
+		if ((of && of !== tool) || (hand && hand !== ask.hand)) continue;
 		// An action with no key now, and nothing it is done with.
 		if (keys.length === 0 && !beside) continue;
 		const mods: Mod[] = [];

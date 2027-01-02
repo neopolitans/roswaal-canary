@@ -116,6 +116,8 @@ export interface HandsHost {
 /** How far a press goes before it is a drag, in pixels. */
 const SLOP: Record<string, number> = { touch: 7, pen: 5 };
 const MOUSE_SLOP = 3;
+/** And a click with a key held, which picks several: a quick hand slips by more than a still one. */
+const ADDS_SLOP = 8;
 /** How long after a pen's last word a touch is taken for the hand that holds it, in milliseconds, until it goes this far, in pixels. */
 const PALM = 350;
 const PALM_FAR = 22;
@@ -163,6 +165,8 @@ interface Press {
 	held: boolean;
 	/** Let go where it was, it picks. */
 	taps: boolean;
+	/** It does nothing else, however far it goes: a mouse's, with Shift. */
+	picks: boolean;
 	/** By a pen's button, or a mouse's right one. */
 	button: boolean;
 }
@@ -294,7 +298,7 @@ export class Hands {
 			this.space ||
 			this.look ||
 			((e.ctrlKey || e.metaKey) && !touch) ||
-			// Shift moves the view while drawing; with something to pick, it adds.
+			// A pen's moves the view with Shift while drawing; with something to pick, it adds.
 			(e.shiftKey && !touch && tool !== "edit");
 		// The camera's, as it is in the place.
 		const alt = e.altKey;
@@ -304,6 +308,11 @@ export class Hands {
 			(tool !== "edit" &&
 				(host.looping() ||
 					(touch && this.pen && !host.fingersDraw() && !host.grips?.(e.clientX, e.clientY))));
+		// A mouse has other buttons for the view: with Shift its left one only picks,
+		// or a click that slipped took the view along. A pen has no such buttons.
+		const adds = e.shiftKey || e.ctrlKey || e.metaKey;
+		const alone = e.shiftKey && !e.ctrlKey && !e.metaKey && !alt && !this.space && !this.look;
+		const slop = SLOP[e.pointerType] ?? MOUSE_SLOP;
 		const press: Press = {
 			id: e.pointerId,
 			x: e.clientX,
@@ -311,7 +320,8 @@ export class Hands {
 			since: now,
 			way: 0,
 			far: false,
-			slop: SLOP[e.pointerType] ?? MOUSE_SLOP,
+			slop: adds ? Math.max(slop, ADDS_SLOP) : slop,
+			picks: e.pointerType === "mouse" && e.button === 0 && alone,
 			does: "turn",
 			by: null,
 			at: { x: e.clientX, y: e.clientY },
@@ -333,7 +343,7 @@ export class Hands {
 				if (host.begin(e)) press.does = "line";
 			} else if (host.take(e)) {
 				press.does = "grip";
-				press.slop = Math.max(press.slop, host.slop?.(e) ?? 0);
+				press.slop = Math.max(slop, host.slop?.(e) ?? 0);
 			}
 		}
 		// The camera's: a finger's drag and a mouse's other buttons are the view's own.
@@ -388,6 +398,7 @@ export class Hands {
 					at: { x: e.clientX, y: e.clientY },
 					held: true,
 					taps: false,
+					picks: false,
 					button,
 				};
 			}
@@ -444,7 +455,7 @@ export class Hands {
 				if (press.far) host.drag(e, first);
 				return true;
 			default:
-				if (!press.far) return true;
+				if (!press.far || press.picks) return true;
 				this.moveView(press, e, dx, dy);
 				return true;
 		}

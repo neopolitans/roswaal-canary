@@ -140,6 +140,24 @@ describe("a mouse", () => {
 		expect(did()).toEqual(["turn 10,0", "pan 4,1"]);
 	});
 
+	it("only picks with Shift, and never takes the view along, however a click slips", () => {
+		const SHIFT = { shiftKey: true };
+		const shiftClick = (kind: string, to: number) => {
+			down(1, kind, 0, 0, SHIFT);
+			move(1, kind, to, 0, SHIFT);
+			hands.up(event("pointerup", 1, kind, to, 0, SHIFT));
+			return did().filter((said) => /^(tap|pan|turn|zoom|begin|draw)/.test(said));
+		};
+		for (tool of ["draw", "edit"] as const) {
+			expect(shiftClick("mouse", 5), tool).toEqual(["tap 5,0 more"]);
+			expect(shiftClick("mouse", 60), tool).toEqual([]);
+		}
+		// A pen has no other button for the view: it moves it, once it has gone further than a slip.
+		tool = "draw";
+		expect(shiftClick("pen", 6)).toEqual(["tap 6,0 more"]);
+		expect(shiftClick("pen", 60)).toEqual(["pan 60,0"]);
+	});
+
 	it("waits for a pen in the air that shakes with Space held, as that may be for the menu, and turns once it is meant", () => {
 		const air = { button: -1, buttons: 0 };
 		hands.holdSpace(true);

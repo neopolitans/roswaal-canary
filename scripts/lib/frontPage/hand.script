@@ -5,7 +5,6 @@
 // With less motion asked for the whole line is there at once. With no note given (`data-hand` on the page, or `__HAND`), nothing
 // here runs and the line stands in the page's own type.
 (()=>{const root=document.documentElement,line=document.querySelector('#s0 [data-w="p"]'),src=root.dataset.hand;if(!line||!(src||window.__HAND))return;
- const calm=matchMedia('(prefers-reduced-motion:reduce)');
  const begin=note=>{if(!note||!note.strokes||!note.strokes.length)return;
   const c=document.createElement('canvas'),g=c.getContext('2d');c.setAttribute('aria-hidden','true');c.className='handline';line.classList.add('hand');line.append(c);
   // each stroke's length, and when it is written: in turn, each taking as long as it is long, a breath between
@@ -31,7 +30,7 @@
 // the film and the still pictures: it is a small drawing of its own and asks nothing of the picture behind it. Without the note
 // (`data-yours` on the page) the heading stands in the page's own type.
 (()=>{const root=document.documentElement,head=document.querySelector('#s9 h2'),src=root.dataset.yours;if(!head||!src)return;
- const calm=matchMedia('(prefers-reduced-motion:reduce)'),words=head.closest('.words'),PAD=18,SECS=3.3;
+ const words=head.closest('.words'),PAD=18,SECS=3.3;
  fetch(src).then(r=>r.ok?r.json():null).then(note=>{if(!note||!note.strokes||!note.strokes.length)return;
   const c=document.createElement('canvas'),g=c.getContext('2d');c.setAttribute('aria-hidden','true');c.className='handline yours';head.classList.add('hand');head.append(c);
   let S=[],span=1,k=1,state=0,t0=0; // state: 0 not yet, 1 being written, 2 written

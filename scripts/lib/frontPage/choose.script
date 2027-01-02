@@ -162,6 +162,14 @@ function film(F,fromLive){document.body.classList.add('filmed');if(!fromLive)sti
  rest(at);addEventListener('scroll',scrolled,{passive:true});
  window.__film=()=>({at,home,filmAt,src:cur?(cur.currentSrc||'').split('/').slice(-3).join('/'):'',playing:!!cur&&!cur.paused,t:cur?+cur.currentTime.toFixed(2):0,refused,resting,ready:[...ready.keys()],took,turning:document.body.classList.contains('turning')})}
 
+/**
+ * Less motion asked for with the page already open: in the device's settings, which one comes back from, or in Roswaal in another
+ * tab. What moves gives way to the still picture of the same stop. The film, or a live view not yet begun, begins the page anew.
+ */
+const FIXED=['live','3d','film','filmed'].some(n=>ARG.has(n));
+function hearCalm(){less=lessInRoswaal();if(FIXED||!calm.matches||shows!=='live'&&shows!=='film')return;if(shows==='live'&&live){leaving=true;say('stills','less motion is asked for');endLive()}else location.reload()}
+asksLess.addEventListener?.('change',hearCalm);addEventListener('storage',hearCalm);addEventListener('pageshow',e=>{if(e.persisted)hearCalm()});document.addEventListener('visibilitychange',()=>{if(!document.hidden)hearCalm()});
+
 // ---- begin: the first picture is a still; what comes after it is chosen here
 (async()=>{const asked=ARG.has('live')||ARG.has('3d')?'live':ARG.has('film')||ARG.has('filmed')?'film':ARG.has('stills')||ARG.has('still')?'stills':'',saving=!!(navigator.connection&&navigator.connection.saveData);
  let kept=null;try{kept=JSON.parse(sessionStorage.getItem(KEEP)||'null')}catch{}

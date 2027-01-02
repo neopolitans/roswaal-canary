@@ -114,6 +114,20 @@ const further = (each: number): number => each * past * 100;
 
 /** Whether things are in their place at once now. */
 export const motionReduced = (): boolean => chosen ?? systemReduces();
+/** Hears the device's own setting change, for what shows which one is on. */
+export const hearsDevice = (heard: () => void): (() => void) => {
+	if (typeof matchMedia !== "function") return () => undefined;
+	const asks = matchMedia(ASKS_LESS);
+	asks.addEventListener("change", heard);
+	return () => asks.removeEventListener("change", heard);
+};
+/**
+ * A choice of less motion, as it is kept: null, which follows the device, where
+ * the device says the same. Full pressed where it is full already was kept as a
+ * choice against the device, and Reduce Motion turned on later went unheard.
+ */
+export const motionChoice = (less: boolean): boolean | null =>
+	less === systemReduces() ? null : less;
 /** How long `ms` takes at the speed that is set, for what waits for a motion by the clock. */
 export const motionTime = (ms: number): number => (motionReduced() ? 0 : ms / speed);
 

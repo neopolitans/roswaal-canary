@@ -21,7 +21,10 @@ const $=i=>document.getElementById(i),view=$('view'),ARG=new URLSearchParams(loc
 // sections in order: the same, and Reshade Your World (`extra`) after Build Places, which shows that stop's picture, painted.
 // A stop's section is at `pageOf` it; where the page stands, counted in sections, is `pageAt`.
 const EXTRA=5,extra=document.querySelector('.stop.extra'),secs=[...document.querySelectorAll('.stop')],stops=secs.filter(e=>e!==extra),marks=[...document.querySelectorAll('.marks a')],N=stops.length,pageOf=i=>i<=EXTRA?i:i+1;
-const upright=matchMedia('(max-aspect-ratio:4/5)'),calm=matchMedia('(prefers-reduced-motion:reduce)');
+const upright=matchMedia('(max-aspect-ratio:4/5)');
+// Less motion is asked for by the device, or by Reduced UX Animations in Roswaal itself, whose settings are kept at this address too.
+const asksLess=matchMedia('(prefers-reduced-motion:reduce)'),lessInRoswaal=()=>{try{return JSON.parse(localStorage.getItem('roswaal.preferences')||'{}').lessMotion===true}catch{return false}};
+let less=lessInRoswaal();const calm={get matches(){return asksLess.matches||less}};
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x)),lerp=(a,b,t)=>a+(b-a)*t,smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
 const add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]],sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],mul=(a,s)=>[a[0]*s,a[1]*s,a[2]*s],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],unit=a=>{const l=Math.hypot(a[0],a[1],a[2])||1;return[a[0]/l,a[1]/l,a[2]/l]},mix3=(a,b,t)=>[lerp(a[0],b[0],t),lerp(a[1],b[1],t),lerp(a[2],b[2],t)];
 

@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 // @ts-expect-error -- build tooling, plain JS, no declarations to import.
 import { FRONT_SCRIPT, filmSets, frontPage } from "../scripts/lib/frontPage.mjs";
+import { PREFERENCES_KEY } from "../src/app/preferences.js";
 import { withCspMeta } from "../src/core/csp.js";
 
 const html: string = frontPage("9.9.9", { canary: false, backup: false });
@@ -35,7 +36,17 @@ describe("the front page", () => {
 	it("has nothing of the draft's tools", () => {
 		expect(html).not.toContain("Private draft");
 		expect(html).not.toContain('id="tools"');
-		expect(FRONT_SCRIPT).not.toContain("localStorage");
+		// It reads whether Roswaal is set to less motion, and keeps nothing there itself.
+		expect(FRONT_SCRIPT).not.toMatch(/localStorage(\.(setItem|removeItem|clear)|\[)/);
+		expect(FRONT_SCRIPT.match(/localStorage/g)).toHaveLength(1);
+	});
+
+	it("asks the device and Roswaal's own setting for less motion, and goes on asking", () => {
+		expect(FRONT_SCRIPT).toContain(`JSON.parse(localStorage.getItem('${PREFERENCES_KEY}')`);
+		// The one place that asks the device: what is drawn by hand asks there too.
+		expect(FRONT_SCRIPT.match(/matchMedia\('\(prefers-reduced-motion/g)).toHaveLength(1);
+		for (const heard of ["'change'", "'storage'", "'pageshow'", "'visibilitychange'"])
+			expect(FRONT_SCRIPT, heard).toMatch(new RegExp(`${heard},[^;]*hearCalm`));
 	});
 
 	it("is kept from search on the canary and the backup, and says which it is", () => {

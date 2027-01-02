@@ -21,6 +21,7 @@ import {
 	inMotion,
 	leaving,
 	MOTION,
+	motionChoice,
 	motionTime,
 	OVERSHOOT,
 	OVERSHOOTS,
@@ -540,6 +541,15 @@ describe("Reduced UX Animations", () => {
 		expect([said(null), said(false), said(true)]).toEqual(["reduced", "full", "reduced"]);
 		asks(false);
 		expect([said(null), said(false), said(true)]).toEqual(["full", "full", "reduced"]);
+	});
+
+	it("is kept as a choice only where the device says otherwise", () => {
+		const asks = (matches: boolean) => vi.stubGlobal("matchMedia", () => ({ matches }));
+		asks(false);
+		// Full, pressed where it is full already, goes on following the device.
+		expect([motionChoice(false), motionChoice(true)]).toEqual([null, true]);
+		asks(true);
+		expect([motionChoice(false), motionChoice(true)]).toEqual([false, null]);
 	});
 
 	it("moves nothing", () => {

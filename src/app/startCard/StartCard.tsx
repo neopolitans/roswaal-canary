@@ -15,7 +15,7 @@ import { Icon, type IconName } from "../icons.jsx";
 import { useKeyboardHere } from "../keyboardHere.js";
 import { LAYER } from "../layers.js";
 import { Logo } from "../logo.jsx";
-import { motionReduced } from "../motion.js";
+import { hearsDevice, motionChoice, motionReduced } from "../motion.js";
 import { useMedia, usePhone } from "../Popout.jsx";
 import { pageHref } from "../pages.js";
 import {
@@ -122,6 +122,7 @@ const Your = () => (
 );
 
 function Look() {
+	const deviceLess = useSyncExternalStore(hearsDevice, motionReduced);
 	const [prefs, setPrefs] = useState(readPreferences);
 	const change = (patch: Partial<Preferences>) => {
 		const next = { ...readPreferences(), ...patch };
@@ -178,8 +179,8 @@ function Look() {
 				<Ways
 					label="Motion"
 					ways={MOTIONS}
-					now={(prefs.lessMotion ?? motionReduced()) ? "less" : "full"}
-					set={(to) => change({ lessMotion: to === "less" })}
+					now={(prefs.lessMotion ?? deviceLess) ? "less" : "full"}
+					set={(to) => change({ lessMotion: motionChoice(to === "less") })}
 				/>
 			</div>
 		</>

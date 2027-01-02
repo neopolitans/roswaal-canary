@@ -287,7 +287,7 @@ export function settingsPage(): DocPage {
 					],
 					[
 						"Reduced UX Animations",
-						"Follows your system until you choose. On, tools and panels are in their place at once.",
+						"Follows your device until you choose otherwise. On, tools and panels are in their place at once.",
 					],
 					[
 						"Animation speed",

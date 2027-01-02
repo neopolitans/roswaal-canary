@@ -4,7 +4,7 @@
  * not here: `settingsSorting.ts` and `settingWords.ts`.
  */
 
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { LIVE_SYNC_PAUSES, liveSyncPause } from "../core/liveSync.js";
 import {
 	NAME_STYLE_LABELS,
@@ -27,7 +27,7 @@ import { Icon } from "./icons.jsx";
 import { useKeyboardHere } from "./keyboardHere.js";
 import { useMenuRows } from "./MenuRowSetting.jsx";
 import { motionControl } from "./MotionSpeed.jsx";
-import { motionReduced } from "./motion.js";
+import { hearsDevice, motionChoice, motionReduced } from "./motion.js";
 import { floatPanel } from "./panels.js";
 import {
 	ACTION_LABEL_CHOICES,
@@ -103,14 +103,16 @@ function shellControls({ prefs, onPrefs, keyed }: Own & { keyed: boolean }): Con
 			onPrefs({ nextLayout, layoutChosen: true }),
 		),
 		lessMotion: {
-			...onOff(prefs.lessMotion ?? motionReduced(), (lessMotion) => onPrefs({ lessMotion })),
+			...onOff(prefs.lessMotion ?? motionReduced(), (less) =>
+				onPrefs({ lessMotion: motionChoice(less) }),
+			),
 			help:
 				prefs.lessMotion === null
-					? "Tools and panels are in their place at once. Follows your system until you choose."
+					? "Tools and panels are in their place at once. Follows your device until you choose otherwise."
 					: undefined,
 			changed: prefs.lessMotion !== null,
 			onReset: () => onPrefs({ lessMotion: null }),
-			resetTitle: "Follow your system",
+			resetTitle: "Follow your device",
 		},
 		motionSpeed: motionControl("motionSpeed", { prefs, onPrefs }),
 		overshoot: motionControl("overshoot", { prefs, onPrefs }),
@@ -227,6 +229,8 @@ function graphControls({ prefs, onPrefs }: Own): Controls {
 
 /** This browser's. */
 function useOwnControls({ prefs, onPrefs }: Own): Controls {
+	// Drawn again as the device's own setting changes, which Reduced UX Animations follows.
+	useSyncExternalStore(hearsDevice, motionReduced);
 	const keyed = useKeyboardHere();
 	const { prefs: colour } = useColourPrefs();
 	const rows = useMenuRows({ prefs, onPrefs });

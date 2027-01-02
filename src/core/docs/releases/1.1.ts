@@ -30,6 +30,7 @@ export const RELEASES_1_1: Release[] = [
 			"**Compiling shaders**, a card with a bar over the place, while its shaders are built for the first time.",
 			"On a tablet **the touch sticks are in Shape and Sketch too**, in every room. A pen draws straight through them, and the hand that holds it does not move them.",
 			"On a tablet **the Tool Plaza has a button of its own** in Shape and Sketch. It is over the stick of the hand that rests, with the Tool Ring, Undo and Redo, in the same place in every room.",
+			"**Axis Ball Size**, in Settings › Place Editor › Gizmos: the ball with X, Y and Z, from 75% to 250%. On a touch screen it starts larger, and a finger near one of its ends takes that end.",
 		],
 		changed: [
 			"**Sculpt is now Shape.** You draw a line, and it takes shape. What you made stays as it is, and so do your keys.",

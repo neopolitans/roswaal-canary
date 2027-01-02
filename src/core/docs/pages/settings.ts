@@ -558,6 +558,10 @@ export function settingsPage(): DocPage {
 						"0.1× to 10×, and 1× by default, for Move, Rotate, Scale and Pivot. Larger handles are easier to grab.",
 					],
 					[
+						"Axis Ball Size",
+						"75% to 250%, for the ball with X, Y and Z at the 3D view's top. 100% is the default with a mouse, and 150% on a touch screen.",
+					],
+					[
 						"Keep Pivot on after Select",
 						"Off by default: choosing Select turns **Edit Pivot** off. On, it carries on when you go back to Move or Rotate. Select never moves a pivot.",
 					],

@@ -73,6 +73,10 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 				import("./settings/PencilSettings.jsx").then((m) => ({ default: m.PencilSettings })),
 		},
 		{
+			ids: ["axisBall"],
+			load: () => import("./settings/DrawingTools.jsx").then((m) => ({ default: m.AxisBallRow })),
+		},
+		{
 			ids: ["touchControls"],
 			load: () =>
 				import("./settings/TouchControls.jsx").then((m) => ({ default: m.TouchControlsRow })),

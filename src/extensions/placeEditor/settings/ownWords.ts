@@ -78,6 +78,15 @@ export const DRAWING = {
 		words: ["left handed", "right handed", "lefty", "pen", "stylus"],
 		needs: ["nextLayout"],
 	},
+	axisBall: {
+		title: "Axis Ball Size",
+		help: "The ball with X, Y and Z at the 3D view's top, which turns the view.",
+		words: [
+			...["orb", "axes", "axis", "compass", "gizmo size", "XYZ", "view cube", "bigger", "larger"],
+			...["scale", "easier to tap", "touch"],
+		],
+		needs: ["nextLayout"],
+	},
 	touchControls: {
 		title: "Touch controls",
 		help: "Move the sticks and buttons to suit your thumbs.",

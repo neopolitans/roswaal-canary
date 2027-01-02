@@ -74,7 +74,7 @@ Place Editor
   View: fitTerrain capture
   Other Devices: shareView shareTrust
  Gizmos
-  Handles: gizmoSize keepPivotEdit
+  Handles: gizmoSize axisBall keepPivotEdit
   Colours: gizmoColours gizmoCustom gizmoEdges
  Drawing
   Shape and Sketch: drawingHand besideRows
@@ -154,7 +154,7 @@ describe("a name from before", () => {
 		for (const id of stood) expect(placed, id).toContain(id);
 		// Those that are new have stood nowhere else.
 		for (const id of placed.filter(
-			(one) => !/^(?:exportSketch|pencil|share|ringArrange|menu(?:Icons|Rows)$)/.test(one),
+			(one) => !/^(?:axisBall|exportSketch|pencil|share|ringArrange|menu(?:Icons|Rows)$)/.test(one),
 		))
 			expect(stoodAt(id), id).not.toBe("");
 	});

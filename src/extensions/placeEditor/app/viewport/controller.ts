@@ -603,6 +603,7 @@ import { shaderFingerprint, WebGpuView } from "./webgpu.js";
 
 export { TOOLS, type Tool } from "./tools.js";
 
+import { endUnder, FINGER_SLOP } from "./ballPress.js";
 import { GesturePinch, MIN_DIST, wheelScroll, zoomThrough } from "./tools.js";
 import { ALONG, type BallEnd, clampPitch, type Heading, nearerBy, turned } from "./turns.js";
 import { ZoomAhead } from "./zoomAhead.js";
@@ -12512,16 +12513,50 @@ export class ViewportController {
 
 	/** A click on an axis's end looks along it; a drag orbits. */
 	private attachGizmo(gizmo: HTMLElement): void {
-		let down: { x: number; y: number; moved: number; axis?: string } | null = null;
+		let down: {
+			x: number;
+			y: number;
+			moved: number;
+			axis?: string;
+			/** A finger, where it landed: until it goes somewhere it means an end, and turns nothing. */
+			tip: { x: number; y: number } | null;
+		} | null = null;
+		/** Shows the end that letting go takes, and says it: a finger is over it. */
+		const show = (axis: string | undefined) => {
+			for (const [id, { g }] of this.gizmoEls?.ends ?? [])
+				g.classList.toggle("vp-gizmo-held", id === axis);
+			const words = axis && this.gizmoEls?.ends.get(axis)?.g.getAttribute("data-name");
+			if (words) sayAtHand({ words, ms: 1200 });
+		};
+		const drawn = () =>
+			[...gizmo.querySelectorAll<SVGGElement>("[data-axis]")].map((end) => {
+				const box = end.querySelector("circle")!.getBoundingClientRect();
+				const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+				return { id: end.dataset.axis!, x, y };
+			});
 		gizmo.onpointerdown = (e) => {
+			// Another finger beside one that turns it: nobody's.
+			if (down) return;
+			const finger = e.pointerType === "touch";
 			// Which end was pressed, read now: once the gizmo has the pointer, events are its own.
-			const axis = (e.target as Element).closest?.<SVGGElement>("[data-axis]")?.dataset.axis;
+			const axis = finger
+				? (endUnder(e.clientX, e.clientY, drawn()) ?? undefined)
+				: (e.target as Element).closest?.<SVGGElement>("[data-axis]")?.dataset.axis;
 			gizmo.setPointerCapture(e.pointerId);
-			down = { x: e.clientX, y: e.clientY, moved: 0, axis };
+			const at = { x: e.clientX, y: e.clientY };
+			down = { ...at, moved: 0, axis, tip: finger ? at : null };
+			if (finger) show(axis);
 			this.hold(true);
 		};
 		gizmo.onpointermove = (e) => {
 			if (!down) return;
+			if (down.tip) {
+				if (Math.hypot(e.clientX - down.tip.x, e.clientY - down.tip.y) < FINGER_SLOP) return;
+				// From here on, and not with a leap from where it landed.
+				down = { x: e.clientX, y: e.clientY, moved: FINGER_SLOP, tip: null };
+				show(undefined);
+				return;
+			}
 			const dx = e.clientX - down.x;
 			const dy = e.clientY - down.y;
 			down.moved += Math.abs(dx) + Math.abs(dy);
@@ -12537,12 +12572,14 @@ export class ViewportController {
 			const clicked = down.moved < 4;
 			const along = down.axis ? ALONG[down.axis as BallEnd] : undefined;
 			down = null;
+			show(undefined);
 			this.hold(false);
 			if (clicked && along) this.turnView(along.turn);
 		};
 		gizmo.onpointercancel = () => {
 			if (down) this.hold(false);
 			down = null;
+			show(undefined);
 		};
 	}
 }

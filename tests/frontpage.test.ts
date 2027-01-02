@@ -128,6 +128,15 @@ describe("the front page", () => {
 		expect(FRONT_SCRIPT).toContain("if(fits()&&(early||Math.abs(pageAt()-HERE)<1.6))load();");
 	});
 
+	it("goes on from a leg that is not done by the next one, and turns round her only for a far jump", () => {
+		const go = FRONT_SCRIPT.slice(FRONT_SCRIPT.indexOf("function go(i)"));
+		const on = go.indexOf("i===leg.b+leg.b-leg.a");
+		expect(on).toBeGreaterThan(0);
+		expect(on).toBeLessThan(go.indexOf("turnTo(home,i)"));
+		// With less motion asked for it is a fade, and no turn.
+		expect(go).toContain("else if(calm.matches)rest(i);else turnTo(home,i)");
+	});
+
 	it("asks for the film and for her pieces only where each is shown", () => {
 		expect(FRONT_SCRIPT).toContain("front/film/");
 		expect(FRONT_SCRIPT).toContain("front/data-");

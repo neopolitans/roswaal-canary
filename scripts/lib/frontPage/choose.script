@@ -131,22 +131,27 @@ function film(F,fromLive){document.body.classList.add('filmed');if(!fromLive)sti
    if(o.from){v.addEventListener('seeked',go,{once:true});v.currentTime=o.from}else go()};
   if(v.readyState>=3)start();else v.addEventListener('canplay',start,{once:true})}
  // at rest: the loop plays, and the legs to both neighbours are made ready. The words are this stop's once its loop shows.
- const rest=i=>{home=i;leg=null;if(!begunOnce)place(i);show(loopOf(i),begunOnce?{loop:true,playing:()=>{document.body.classList.remove('turning');place(i)}}:{loop:true,wait:8000,fail:()=>giveUp('the film did not come'),playing:()=>place(i)});keep(i===0?['lead-cw','lead-ccw','leg-0-1']:[...[i+1,i-1].filter(b=>b>=0&&b<N).map(b=>`leg-${i}-${b}`),...(i===1?['spin']:[])])};
+ const rest=i=>{home=i;leg=null;leading=false;if(!begunOnce)place(i);show(loopOf(i),begunOnce?{loop:true,playing:()=>{document.body.classList.remove('turning');place(i)}}:{loop:true,wait:8000,fail:()=>giveUp('the film did not come'),playing:()=>place(i)});keep(i===0?['lead-cw','lead-ccw','leg-0-1']:[...[i+1,i-1].filter(b=>b>=0&&b<N).map(b=>`leg-${i}-${b}`),...(i===1?['spin']:[])])};
  let askedAt=0,took=[];
+ // Swiped on before a leg is done: it hurries to its end, and the leg onward follows from there. The place one comes from would
+ // be two stops off, and a far jump's quick turn round her came in between.
+ let onward=null,leading=false;const HURRY=2.5,hurry=()=>{if(cur&&/^le(g|ad)-/.test(cur.dataset.name))cur.playbackRate=HURRY};
+ const arrive=b=>{const n=onward;onward=null;if(n===null||n!==at)rest(b);else{home=b;step(b,n)}};
  // a leg: the view travels first (2.2 s; to her hands 6.4, and 2.8 back), and the words follow it. `from`: begun part way, when one
  // turns round in the middle of the leg the other way: both legs go the same road, so the picture there is the same.
  const travelOf=(a,b)=>a===N-2&&b===N-1?6.4:a===N-1&&b===N-2?2.8:2.2;
- function step(a,b,from=0){const travel=travelOf(a,b);document.body.classList.remove('turning');leg={a,b,travel};const on=b+(b-a);keep([loopOf(b),`leg-${b}-${a}`,...(on>=0&&on<N?[`leg-${b}-${on}`]:[])]); // the loop it ends on, the leg back and the leg onward are made ready meanwhile
-  show(`leg-${a}-${b}`,{from,then:()=>rest(b),fail:()=>rest(b),wait:0,playing:(v,mine)=>{const tick=()=>{if(mine!==token)return;place(a+(b-a)*smooth(v.currentTime/travel));if(v.currentTime<travel&&!v.ended)requestAnimationFrame(tick)};tick()}})}
+ function step(a,b,from=0){leading=false;const travel=travelOf(a,b);document.body.classList.remove('turning');leg={a,b,travel};const on=b+(b-a);keep([loopOf(b),`leg-${b}-${a}`,...(on>=0&&on<N?[`leg-${b}-${on}`]:[])]); // the loop it ends on, the leg back and the leg onward are made ready meanwhile
+  show(`leg-${a}-${b}`,{from,then:()=>arrive(b),fail:()=>arrive(b),wait:0,playing:(v,mine)=>{if(onward!==null)hurry();const tick=()=>{if(mine!==token)return;place(a+(b-a)*smooth(v.currentTime/travel));if(v.currentTime<travel&&!v.ended)requestAnimationFrame(tick);else if(onward!==null)arrive(b);else requestAnimationFrame(wait)},wait=()=>{if(mine!==token||v.ended)return;if(onward!==null)arrive(b);else requestAnimationFrame(wait)};tick()}})}
  // from the logo screen on: first round to her front the short way, from wherever the turn is, on the same circle; then the leg
- function leadOut(then){const f=cur&&cur.dataset.name==='spin'?(cur.currentTime%SPIN)/SPIN:0,back=f<.5,from=(back?1-f:f)*4;leg=null;document.body.classList.remove('turning');keep(['leg-0-1','loop-1']);if(4-from<.12){then();return}
+ function leadOut(then){leading=true;const f=cur&&cur.dataset.name==='spin'?(cur.currentTime%SPIN)/SPIN:0,back=f<.5,from=(back?1-f:f)*4;leg=null;document.body.classList.remove('turning');keep(['leg-0-1','loop-1']);if(4-from<.12){then();return}
   show(back?'lead-ccw':'lead-cw',{from,then,fail:then,wait:0})}
- function turnTo(a,b){const A=WAY[a].th+(a===0&&cur&&cur.dataset.name==='spin'?cur.currentTime%SPIN/SPIN*TAU:0),B=WAY[b].th;let d=((B-A)%TAU+TAU)%TAU;const cw=d<=Math.PI;if(!cw)d=TAU-d;const from=((((cw?A-SEAM:SEAM-A)%TAU)+TAU)%TAU)/TAU*4,secs=d/TAU*4;leg=null;document.body.classList.add('turning');keep([loopOf(b)]);
+ function turnTo(a,b){const A=WAY[a].th+(a===0&&cur&&cur.dataset.name==='spin'?cur.currentTime%SPIN/SPIN*TAU:0),B=WAY[b].th;let d=((B-A)%TAU+TAU)%TAU;const cw=d<=Math.PI;if(!cw)d=TAU-d;const from=((((cw?A-SEAM:SEAM-A)%TAU)+TAU)%TAU)/TAU*4,secs=d/TAU*4;leg=null;leading=false;document.body.classList.add('turning');keep([loopOf(b)]);
   show(cw?'turn-cw':'turn-ccw',{loop:true,from,fail:()=>rest(b),playing:(v,mine)=>{v.playbackRate=Math.max(1,secs/1.7);let gone=0,last=v.currentTime;const tick=()=>{if(mine!==token)return;const t=v.currentTime;gone+=((t-last)%4+4)%4;last=t;if(gone>=secs-.3*v.playbackRate)rest(b);else requestAnimationFrame(tick)};requestAnimationFrame(tick)}})}
- function go(i){if(i===at)return;at=i;if(refused)return;askedAt=performance.now();
+ function go(i){if(i===at)return;at=i;if(refused)return;askedAt=performance.now();onward=null;
+  if(leg?i===leg.b+leg.b-leg.a:leading&&i===2){onward=i;hurry();return}
   // turned round while a leg travels: the leg back, from the same place on the road
   if(leg&&cur&&cur.dataset.name===`leg-${leg.a}-${leg.b}`&&(i===leg.a||i===leg.b)){const L=leg,t=cur.currentTime;if(i===L.a&&t>.3&&t<L.travel){const back=travelOf(L.b,L.a);home=L.b;step(L.b,L.a,back*(1-t/L.travel));return}if(i===L.b)return}
-  if(i===home)rest(i);else if(home===0&&i===1)leadOut(()=>step(0,1));else if(Math.abs(i-home)===1)step(home,i);else turnTo(home,i)}
+  if(i===home)rest(i);else if(home===0&&i===1)leadOut(()=>step(0,1));else if(Math.abs(i-home)===1)step(home,i);else if(calm.matches)rest(i);else turnTo(home,i)}
  // The page's scrolling: a leg is asked for as it begins to move, not when it has arrived; where it comes to rest decides the end.
  let settle=0,peak=0;
  const scrolled=()=>{const w=where();if(at===home&&!leg&&Math.abs(w-home)>.03&&Math.abs(w-home)<1.25){peak=0;go(clamp(home+Math.sign(w-home),0,N-1))}else if(Math.abs(w-at)>1.25)go(Math.round(w));

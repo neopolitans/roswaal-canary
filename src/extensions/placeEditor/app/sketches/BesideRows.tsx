@@ -30,6 +30,7 @@ import type { ViewportController } from "../viewport/controller.js";
 import { GO_TO_SKETCH } from "./Layers.jsx";
 import { type BesideRow, besideRows, goesTo, MORE, type Shape } from "./rows.js";
 import { SculptPicture } from "./SculptPicture.jsx";
+import { useHearsBook } from "./SketchProperties.jsx";
 import { useStepAside } from "./stepAside.js";
 
 const NEVER = () => () => undefined;
@@ -45,10 +46,8 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 	const { beside, besideAll, shapesUnseen, tiling, profiling, shaping, sketching } =
 		useSyncExternalStore(controller.subscribe, controller.getState);
 	const book = controller.bookNow();
-	const sketch = useSyncExternalStore(
-		(heard) => book?.subscribe(heard) ?? (() => undefined),
-		() => book?.sketch ?? EMPTY_SKETCH,
-	);
+	const hears = useHearsBook(controller);
+	const sketch = useSyncExternalStore(hears, () => book?.sketch ?? EMPTY_SKETCH);
 	/** While one sketches, the layer that is drawn on: as Layers has it, and picked in either. */
 	const drawnOn = useSyncExternalStore(sketching?.subscribe ?? NEVER, () =>
 		sketching ? sketching.getState().layer : null,

@@ -47,6 +47,7 @@ export const RELEASES_1_1: Release[] = [
 			"The website's front page moves at an even 30 Hz on a battery, or where 60 cannot be held. A device too slow for it is shown a film.",
 		],
 		fixed: [
+			"DataModel, open beside Sketch, shows each note and drawing as it is drawn. It said that there were none.",
 			"`Shift` and a click in Shape and Sketch **only picks** with a mouse, and no longer takes the view along when the click slips. A pen still moves the view with `Shift`.",
 			"**Search for a node as you would write it**: `.Name`, `:Connect` and `GetPlayers()` find what the name alone does, and a function's name in full comes first.",
 			"A curtain or a string of flags held still at its end fell off its posts, to the wall behind.",

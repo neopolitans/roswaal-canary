@@ -1,6 +1,6 @@
 /** Properties for what is picked of a sketch in DataModel's rows beside the place: what it is, what it looks like, and the way to where it was drawn. */
 
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { PanelHead } from "../../../../app/Cards.jsx";
 import { Icon } from "../../../../app/icons.jsx";
 import { Ident, SectionHead } from "../../../../app/PanelParts.jsx";
@@ -15,14 +15,35 @@ import { ThingPicture } from "./ThingPicture.jsx";
 
 const PICTURE = { wide: 236, least: 40, most: 150, round: 8 };
 
+type Hears = { subscribe(heard: () => void): () => void };
+
+/** Hears each of `all` there is, until what it gives back is called. */
+export const hearsAll =
+	(...all: (Hears | null)[]) =>
+	(heard: () => void): (() => void) => {
+		const over = all.map((one) => one?.subscribe(heard));
+		return () => {
+			for (const end of over) end?.();
+		};
+	};
+
+/**
+ * Hears the book of the place that is out. A line that is done is told by the
+ * session that drew it and not by the book, so while one sketches both are
+ * heard: DataModel, open beside it, said None yet however much was drawn.
+ */
+export function useHearsBook(controller: ViewportController): (heard: () => void) => () => void {
+	const book = controller.bookNow();
+	const { sketching } = controller.getState();
+	return useCallback((heard) => hearsAll(book, sketching)(heard), [book, sketching]);
+}
+
 /** What is picked there, or null where nothing is, or it is gone. */
 export function useBeside(controller: ViewportController): { book: SketchBook; of: RowOf } | null {
 	const { beside } = useSyncExternalStore(controller.subscribe, controller.getState);
 	const book = controller.bookNow();
-	const sketch = useSyncExternalStore(
-		(heard) => book?.subscribe(heard) ?? (() => undefined),
-		() => book?.sketch ?? null,
-	);
+	const hears = useHearsBook(controller);
+	const sketch = useSyncExternalStore(hears, () => book?.sketch ?? null);
 	const of = sketch && pickedBeside(sketch, beside);
 	return book && of ? { book, of } : null;
 }

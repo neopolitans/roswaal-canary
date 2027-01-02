@@ -14,6 +14,7 @@ import {
 } from "../src/extensions/placeEditor/app/shapes/strokes.js";
 import { middleOf, placeOn } from "../src/extensions/placeEditor/app/sketches/draftHandles.js";
 import { around } from "../src/extensions/placeEditor/app/sketches/marks.js";
+import { overlaidHigh } from "../src/extensions/placeEditor/app/sketches/session.js";
 import { camera, event } from "./shapeshand.js";
 import { draw, linesOf, open, type Sketching } from "./sketching.js";
 
@@ -24,7 +25,12 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 /** Sketch, seen from where one looks `yaw` round and `pitch` down. */
-function facing(yaw: number, pitch = 25, far: number | null = null): Sketching {
+function facing(
+	yaw: number,
+	pitch = 25,
+	far: number | null = null,
+	view = { width: 1000, height: 800 },
+): Sketching {
 	const [a, b] = [(yaw * Math.PI) / 180, (pitch * Math.PI) / 180];
 	const to: V3 = [0, 50, 0];
 	const eye = add(to, [Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)], 40);
@@ -35,7 +41,7 @@ function facing(yaw: number, pitch = 25, far: number | null = null): Sketching {
 		forward: see.back.map((v) => -v),
 		right: [...right],
 		up: [...cross(see.back as unknown as V3, right)],
-		...{ tan: 0.5, width: 1000, height: 800 },
+		...{ tan: 0.5, ...view },
 	};
 	return open(null, "air", undefined, undefined, {
 		...{ look: () => see, ray: see.ray, shot: () => shot },
@@ -231,4 +237,25 @@ it("the outline round places is those that lie outermost", () => {
 	] as const;
 	expect(around(all)).toHaveLength(4);
 	expect(around(all)).not.toContain(all[4]);
+});
+
+describe("in a view that is taller than it is wide", () => {
+	it("a tool is as large to the narrower way, and no measure of it is another", () => {
+		const wideOf = (width: number, height: number) => {
+			own = facing(0, 25, null, { width, height });
+			own.session.draftLies("overlay");
+			own.session.draftWith("square");
+			expect(seen().sheet.size, `${width} by ${height}`).toBe(1);
+			return overlaidHigh({ width, height });
+		};
+		expect(wideOf(1194, 745)).toBe(25);
+		expect(wideOf(1000, 1000)).toBe(25);
+		// An iPad and an iPad Mini held upright, and a phone: 25 marks of it across.
+		for (const [w, h] of [
+			[834, 1120],
+			[744, 1050],
+			[390, 760],
+		] as const)
+			expect((wideOf(w, h) * w) / h).toBeCloseTo(25, 6);
+	});
 });

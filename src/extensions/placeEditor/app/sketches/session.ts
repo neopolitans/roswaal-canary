@@ -307,6 +307,9 @@ const BEFORE = 0.95;
 const CUT_BEFORE = 0.3;
 /** With Overlay the view is so many studs high where a tool lies: a mark of it is one. And a view with less than this of the way up at a stud's distance has no perspective. */
 const OVERLAID = 25;
+/** Or so many wide, in a view that is taller than it is wide: a tool there came up with its corner behind the tools' column. */
+export const overlaidHigh = ({ width, height }: { width: number; height: number }): number =>
+	OVERLAID * Math.max(1, width > 0 ? height / width : 1);
 const FLAT = 0.05;
 /** So many moves of the drafting tools are gone back over. */
 const DRAFT_STEPS = 60;
@@ -1064,7 +1067,7 @@ export class SketchSession {
 			const shot = this.host.shot();
 			if (!flat || !shot) return;
 			const deep = Math.max(0.1, dot(sub(flat.o, shot.eye), shot.forward));
-			draft.lay(kind, flat, flat.up, 2 * shot.tan * deep);
+			draft.lay(kind, flat, flat.up, (2 * shot.tan * deep * OVERLAID) / overlaidHigh(shot));
 		}
 		this.guided = null;
 		this.changed();
@@ -1076,7 +1079,7 @@ export class SketchSession {
 		if (!flat || !shot) return;
 		const was = this.draft.step();
 		const deep = Math.max(0.1, dot(sub(flat.o, shot.eye), shot.forward));
-		this.draft.bring(flat, flat.up, 2 * shot.tan * deep);
+		this.draft.bring(flat, flat.up, (2 * shot.tan * deep * OVERLAID) / overlaidHigh(shot));
 		this.draftStepped(was);
 		this.changed();
 	}
@@ -1210,11 +1213,15 @@ export class SketchSession {
 		const { plane } = draft;
 		if (!plane || draft.ways.from !== "overlay") return plane;
 		const { eye, back, target } = host.look();
-		const tan = host.shot()?.tan ?? 0;
-		if (tan <= 0) return plane;
+		const shot = host.shot();
+		const tan = shot?.tan ?? 0;
+		if (!shot || tan <= 0) return plane;
 		const n = unit(back);
 		// With no perspective all is as large wherever it is: where one looks.
-		return { o: tan < FLAT ? (target ?? plane.o) : add(eye, n, -OVERLAID / (2 * tan)), n };
+		return {
+			o: tan < FLAT ? (target ?? plane.o) : add(eye, n, -overlaidHigh(shot) / (2 * tan)),
+			n,
+		};
 	}
 	/** How the tools lie: those that are out are turned that way at once, and stay where they are. */
 	draftLies(lies: Lies): void {
@@ -1253,10 +1260,11 @@ export class SketchSession {
 	 * is as large wherever it is: it lies where one looks.
 	 */
 	private overlaid(eye: V3, ray: V3, back: V3, target: V3): V3 | null {
-		const tan = this.host.shot()?.tan ?? 0;
-		if (this.draft.ways.lies !== "overlay" || tan <= 0) return null;
+		const shot = this.host.shot();
+		const tan = shot?.tan ?? 0;
+		if (!shot || this.draft.ways.lies !== "overlay" || tan <= 0) return null;
 		if (tan < FLAT) return onPlane(eye, ray, target, back);
-		return add(eye, back, -OVERLAID / (2 * tan));
+		return add(eye, back, -overlaidHigh(shot) / (2 * tan));
 	}
 	/** What a tool put down now lies on: before what is in the middle of the view, and turned as is asked. */
 	private draftFlat(): { o: V3; n: V3; up: V3 } | null {

@@ -84,7 +84,9 @@ export function ModeRoom({
 	children: ReactNode;
 }) {
 	const [hand] = useHand();
-	const { finger } = useModeForm();
+	const { finger, phone } = useModeForm();
+	// A tablet, with the touch sticks at its foot in every room.
+	const touch = finger && !phone;
 	const [ringOn] = useToolRing();
 	// In Table most tools are in the ring alone.
 	const ringed = room === "table" || ringOn === "on";
@@ -102,7 +104,14 @@ export function ModeRoom({
 	return (
 		<>
 			{children}
-			<div className={cx("vp-room", `vp-room--${room}`, finger && "vp-room--finger")}>
+			<div
+				className={cx(
+					"vp-room",
+					`vp-room--${room}`,
+					finger && "vp-room--finger",
+					touch && "vp-room--touch",
+				)}
+			>
 				{first.length + tools.length > 0 && (
 					<Column
 						key={`tools-${rests}-${room}`}

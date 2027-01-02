@@ -1104,13 +1104,8 @@
 	bottom: calc(100% - var(--chrome-top) - var(--panel-most, 60%));
 }
 
-/* -- a finger's sticks: Desk and Scene have tools where they would be, and two fingers fly there -- */
-:root:is([data-draw-room="desk"], [data-draw-room="scene"]) .vp-touch {
-	display: none;
-}
-
-/* Nothing is at the foot in Table: they are as low as they go. */
-:root[data-draw-room="table"] .next-layout .vp-touch:not(.vp-touch--placed) {
+/* -- a finger's sticks: as low as they go, in the same place in every room. What is at the foot goes between them -- */
+:root[data-draw-room] .next-layout .vp-touch:not(.vp-touch--placed) {
 	bottom: calc(var(--edge) + env(safe-area-inset-bottom, 0px) + 10px);
 }
 

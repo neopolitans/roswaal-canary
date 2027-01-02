@@ -43,7 +43,7 @@ const SHORT = 56;
 const FITS = 5;
 /** So wide a view, a shelf has its tools' names. */
 const NAMED = 1560;
-/** What the touch sticks have of the foot. */
+/** What the touch sticks have of the foot, where they stand over a bar. */
 const STICKS = 204;
 
 /**
@@ -69,6 +69,8 @@ function rowWidth(row: Element): number {
 /** The panels, folded to a title or not, and those dragged out as windows. */
 const CARDS = ".dock:not(.drawer) > .card";
 const WINDOWS = ".float-layer > .card";
+/** Each of the touch controls. */
+const STICK = ".vp-touch :is(.vp-stick, .vp-rise)";
 
 /** What is seen to go to its new place, each one surface: the bar and its row go together, chip by chip. */
 const GOES = [
@@ -101,6 +103,8 @@ class Placing {
 	private readonly size: { w: number; h: number };
 	private readonly cards: Box[];
 	private readonly windows: Box[];
+	/** The touch sticks, and Up and Down, where a room is drawn in round them: the tools give way to each. None on a phone. */
+	private readonly sticks: Box[];
 	/** The view is as large as it was: things may stay. In another size of it all go along. */
 	private readonly same: boolean;
 	private readonly writes: (() => void)[] = [];
@@ -120,8 +124,8 @@ class Placing {
 		kept.size = size;
 		// Where each is laid out, whatever it is on its way from.
 		const { left, top } = view.getBoundingClientRect();
-		const boxes = (which: string) =>
-			[...workspace.querySelectorAll<HTMLElement>(which)]
+		const boxes = (which: string, within: Element = workspace) =>
+			[...within.querySelectorAll<HTMLElement>(which)]
 				.filter((el) => !el.closest(".motion-gone") && el.offsetWidth > 0)
 				.map(placeOf)
 				.map((at) => ({
@@ -132,6 +136,7 @@ class Placing {
 				}));
 		this.cards = boxes(CARDS);
 		this.windows = boxes(WINDOWS);
+		this.sticks = view.querySelector(".vp-room--touch") ? boxes(STICK, view) : [];
 	}
 
 	/**
@@ -172,8 +177,10 @@ class Placing {
 	private beside(top: number): [left: number, right: number] {
 		const { w, h } = this.size;
 		const gap = (covers: Box[]) => middleOf(across(w, covers, top, h), w, LEAST);
-		let room = gap([...this.cards, ...this.windows]);
-		if (this.windows.length > 0 && (!room || room[1] - room[0] < LEAST)) room = gap(this.cards);
+		const { cards, windows, sticks } = this;
+		let room = gap([...cards, ...windows, ...sticks]);
+		if (windows.length > 0 && (!room || room[1] - room[0] < LEAST))
+			room = gap([...cards, ...sticks]);
 		const [from, to] = room ?? [GAP, w - GAP];
 		return [from, w - to];
 	}
@@ -283,9 +290,11 @@ class Placing {
 		const round: Box = { x: by === "left" ? off : size.w - off - w, y: top, w, h };
 		const bars: Box[] = [];
 		const sticks = this.all(".vp-touch").some((el) => el.offsetHeight > 0);
+		const over =
+			this.sticks.length > 0 ? size.h - Math.min(...this.sticks.map(({ y }) => y)) + GAP : STICKS;
 		for (const el of this.all(".vp-col")) {
 			const side: Side = el.classList.contains("vp-col--left") ? "left" : "right";
-			const to = size.h - (sticks ? STICKS : GAP);
+			const to = size.h - (sticks ? over : GAP);
 			const tall = this.fitted(el, to - top);
 			const wish = el.dataset.middle === undefined ? top : (size.h - tall) / 2;
 			const how = { side, w: el.offsetWidth, h: tall, from: top, to, wish };
@@ -294,7 +303,7 @@ class Placing {
 		const open = this.all(".mode-panel.shapes-drawer").map((el) => {
 			// As tall as it may ever be: another tab of it is no other place.
 			// Clear of the bar, and of the touch sticks.
-			const under = Math.min(foot[0]?.y ?? size.h, sticks ? size.h - STICKS + GAP : size.h);
+			const under = Math.min(foot[0]?.y ?? size.h, sticks ? size.h - over + GAP : size.h);
 			const h = Math.max(120, under - top - GAP);
 			this.set(el, { "--panel-most": px(h) });
 			const side: Side = el.classList.contains("mode-panel--left") ? "left" : "right";

@@ -28,6 +28,7 @@ export const RELEASES_1_1: Release[] = [
 			"**Several sketches at once.** In Edit, `Shift` and a tap picks a note or a drawing too, `Ctrl` and a tap one line, and `Shift` and a drag goes round many; **Several** does it for a pen or a finger. Move, scale, colour, duplicate or delete them together. In DataModel, pick rows with `Ctrl` and `Shift`, and hide them all with one eye.",
 			"**Draw From**, in the drafting tools' Options: lines along a tool land right in front of you, on the surface behind it, or on the tool itself.",
 			"**Compiling shaders**, a card with a bar over the place, while its shaders are built for the first time.",
+			"On a tablet **the touch sticks are in Shape and Sketch too**, in every room. A pen draws straight through them, and the hand that holds it does not move them.",
 		],
 		changed: [
 			"**Sculpt is now Shape.** You draw a line, and it takes shape. What you made stays as it is, and so do your keys.",

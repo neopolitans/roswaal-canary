@@ -119,11 +119,11 @@ const MOUSE_SLOP = 3;
 /** And a click with a key held, which picks several: a quick hand slips by more than a still one. */
 const ADDS_SLOP = 8;
 /** How long after a pen's last word a touch is taken for the hand that holds it, in milliseconds, until it goes this far, in pixels. */
-const PALM = 350;
-const PALM_FAR = 22;
+export const PALM = 350;
+export const PALM_FAR = 22;
 const PEN_LOST = 3000;
 /** A camera moved by a palm for less than this goes back as the pen lands. */
-const PALM_MOVED = 500;
+export const PALM_MOVED = 500;
 /** A finger held where it landed for so long asks for a menu, in milliseconds. */
 const HELD = 500;
 /** The pen's button let go again within so long, in milliseconds, and so near, in pixels, was tapped: more turns the view. */

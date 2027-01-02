@@ -5,9 +5,9 @@ import { describe, expect, it } from "vitest";
 import { TwoFingers } from "../src/extensions/placeEditor/app/viewport/twoFingers.js";
 
 /** A hand: each step says how far apart the fingers are and how far their middle went, 60 times a second. */
-const hand = () => {
+const hand = (from = 200) => {
 	const fingers = new TwoFingers();
-	let [time, apart, off] = [0, 200, 1];
+	let [time, apart, off] = [0, from, 1];
 	const factors: number[] = [];
 	let begun = 0;
 	const go = (steps: number, each: (i: number) => { apart: number; dx?: number; dy?: number }) => {
@@ -41,6 +41,19 @@ describe("two fingers that slide together", () => {
 		one.go(90, (i) => ({ apart: 200 + wavers(i, 6), dx: 5, dy: 1 }));
 		one.go(90, (i) => ({ apart: 200 + wavers(i, 6), dx: -5, dy: -1 }));
 		expect([one.off(), one.begun()]).toEqual([1, 0]);
+	});
+
+	it("move it alone with the fingertips side by side, where a few pixels are a large share", () => {
+		// The middle of what a fingertip covers wanders as it rolls, and leaps as one lands flatter.
+		for (const leap of [0, 6, 9]) {
+			const one = hand(60);
+			const flat = (i: number) => (i % 30 > 14 ? leap : 0);
+			one.go(90, (i) => ({ apart: 60 + wavers(i, 4) + flat(i), dx: 4 }));
+			one.go(90, (i) => ({ apart: 60 + wavers(i, 4) + flat(i), dx: -3, dy: 3 }));
+			one.rest(250);
+			one.go(60, (i) => ({ apart: 60 + wavers(i, 4) + flat(i), dy: -2 }));
+			expect([leap, one.off()]).toEqual([leap, 1]);
+		}
 	});
 
 	it("may drift apart a little on a long way", () => {

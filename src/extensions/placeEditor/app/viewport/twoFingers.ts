@@ -9,8 +9,8 @@
  * view is moved by their middle all the while.
  */
 
-/** They part by this many pixels before it can be a pinch, */
-const SLOP = 10;
+/** They part by this many pixels before it can be a pinch: fingertips side by side wander by several as they roll, */
+const SLOP = 16;
 /** and by this share of how far they have gone together as well. */
 const SHARE = 0.5;
 /** Held still for so long, in milliseconds, what comes next is judged by itself. */

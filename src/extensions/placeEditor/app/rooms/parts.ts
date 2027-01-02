@@ -91,6 +91,8 @@ export function everyTool(parts: ModeParts): Tool[] {
 }
 
 export interface Arranged {
+	/** Over the touch stick of the hand that rests, in the same place in every room; empty where there are no sticks. */
+	thumb: readonly Block[];
 	/**
 	 * From the top down at the side of the hand that rests, box by box. The one
 	 * that draws lies over its own side, where the camera alone is.
@@ -164,6 +166,33 @@ export function arrange(
 	ringTool: Tool | null,
 	finders: readonly Tool[] = [],
 ): Arranged {
+	return { ...arrangeIn(room, parts, ringTool, finders), thumb: [] };
+}
+
+/**
+ * The same on a tablet, between the touch sticks: what is wanted in every room
+ * is at the thumb that rests, and nowhere else. `plaza`: none where that is
+ * turned off.
+ */
+export function arrangeTouch(
+	room: Room,
+	parts: ModeParts,
+	ringTool: Tool | null,
+	plaza: Tool | null,
+): Arranged {
+	return {
+		...arrangeIn(room, { ...parts, steps: [] }, null, []),
+		ring: ringsOf(parts),
+		thumb: tools([plaza, ringTool, ...parts.steps]),
+	};
+}
+
+function arrangeIn(
+	room: Room,
+	parts: ModeParts,
+	ringTool: Tool | null,
+	finders: readonly Tool[],
+): Omit<Arranged, "thumb"> {
 	const { on, now, lies, panels, done, steps, view, near } = parts;
 	const rings = ringsOf(parts);
 	const sizes: Block[] =
@@ -249,7 +278,15 @@ export function arrangeRails(parts: ModeParts, ringTool: Tool) {
 }
 
 /** Every tool a room has, wherever: for its test, and to be sure that none is lost. */
-export function toolsOf({ tools: side, beside, near, shelf, view, ring }: Arranged): string[] {
-	const blocks = [...side.flat(), ...beside.flat(), ...near.flat(), ...shelf];
+export function toolsOf({
+	tools: side,
+	beside,
+	near,
+	shelf,
+	view,
+	ring,
+	thumb,
+}: Arranged): string[] {
+	const blocks = [...side.flat(), ...beside.flat(), ...near.flat(), ...shelf, ...thumb];
 	return [...new Set([...toolsIn(blocks), ...view, ...ring.flat()].map(({ id }) => id))];
 }

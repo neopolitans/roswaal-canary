@@ -1283,6 +1283,23 @@
 	opacity: 0.4;
 }
 
+/* -- a tablet: what is wanted in every room, two by two over the stick of the hand that rests -- */
+:root .vp-room.vp-room--touch .vp-col[data-thumb][data-fit] {
+	--wide: 62px;
+	--tile: 44px;
+	--name: 10px;
+}
+
+:root .vp-room.vp-room--touch .vp-col[data-thumb][data-fit] .vp-block {
+	display: grid;
+	grid-template-columns: repeat(2, 1fr);
+	gap: 2px;
+}
+
+:root .vp-room.vp-room--touch .vp-col[data-thumb][data-fit] .vp-side-name {
+	display: block;
+}
+
 /* The gear is at the pen's foot, clear of it. */
 .vp-pen-setup {
 	position: relative;

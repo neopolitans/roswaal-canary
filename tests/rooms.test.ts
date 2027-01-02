@@ -7,6 +7,7 @@ import { shelfFits } from "../src/extensions/placeEditor/app/rooms/Blocks.jsx";
 import {
 	arrange,
 	arrangeRails,
+	arrangeTouch,
 	everyTool,
 	inRings,
 	type ModeParts,
@@ -186,6 +187,36 @@ describe("the rooms", () => {
 		expect(rings.map((ring) => ring.length)).toEqual([7, 7, 6]);
 		expect(rings.flat()).toEqual(all);
 		expect(inRings(all.slice(0, 8)).map((ring) => ring.length)).toEqual([8]);
+	});
+});
+
+describe("the rooms on a tablet", () => {
+	const PLAZA = tool("handMenu");
+	const touched = (room: Room, parts: ModeParts) => arrangeTouch(room, parts, RING, PLAZA);
+
+	it("have the Plaza, the ring, Undo and Redo at the thumb, the same in every room and mode", () => {
+		for (const parts of Object.values(MODES))
+			for (const room of rooms)
+				expect(toolsIn(touched(room, parts).thumb).map(({ id }) => id)).toEqual([
+					..."handMenu ring undo redo".split(" "),
+				]);
+		const off = arrangeTouch("desk", sculpt, null, null);
+		expect(toolsIn(off.thumb).map(({ id }) => id)).toEqual(["undo", "redo"]);
+	});
+
+	it("have every tool there is, and none in sight twice", () => {
+		for (const parts of Object.values(MODES))
+			for (const room of rooms) {
+				const all = touched(room, parts);
+				const there = new Set([...toolsOf(all), ...parts.card.map(({ id }) => id)]);
+				for (const { id } of everyTool(parts)) expect(there, `${id} in ${room}`).toContain(id);
+				const { tools, beside, near, shelf, view, thumb } = all;
+				const seen = [
+					...toolsIn([...tools.flat(), ...beside.flat(), ...near.flat(), ...shelf, ...thumb]),
+					...view,
+				].map(({ id }) => id);
+				expect(seen, room).toEqual([...new Set(seen)]);
+			}
 	});
 });
 

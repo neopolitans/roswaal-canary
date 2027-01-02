@@ -16,8 +16,8 @@ import { Shelf, Standing } from "./Blocks.jsx";
 import { Dock } from "./Dock.jsx";
 import { goFrom, useHandMenu } from "./handMenu.js";
 import { useToolRing } from "./ownRing.js";
-import { arrange, type Block } from "./parts.js";
-import { HAND_MENU, RING, SEARCH, sketchedTools } from "./shared.js";
+import { arrange, arrangeTouch, type Block } from "./parts.js";
+import { HAND_MENU, PLAZA, RING, SEARCH, sketchedTools } from "./shared.js";
 import type { Tool } from "./Tool.jsx";
 import type { Mode } from "./WithMode.jsx";
 
@@ -25,12 +25,15 @@ import type { Mode } from "./WithMode.jsx";
 function Column({
 	at,
 	middle,
+	thumb,
 	label,
 	boxes,
 }: {
 	at: Hand;
 	/** Half way down the view, and not from its top. */
 	middle?: boolean;
+	/** Over the touch stick, and not from the view's top: what else is at that side is over it. */
+	thumb?: boolean;
 	label: string;
 	boxes: readonly (readonly Block[])[];
 }) {
@@ -38,9 +41,13 @@ function Column({
 	// In its place before it is seen to come to it; and again as what is in it may be another height.
 	useLayoutEffect(roomChanged);
 	useLayoutEffect(() => roomLater, []);
-	useComes(inside, `col-${at}`, { from: at });
+	useComes(inside, `${thumb ? "thumb" : "col"}-${at}`, { from: at });
 	return (
-		<div className={cx("vp-col", `vp-col--${at}`)} data-middle={middle || undefined}>
+		<div
+			className={cx("vp-col", `vp-col--${at}`)}
+			data-middle={middle || undefined}
+			data-thumb={thumb || undefined}
+		>
 			<div
 				ref={inside}
 				className="vp-col-in"
@@ -92,12 +99,10 @@ export function ModeRoom({
 	const ringed = room === "table" || ringOn === "on";
 	const [menuOn] = useHandMenu();
 	const finders = menuOn === "on" ? [HAND_MENU, SEARCH] : [SEARCH];
-	const { tools, beside, near, shelf, view, ring } = arrange(
-		room,
-		parts,
-		ringed ? RING : null,
-		finders,
-	);
+	const ringTool = ringed ? RING : null;
+	const { tools, beside, near, shelf, view, ring, thumb } = touch
+		? arrangeTouch(room, parts, ringTool, menuOn === "on" ? PLAZA : null)
+		: arrange(room, parts, ringTool, finders);
 	const rests: Hand = hand === "right" ? "left" : "right";
 	const first: readonly (readonly Block[])[] = modes ? [[{ kind: "tools", tools: modes }]] : [];
 	if (bare) return children;
@@ -124,6 +129,9 @@ export function ModeRoom({
 				{beside.length > 0 && (
 					<Column key={`beside-${rests}`} at={rests} label="The tool in hand" boxes={beside} />
 				)}
+				{thumb.length > 0 && (
+					<Column key={`thumb-${rests}`} at={rests} thumb label="At the thumb" boxes={[thumb]} />
+				)}
 				<ViewBall
 					controller={controller}
 					speed={state.speed}
@@ -132,7 +140,7 @@ export function ModeRoom({
 					bare={room === "table"}
 					side={room === "desk" ? hand : "right"}
 					tools={view}
-					card={[...(room === "desk" ? [] : finders), ...parts.card, ...more]}
+					card={[...(touch ? [SEARCH] : room === "desk" ? [] : finders), ...parts.card, ...more]}
 				>
 					{near.map((blocks, i) => (
 						<div

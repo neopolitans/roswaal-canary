@@ -191,7 +191,7 @@ export const CATEGORIES: readonly Category[] = [
 				title: "Gizmos",
 				kept: "browser",
 				groups: [
-					{ title: "Handles", ids: ["gizmoSize", "keepPivotEdit"] },
+					{ title: "Handles", ids: ["gizmoSize", "axisBall", "keepPivotEdit"] },
 					{ title: "Colours", ids: ["gizmoColours", "gizmoCustom", "gizmoEdges"] },
 				],
 			},

@@ -8,6 +8,7 @@
  */
 
 import {
+	type CSSProperties,
 	type ReactNode,
 	type RefObject,
 	useEffect,
@@ -22,6 +23,7 @@ import { heldZoom } from "../../../app/heldView.js";
 import { Icon } from "../../../app/icons.jsx";
 import { ifKeyed } from "../../../app/keyboardHere.js";
 import { roomChanged } from "../../../app/room.js";
+import { useBall } from "../axisBall.js";
 import { useAway, useTold } from "./BarChips.jsx";
 import { type Tool, ToolTile } from "./rooms/Tool.jsx";
 import { CameraMark, useOtherTools } from "./second/otherTools.jsx";
@@ -212,7 +214,11 @@ function Card({
 							title={title}
 							data-tool={id}
 							aria-pressed={on}
-							onClick={() => run()}
+							onClick={() => {
+								run();
+								// Under a finger it covers the scene: chosen from, it is done with.
+								if (finger) of.setOpen(false);
+							}}
 						>
 							{icon && <Icon name={icon} size={16} />}
 							<span className="menu-text">{label}</span>
@@ -353,9 +359,19 @@ export function ViewBall({
 	];
 	const others = useOtherTools(controller);
 	const { ortho } = useViewport(controller);
+	const { size } = useBall();
 	// Another button of the mode's is another height.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: it is asked for its place again.
-	useLayoutEffect(roomChanged, [all.length, others.length, ortho, bare, steers, side, children]);
+	useLayoutEffect(roomChanged, [
+		all.length,
+		others.length,
+		ortho,
+		bare,
+		steers,
+		side,
+		children,
+		size,
+	]);
 	return (
 		<div
 			className={cx(
@@ -366,6 +382,7 @@ export function ViewBall({
 				open && "open",
 				readout && "keep-readout",
 			)}
+			style={{ "--ball-size": size } as CSSProperties}
 			ref={wrap}
 		>
 			{children}

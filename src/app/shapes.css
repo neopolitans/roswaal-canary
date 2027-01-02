@@ -2052,13 +2052,6 @@
 	white-space: nowrap;
 }
 
-/* A tablet held upright: the row is as wide as the view, and the sticks stand over it. */
-@media (min-width: 700px) and (max-width: 1132px) and (hover: none) and (pointer: coarse) {
-	[data-view-mode] .next-layout .vp-touch {
-		bottom: calc(var(--edge) + 122px);
-	}
-}
-
 /* A phone held upright: panels are sheets over the row, in the sticks' place. */
 @media (max-width: 699px) {
 	.mode-panel.shapes-drawer,

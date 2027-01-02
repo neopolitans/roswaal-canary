@@ -28,6 +28,9 @@ export const RELEASES_1_1: Release[] = [
 			"**Several sketches at once.** In Edit, `Shift` and a tap picks a note or a drawing too, `Ctrl` and a tap one line, and `Shift` and a drag goes round many; **Several** does it for a pen or a finger. Move, scale, colour, duplicate or delete them together. In DataModel, pick rows with `Ctrl` and `Shift`, and hide them all with one eye.",
 			"**Draw From**, in the drafting tools' Options: lines along a tool land right in front of you, on the surface behind it, or on the tool itself.",
 			"**Compiling shaders**, a card with a bar over the place, while its shaders are built for the first time.",
+			"On a tablet **the touch sticks are in Shape and Sketch too**, in every room. A pen draws straight through them, and the hand that holds it does not move them.",
+			"On a tablet **the Tool Plaza has a button of its own** in Shape and Sketch. It is over the stick of the hand that rests, with the Tool Ring, Undo and Redo, in the same place in every room.",
+			"**Axis Ball Size**, in Settings › Place Editor › Gizmos: the ball with X, Y and Z, from 75% to 250%. On a touch screen it starts larger, and a finger near one of its ends takes that end.",
 		],
 		changed: [
 			"**Curves by**, in the drafting tools' Options: a curve along the protractor or the compass sweeps any number of degrees at a time, 7.5 or 180 as you like. It was 15, or whole degrees with `Shift`.",
@@ -37,6 +40,7 @@ export const RELEASES_1_1: Release[] = [
 			"A ring drawn round something in a note is as far off as what is in it.",
 			"A wire connects to a pin near where you let go of it.",
 			"The Tool Ring and the Tool Plaza have a page of their own: Settings › Controls › Tool Ring and Plaza.",
+			"On a tablet, **Desk, Scene and Table are laid out anew**, held either way. There is one column, at the side of the hand that rests, and the other side has the view alone: **Focus, Fit All, Square on** and the dots, whose menu has Grid, Layers and DataModel. Scene's shelf lies between the touch sticks. What the tool in hand has of its own is at the foot, and **Done** over it.",
 			"In Sketch and Shape, Layers and DataModel stand under the view's own buttons, and Pen is **Pen Setup**.",
 			"**Match System** and **Match Classic System** are the new names of the two themes that go with your device.",
 			"In a note only what is surely a shape is made clean. Large handwriting stays as you wrote it.",

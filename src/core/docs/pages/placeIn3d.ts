@@ -447,7 +447,7 @@ export function placeEditorMovingPage(): DocPage {
 					["Fly", "{{`W` `A` `S` `D`, `Q` down and `E` up; `Shift` + scroll sets the speed}}"],
 					[
 						"Fly on a touch screen",
-						"The left stick moves and the right one looks round; the buttons beside it go up and down",
+						"The left stick moves and the right one looks round; the buttons beside it go up and down. They are in Shape and Sketch too, where a pen draws straight through them",
 					],
 					[
 						"Move the touch controls",

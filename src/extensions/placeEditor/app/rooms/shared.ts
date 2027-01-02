@@ -29,6 +29,14 @@ export const HAND_MENU: Tool = {
 	run: () => askHand({ what: "menu", at: viewMiddle() }),
 };
 
+/** The same on a touch screen, by its own name: it has no key there, and this is the way to it. */
+export const PLAZA: Tool = {
+	...HAND_MENU,
+	icon: "plaza",
+	short: undefined,
+	title: "Every menu there is, in rows",
+};
+
 /** The search for anything that can be done. */
 export const SEARCH: Tool = {
 	id: "find",

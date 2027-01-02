@@ -74,8 +74,17 @@ export const DRAWING = {
 	},
 	drawingHand: {
 		title: "Drawing hand",
-		help: "In Desk the tools are at the other side, clear of it, and the view's ball at this one.",
+		help: "In Desk, and everywhere on a tablet, the tools are at the other side, and the view's ball at this one.",
 		words: ["left handed", "right handed", "lefty", "pen", "stylus"],
+		needs: ["nextLayout"],
+	},
+	axisBall: {
+		title: "Axis Ball Size",
+		help: "The ball with X, Y and Z at the 3D view's top, which turns the view.",
+		words: [
+			...["orb", "axes", "axis", "compass", "gizmo size", "XYZ", "view cube", "bigger", "larger"],
+			...["scale", "easier to tap", "touch"],
+		],
 		needs: ["nextLayout"],
 	},
 	touchControls: {

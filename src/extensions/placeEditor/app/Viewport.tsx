@@ -226,6 +226,7 @@ import {
 	speedText,
 } from "./viewport/speed.js";
 import { startRuns, startText } from "./viewport/startLog.js";
+import { sticksGiveWay } from "./viewport/stickHands.js";
 import type { TerrainState } from "./viewport/terrain.js";
 import {
 	heatStyled,
@@ -468,6 +469,14 @@ export function Viewport({
 
 	const rise = useFade<HTMLSpanElement>();
 	const touch = useRef<HTMLDivElement>(null);
+	const drawing = state.shaping !== null || state.sketching !== null;
+	useEffect(() => {
+		if (!drawing || !touch.current) return;
+		return sticksGiveWay(
+			touch.current,
+			() => holder.current?.querySelector<HTMLElement>("canvas") ?? null,
+		);
+	}, [drawing]);
 	const shown = problem ?? state.error;
 	const covered = drawnFile !== file && (drawnFile !== null || modelOf(file) !== null);
 	return (

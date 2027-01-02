@@ -3,6 +3,7 @@
 import { cx } from "../../../app/cx.js";
 import { ROOMS, useRoom, useToolNames } from "../../../app/drawRoom.js";
 import { MENU_TOUCH } from "../../../app/menuRow.js";
+import { NumberSlider } from "../../../app/NumberSlider.jsx";
 import { useNextLayout } from "../../../app/nextLayout.js";
 import { useMedia, usePhone } from "../../../app/Popout.jsx";
 import { closeSettings } from "../../../app/settingsAsked.js";
@@ -13,6 +14,7 @@ import { useToolRing } from "../app/rooms/ownRing.js";
 import { askArrange, canArrange } from "../app/shapes/arrangeAsk.js";
 import { useRingMiddle, useSizeShown } from "../app/shapes/HandTools.jsx";
 import { HANDS, useHand } from "../app/shapes/modeForm.js";
+import { BALL, setBall, useBall } from "../axisBall.js";
 import { DRAWING } from "./ownWords.js";
 
 function Ways<T extends string>({
@@ -204,6 +206,43 @@ export function SizeShownRow() {
 	return (
 		<Row label={title} setting="sizeShown" help={help} words={words}>
 			<Ways label={title} ways={SIZE_SHOWN} now={shown} set={noted("sizeShown", setShown)} />
+		</Row>
+	);
+}
+
+const perCent = (v: number, decimals = 0) => `${(v * 100).toFixed(decimals)}%`;
+
+/** The ball in the view grows as it is dragged. */
+export function AxisBallRow() {
+	const { size, chosen } = useBall();
+	if (!useNextLayout()) return null;
+	const { title, help, words } = DRAWING.axisBall;
+	return (
+		<Row
+			label={title}
+			setting="axisBall"
+			help={help}
+			words={words}
+			changed={chosen}
+			onReset={() => {
+				setBall(null);
+				noteChanged("axisBall");
+			}}
+			resetTitle={`Reset ${title}`}
+		>
+			<div className="pencil-slide">
+				<NumberSlider
+					label={title}
+					range={{ min: BALL.min, max: BALL.max, soft: false }}
+					limits={[BALL.min, BALL.max]}
+					value={size}
+					percent
+					unit=""
+					said={perCent}
+					onChange={(v) => setBall(Math.round(v * 100) / 100)}
+					onEnd={() => noteChanged("axisBall")}
+				/>
+			</div>
 		</Row>
 	);
 }

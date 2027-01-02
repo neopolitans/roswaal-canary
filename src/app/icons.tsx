@@ -231,6 +231,9 @@ export const ICONS = {
 	/** Global space: a globe, its equator and a meridian. */
 	vpGlobe:
 		"M480-120A360 360 0 1 1 480-840A360 360 0 1 1 480-120M120-480H840M480-840C360-720 360-240 480-120M480-840C600-720 600-240 480-120",
+	/** The Tool Plaza: its middle, with rows of menus over and under it. */
+	plaza:
+		"M110-770H290M390-770H570M670-770H850M290-590H670V-370H290ZM110-190H290M390-190H570M670-190H850",
 	/** The view's axes: three lines out from one point. */
 	vpAxes: "M480-480V-840M480-480L800-300M480-480L160-300",
 	/** Shapes, and its dock's: drawn here. */
@@ -421,6 +424,7 @@ export const STROKED: Partial<Record<string, number>> = {
 	vpPivot: 64,
 	vpCapture: 64,
 	vpGlobe: 64,
+	plaza: 72,
 	vpAxes: 64,
 	shapes: 60,
 	eye: 60,

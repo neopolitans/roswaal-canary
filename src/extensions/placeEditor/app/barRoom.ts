@@ -41,9 +41,11 @@ const LOW = 80;
 const SHORT = 56;
 /** How a column is drawn, the roomiest first: rooms.css, `data-fit`. */
 const FITS = 5;
+/** Between two boxes of a column, and two columns over each other: rooms.css. */
+const BOXES = 8;
 /** So wide a view, a shelf has its tools' names. */
 const NAMED = 1560;
-/** What the touch sticks have of the foot. */
+/** What the touch sticks have of the foot, where they stand over a bar. */
 const STICKS = 204;
 
 /**
@@ -69,6 +71,8 @@ function rowWidth(row: Element): number {
 /** The panels, folded to a title or not, and those dragged out as windows. */
 const CARDS = ".dock:not(.drawer) > .card";
 const WINDOWS = ".float-layer > .card";
+/** Each of the touch controls. */
+const STICK = ".vp-touch :is(.vp-stick, .vp-rise)";
 
 /** What is seen to go to its new place, each one surface: the bar and its row go together, chip by chip. */
 const GOES = [
@@ -91,16 +95,29 @@ interface Kept {
 	stood: WeakMap<Element, Stood>;
 	/** What a column was fitted to, and how it came out: see `fitted`. */
 	fit: WeakMap<Element, { room: number; many: number; tall: number }>;
+	/** What is at the thumb, as tall as it was at the most: with less in it for a while, nothing over it comes down. */
+	thumb: number;
+	/** And its sliders as long as they were at the least. */
+	long: number;
+	/** In so much room between the top and the stick. */
+	high: number;
+	least: WeakMap<Element, { many: number; tall: number }>;
 }
 
 /** The least the drafting tools stand off the foot: over Show Keys. */
 const FOOT = 62;
+/** They want so much between the touch sticks, or lie over those. */
+const DRAFTS = 560;
+/** And are so wide over them: three lines of them. */
+const DRAFTS_OVER = 440;
 
 /** Everything of a view in its place, once. */
 class Placing {
 	private readonly size: { w: number; h: number };
 	private readonly cards: Box[];
 	private readonly windows: Box[];
+	/** The touch sticks, and Up and Down, where a room is drawn in round them: the tools give way to each. None on a phone. */
+	private readonly sticks: Box[];
 	/** The view is as large as it was: things may stay. In another size of it all go along. */
 	private readonly same: boolean;
 	private readonly writes: (() => void)[] = [];
@@ -120,8 +137,8 @@ class Placing {
 		kept.size = size;
 		// Where each is laid out, whatever it is on its way from.
 		const { left, top } = view.getBoundingClientRect();
-		const boxes = (which: string) =>
-			[...workspace.querySelectorAll<HTMLElement>(which)]
+		const boxes = (which: string, within: Element = workspace) =>
+			[...within.querySelectorAll<HTMLElement>(which)]
 				.filter((el) => !el.closest(".motion-gone") && el.offsetWidth > 0)
 				.map(placeOf)
 				.map((at) => ({
@@ -132,6 +149,7 @@ class Placing {
 				}));
 		this.cards = boxes(CARDS);
 		this.windows = boxes(WINDOWS);
+		this.sticks = view.querySelector(".vp-room--touch") ? boxes(STICK, view) : [];
 	}
 
 	/**
@@ -172,8 +190,10 @@ class Placing {
 	private beside(top: number): [left: number, right: number] {
 		const { w, h } = this.size;
 		const gap = (covers: Box[]) => middleOf(across(w, covers, top, h), w, LEAST);
-		let room = gap([...this.cards, ...this.windows]);
-		if (this.windows.length > 0 && (!room || room[1] - room[0] < LEAST)) room = gap(this.cards);
+		const { cards, windows, sticks } = this;
+		let room = gap([...cards, ...windows, ...sticks]);
+		if (windows.length > 0 && (!room || room[1] - room[0] < LEAST))
+			room = gap([...cards, ...sticks]);
 		const [from, to] = room ?? [GAP, w - GAP];
 		return [from, w - to];
 	}
@@ -241,7 +261,7 @@ class Placing {
 	 * the names under its tools, and last its boxes stand side by side
 	 * (rooms.css, `data-fit`). Answers how tall it is then.
 	 */
-	private fitted(el: HTMLElement, room: number): number {
+	private fitted(el: HTMLElement, room: number, longest = LONG, enough = LONG_ENOUGH): number {
 		const inside = el.firstElementChild as HTMLElement;
 		// Tried out it is laid out several times over, and this is asked at every
 		// frame as the view turns: with the same room and the same in it, it stands.
@@ -257,17 +277,117 @@ class Placing {
 		el.style.setProperty("--most", `${Math.max(0, Math.floor(room))}px`);
 		for (let fit = 0; fit < FITS; fit++) {
 			el.dataset.fit = `${fit}`;
-			long(LONG);
+			long(longest);
 			const over = inside.offsetHeight - room;
 			if (over <= 0) break;
 			if (tops.size === 0) continue;
-			const left = LONG - Math.ceil(over / tops.size);
+			const left = longest - Math.ceil(over / tops.size);
 			long(Math.max(SHORT, left));
-			if (left >= (fit < 2 ? LONG_ENOUGH : fit < 3 ? LOW : SHORT)) break;
+			if (left >= (fit < 2 ? enough : fit < 3 ? Math.min(enough, LOW) : SHORT)) break;
 		}
 		const tall = inside.offsetHeight;
 		this.kept.fit.set(el, { room, many, tall });
 		return Math.min(tall, room);
+	}
+
+	/** As high as there is room between `covers`, where a column so `wide` stands at `side`: the longest stretch. */
+	private stretch(side: Side, wide: number, covers: readonly Box[]): [number, number] {
+		const { size, top } = this;
+		const [a, b] = side === "left" ? [0, GAP * 2 + wide] : [size.w - GAP * 2 - wide, size.w];
+		const ends = [
+			...covers.filter(({ x, w }) => x < b && x + w > a).sort((one, other) => one.y - other.y),
+			{ y: size.h, h: 0 },
+		];
+		let best: [number, number] = [top, top];
+		let from = top;
+		for (const { y, h } of ends) {
+			if (y - GAP - from > best[1] - best[0]) best = [from, y - GAP];
+			from = Math.max(from, y + h + GAP);
+		}
+		return best;
+	}
+
+	/**
+	 * The columns of a room with touch sticks. What is at the thumb is right over
+	 * the stick, in every room; the rest is over that, from the top down.
+	 */
+	private overSticks(covers: readonly Box[], round: Box): Box[] {
+		const { kept } = this;
+		const columns = this.all(".vp-col");
+		const [thumb] = columns.filter((el) => el.dataset.thumb !== undefined);
+		const upper = columns.filter((el) => el !== thumb);
+		const sideOf = (el: HTMLElement): Side =>
+			el.classList.contains("vp-col--left") ? "left" : "right";
+		const wide = Math.max(0, ...columns.map((el) => el.offsetWidth));
+		const [from, to] = this.stretch(columns[0] ? sideOf(columns[0]) : "left", wide, covers);
+		// The sticks went elsewhere, as they do on the way in from Build: other room, and nothing to keep to.
+		if (kept.high !== to - from) Object.assign(kept, { high: to - from, thumb: 0, long: LONG });
+		const place = (el: HTMLElement, tall: number, end: number, wish: number) => {
+			const how = { side: sideOf(el), w: el.offsetWidth, h: tall, from, to: end, wish };
+			return this.stand(el, how, [round]);
+		};
+		// The tools first, over the least that the thumb's can do with: the sliders have the rest.
+		const least = thumb ? this.least(thumb) + BOXES : 0;
+		const [over] = upper;
+		let high = over ? this.fitted(over, to - from - least) + BOXES : 0;
+		// A stick that somebody put half way up leaves too little over or under it: the tools stand beside both.
+		const aside = over?.dataset.fit === `${FITS - 1}`;
+		if (aside) high = 0;
+		const bars: Box[] = [];
+		if (thumb) {
+			const tall = this.fitted(thumb, to - from - high, kept.long, LOW);
+			// As long as they came out with the most beside them, whatever tool is in hand.
+			if (thumb.querySelector(".vp-tall"))
+				kept.long = Number.parseFloat(thumb.style.getPropertyValue("--long")) || kept.long;
+			bars.push(place(thumb, tall, to, to - tall));
+			kept.thumb = Math.min(Math.max(kept.thumb, tall), to - from - high);
+		}
+		if (over && aside) {
+			const [top, end] = [this.top, this.size.h - GAP];
+			const tall = this.fitted(over, end - top);
+			const how = {
+				side: sideOf(over),
+				w: over.offsetWidth,
+				h: tall,
+				from: top,
+				to: end,
+				wish: top,
+			};
+			bars.push(this.stand(over, how, [round, ...covers, ...bars]));
+		} else if (over) {
+			const end = thumb ? to - kept.thumb - BOXES : to;
+			const tall = high - BOXES;
+			bars.push(place(over, tall, end, over.dataset.low === undefined ? from : end - tall));
+		}
+		return bars;
+	}
+
+	/** How low a column with sliders can be, its names kept: asked once for what is in it. */
+	private least(el: HTMLElement): number {
+		const many = el.getElementsByTagName("*").length;
+		const was = this.kept.least.get(el);
+		if (was?.many === many && this.same) return was.tall;
+		el.dataset.fit = "0";
+		el.style.setProperty("--long", `${LOW}px`);
+		const tall = (el.firstElementChild as HTMLElement).offsetHeight;
+		this.kept.least.set(el, { many, tall });
+		this.kept.fit.delete(el);
+		return tall;
+	}
+
+	/** Where the drafting tools lie, over what begins at `lowest`: between the sticks, or where that is too narrow over them, beside the columns. */
+	private draftTools(lowest: number, columns: readonly Box[]): Record<string, string> {
+		const { size, sticks } = this;
+		const over = Math.min(...sticks.map(({ y }) => y));
+		const between = middleOf(across(size.w, sticks, over, size.h), size.w, DRAFTS);
+		const fits = between !== null && between[1] - between[0] >= DRAFTS;
+		const beside = middleOf(across(size.w, columns, over - GAP * 2, over), size.w, LEAST);
+		const [from, to] = (fits ? between : beside) ?? [GAP, size.w - GAP];
+		return {
+			"--draft-foot": px(size.h - (fits ? lowest : Math.min(lowest, over)) + GAP),
+			"--draft-mid": px((from + to) / 2),
+			"--draft-most": px(fits ? to - from : Math.min(DRAFTS_OVER, to - from)),
+		};
 	}
 
 	/** The ball, the columns at the sides, a mode's cards beside them, and what hangs at the top. */
@@ -283,18 +403,28 @@ class Placing {
 		const round: Box = { x: by === "left" ? off : size.w - off - w, y: top, w, h };
 		const bars: Box[] = [];
 		const sticks = this.all(".vp-touch").some((el) => el.offsetHeight > 0);
-		for (const el of this.all(".vp-col")) {
-			const side: Side = el.classList.contains("vp-col--left") ? "left" : "right";
-			const to = size.h - (sticks ? STICKS : GAP);
-			const tall = this.fitted(el, to - top);
-			const wish = el.dataset.middle === undefined ? top : (size.h - tall) / 2;
-			const how = { side, w: el.offsetWidth, h: tall, from: top, to, wish };
-			bars.push(this.stand(el, how, [...foot, round, ...bars]));
-		}
+		const over =
+			this.sticks.length > 0 ? size.h - Math.min(...this.sticks.map(({ y }) => y)) + GAP : STICKS;
+		if (this.all(".vp-room--touch").length > 0)
+			bars.push(...this.overSticks([...this.sticks, ...foot], round));
+		else
+			for (const el of this.all(".vp-col")) {
+				const side: Side = el.classList.contains("vp-col--left") ? "left" : "right";
+				const to = size.h - (sticks ? over : GAP);
+				const tall = this.fitted(el, to - top);
+				const wish = el.dataset.middle === undefined ? top : (size.h - tall) / 2;
+				const how = { side, w: el.offsetWidth, h: tall, from: top, to, wish };
+				bars.push(this.stand(el, how, [...foot, round, ...bars]));
+			}
 		const open = this.all(".mode-panel.shapes-drawer").map((el) => {
 			// As tall as it may ever be: another tab of it is no other place.
 			// Clear of the bar, and of the touch sticks.
-			const under = Math.min(foot[0]?.y ?? size.h, sticks ? size.h - STICKS + GAP : size.h);
+			const at = this.sticks.length > 0 ? foot : foot.slice(0, 1);
+			const under = Math.min(
+				size.h,
+				...at.map(({ y }) => y),
+				sticks ? size.h - over + GAP : size.h,
+			);
 			const h = Math.max(120, under - top - GAP);
 			this.set(el, { "--panel-most": px(h) });
 			const side: Side = el.classList.contains("mode-panel--left") ? "left" : "right";
@@ -303,7 +433,10 @@ class Placing {
 		});
 		// What is laid over the foot stands on what is there already: the drafting tools (rooms.css).
 		const lowest = Math.min(size.h, ...foot.map(({ y }) => y));
-		this.set(this.view, { "--draft-foot": px(Math.max(FOOT, size.h - lowest + GAP)) });
+		const touched = this.sticks.length > 0;
+		for (const tray of this.all(".draft-tray")) tray.toggleAttribute("data-between", touched);
+		if (touched) this.set(this.view, this.draftTools(lowest, bars));
+		else this.set(this.view, { "--draft-foot": px(Math.max(FOOT, size.h - lowest + GAP)) });
 		const left = clear("left", 44, 44, [...this.cards, ...open]);
 		// The plane that is drawn on is said at the top, beside the ball or a card that is open.
 		const flat = clear("right", 200, 44, [...this.cards, ...open, ...bars, round]);
@@ -373,7 +506,10 @@ export function useBarRoom(dock: RefObject<HTMLElement | null>, fits: boolean): 
 	const [few, setFew] = useState(false);
 	/** How wide the whole bar was, the last time it did not fit. */
 	const whole = useRef(0);
-	const kept = useRef<Kept>({ size: "", shift: 0, stood: new WeakMap(), fit: new WeakMap() });
+	const kept = useRef<Kept>({
+		...{ size: "", shift: 0, thumb: 0, long: LONG, high: 0 },
+		...{ stood: new WeakMap(), fit: new WeakMap(), least: new WeakMap() },
+	});
 	const settle = useRef<() => void>(() => undefined);
 	const watched = useRef<Watching | null>(null);
 	useLayoutEffect(() => {

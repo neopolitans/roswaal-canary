@@ -5,7 +5,8 @@
  *
  * Desk: the tools down one side, what is in hand down the other, and the modes
  * beside the mark. Scene: one shelf at the foot. Table: two sliders and a few
- * things, and all else in the ring at the hand.
+ * things, and all else in the ring at the hand. On a tablet each is laid out
+ * round the touch sticks (`arrangeTouch`).
  */
 
 import { useSyncExternalStore } from "react";

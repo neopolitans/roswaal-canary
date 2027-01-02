@@ -1296,23 +1296,6 @@
 	opacity: 0.4;
 }
 
-/* -- a tablet: what is wanted in every room, two by two over the stick of the hand that rests -- */
-:root .vp-room.vp-room--touch .vp-col[data-thumb][data-fit] {
-	--wide: 62px;
-	--tile: 44px;
-	--name: 10px;
-}
-
-:root .vp-room.vp-room--touch .vp-col[data-thumb][data-fit] .vp-block {
-	display: grid;
-	grid-template-columns: repeat(2, 1fr);
-	gap: 2px;
-}
-
-:root .vp-room.vp-room--touch .vp-col[data-thumb][data-fit] .vp-side-name {
-	display: block;
-}
-
 /* The gear is at the pen's foot, clear of it. */
 .vp-pen-setup {
 	position: relative;
@@ -1428,8 +1411,29 @@
 	}
 }
 
+/* Between the touch sticks, or over them where that is too narrow: barRoom.ts. */
+.draft-tray[data-between] {
+	left: var(--draft-mid);
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 4px 14px;
+	width: max-content;
+	max-width: var(--draft-most);
+}
+
+.draft-tray[data-between] > .draft-group + .draft-group {
+	margin-left: 0;
+	padding-left: 0;
+	border-left: 0;
+}
+
+.draft-tray[data-between] > .draft-group > button {
+	min-width: 44px;
+	height: 44px;
+}
+
 @media (max-width: 1180px) {
-	.draft-tray {
+	.draft-tray:not([data-between]) {
 		flex-wrap: wrap;
 		justify-content: center;
 		row-gap: 4px;
@@ -1462,4 +1466,278 @@
 	.draft-group > .draft-word {
 		padding: 0 9px;
 	}
+}
+
+/* -- a tablet, in every room: one column at the side of the hand that rests, over its touch stick, the
+   drawing hand's side for the view alone, and a shelf between the sticks (arrangeTouch in rooms/parts.ts) --
+   Two abreast, and three where a window held sideways is low. Names wherever there is the height, in both modes. */
+.vp-room--touch {
+	--abreast: 2;
+}
+
+@media (orientation: landscape) and (max-height: 899px) {
+	.vp-room--touch.vp-room--desk {
+		--abreast: 3;
+	}
+}
+
+:root .vp-room.vp-room--touch :is(.vp-col[data-fit], .vp-view--ball:not(.vp-view--bare)) {
+	--wide: 62px;
+	--across: calc(var(--wide) * var(--abreast) + 2px * (var(--abreast) - 1));
+	--tile: max(44px, var(--tool-tile, 0px));
+	--name: 0px;
+}
+
+:root .vp-room--touch .vp-col .vp-side-line {
+	display: none;
+}
+
+:root .vp-room.vp-room--touch .vp-col[data-fit][data-fit] .vp-side-name {
+	display: none;
+}
+
+@media (min-height: 700px) {
+	:root[data-tool-names] .vp-room.vp-room--touch :is(.vp-col:is([data-fit="0"], [data-fit="1"]), .vp-view--ball:not(.vp-view--bare)) {
+		--name: 10px;
+	}
+
+	:root[data-tool-names] .vp-room.vp-room--touch .vp-col:is([data-fit="0"], [data-fit="1"]) .vp-side-name {
+		display: block;
+	}
+}
+
+/* The four at the thumb always have theirs, as one of them is the way to all the rest; and they are two by two
+   however wide the column over them is, so that each is in one place in every room. */
+:root .vp-room.vp-room--touch .vp-col[data-thumb][data-fit] .vp-box:last-child {
+	--across: calc(var(--wide) * 2 + 2px);
+}
+
+:root[data-tool-names] .vp-room.vp-room--touch .vp-col[data-thumb][data-fit] .vp-box:last-child {
+	--name: 10px;
+}
+
+:root[data-tool-names] .vp-room.vp-room--touch .vp-col[data-thumb][data-fit] .vp-box:last-child .vp-side-name {
+	display: block;
+}
+
+/* A row that is not full is as wide as the others. */
+:root .vp-room--touch .vp-col .vp-block--tools {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 2px;
+	width: var(--across);
+}
+
+:root .vp-room--touch .vp-col .vp-block--tools > .vp-side-tile {
+	flex: 1 0 var(--wide);
+}
+
+/* Table's few, and the colour among them. */
+:root .vp-room--touch.vp-room--table .vp-col:not([data-thumb]) .vp-box {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 2px;
+	width: calc(var(--across) + 10px);
+}
+
+:root .vp-room--touch.vp-room--table .vp-col:not([data-thumb]) .vp-block {
+	display: contents;
+}
+
+:root .vp-room--touch.vp-room--table .vp-col .vp-well {
+	flex: 1 0 var(--wide);
+	width: auto;
+}
+
+:root .vp-room--touch.vp-room--table .vp-well > .vp-side-paint {
+	width: calc(100% - 10px);
+	height: 28px;
+	aspect-ratio: auto;
+	border: 2px solid var(--fg);
+	border-radius: 8px;
+}
+
+/* The sizes stand beside each other, and one alone has the room of both; the Stabiliser lies under them. */
+:root .vp-room--touch .vp-col[data-thumb] .vp-block--sizes {
+	display: grid;
+	grid-template-columns: repeat(2, var(--wide));
+	gap: 2px;
+	width: auto;
+}
+
+:root .vp-room--touch .vp-col .vp-tall {
+	justify-self: center;
+	width: calc(var(--wide) - 2px);
+}
+
+:root .vp-room--touch .vp-col .vp-tall:only-of-type {
+	grid-column: 1 / -1;
+	width: calc(var(--wide) * 2);
+}
+
+:root .vp-room--touch .vp-col .vp-side-tile.vp-steady {
+	grid-column: 1 / -1;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 4px;
+	width: calc(var(--wide) * 2 + 2px);
+	height: 44px;
+	padding: 0 8px;
+}
+
+:root .vp-room--touch .vp-steady > .vp-steady-now {
+	display: contents;
+}
+
+:root .vp-room--touch .vp-steady .vp-side-name {
+	flex: 1;
+	padding: 0;
+	margin: 0;
+	text-align: left;
+}
+
+:root .vp-room--touch .vp-steady-now > b {
+	order: 1;
+}
+
+/* Desk's colour is over the sizes, and where it is low beside them, as tall as they are. */
+.vp-room--touch .vp-box--made {
+	gap: 4px;
+}
+
+:root .vp-room--touch .vp-col .vp-side-tile.vp-well:focus-visible {
+	outline-offset: 0;
+}
+
+:root .vp-room--touch.vp-room--desk .vp-block--colours .vp-dot {
+	flex: 1;
+	width: auto;
+	height: 44px;
+}
+
+:root .vp-room--touch.vp-room--desk .vp-block--colours .vp-dot:nth-child(n + 4) {
+	display: none;
+}
+
+.vp-room--touch .vp-dot > i {
+	width: 24px;
+	height: 24px;
+}
+
+@media (orientation: landscape) and (max-height: 899px) {
+	.vp-room--touch.vp-room--desk .vp-box--made {
+		grid-template: 1fr auto / repeat(3, var(--wide));
+		gap: 2px;
+	}
+
+	:root .vp-room--touch.vp-room--desk .vp-col[data-thumb] .vp-box--made .vp-block--sizes {
+		display: contents;
+	}
+
+	.vp-room--touch.vp-room--desk .vp-box--made .vp-tall {
+		grid-row: 1 / 3;
+	}
+
+	:root .vp-room--touch.vp-room--desk .vp-col .vp-box--made .vp-tall:only-of-type {
+		grid-column: 1 / 3;
+	}
+
+	/* The Stabiliser under the colour: the sizes have all the height. */
+	:root .vp-room--touch.vp-room--desk .vp-col .vp-box--made .vp-side-tile.vp-steady {
+		grid-area: 2 / 3;
+		display: grid;
+		align-content: center;
+		justify-content: center;
+		gap: 0;
+		width: var(--wide);
+		height: calc(var(--tile) + var(--name));
+		padding: 0;
+	}
+
+	:root .vp-room--touch.vp-room--desk .vp-box--made .vp-steady > .vp-steady-now {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 3px;
+		height: 22px;
+	}
+
+	:root .vp-room--touch.vp-room--desk .vp-box--made .vp-block--colours {
+		grid-area: 1 / 3;
+		width: var(--wide);
+	}
+
+	:root .vp-room--touch.vp-room--desk .vp-box--made .vp-well {
+		grid-template-rows: 1fr auto;
+		align-content: stretch;
+		width: 100%;
+		height: 100%;
+	}
+
+	.vp-room--touch.vp-room--desk .vp-box--made .vp-well > .vp-side-paint {
+		height: 100%;
+	}
+
+	.vp-room--touch.vp-room--desk .vp-box--made .vp-dyes-in {
+		display: none;
+	}
+}
+
+/* The brushes one likes are two abreast, and there where nothing else is the lower for them. */
+:root .vp-room--touch.vp-room--desk .vp-block--brushes {
+	grid-template-columns: repeat(2, 1fr);
+}
+
+:root .vp-room--touch.vp-room--desk .vp-kin {
+	height: 44px;
+}
+
+@media (max-height: 1039px) {
+	:root .vp-room--touch.vp-room--desk .vp-kin {
+		display: none;
+	}
+}
+
+/* Short of everything, one column still, and it scrolls. */
+.vp-room--touch .vp-col[data-fit="4"] > .vp-col-in {
+	grid-template-columns: auto;
+}
+
+:root .vp-room--touch .vp-view-box > .vp-side-tile.vp-view-button:not(.vp-view--bare *) {
+	align-self: stretch;
+	min-height: 44px;
+}
+
+/* All there is between the sticks, filled from its start: a tool is where it was, whatever another brings with it. */
+.vp-room--touch.vp-room--scene .vp-shelf {
+	justify-content: flex-start;
+	width: var(--vp-free);
+}
+
+/* The shelf's: between the sticks a colour is as large as any tool. */
+:root .vp-room--touch .vp-shelf .vp-dyes-in {
+	grid-template-rows: auto;
+}
+
+:root .vp-room--touch .vp-shelf .vp-dot {
+	width: 44px;
+	height: 44px;
+}
+
+.vp-room--touch .vp-shelf {
+	padding: 5px;
+}
+
+.vp-chip.vp-done-chip,
+.vp-chip.vp-done-chip:hover:not(:disabled) {
+	padding: 0 18px;
+	font-weight: 600;
+	color: #fff;
+	background: var(--accent);
+}
+
+:root[data-look="four-colours"] .vp-chip.vp-done-chip {
+	color: var(--four-black);
+	background: var(--four-orange);
 }

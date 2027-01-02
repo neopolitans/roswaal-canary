@@ -26,6 +26,7 @@ import { cx } from "../../../app/cx.js";
 import { Icon } from "../../../app/icons.jsx";
 import { useNextLayout } from "../../../app/nextLayout.js";
 import { useMedia } from "../../../app/Popout.jsx";
+import { roomChanged } from "../../../app/room.js";
 import {
 	draftArrangement,
 	onTouchLayout,
@@ -206,8 +207,14 @@ function Placed({
 
 	const kept = now && shown[now.shape];
 	const boxes = now && kept ? arranged(kept, now.sizes, now.area, [...now.kept, ...dock]) : null;
+	const stands = useRef("");
 	useLayoutEffect(() => {
-		if (touch.current) place(touch.current, boxes);
+		if (!touch.current) return;
+		place(touch.current, boxes);
+		// The tools of Shape and Sketch go round them: barRoom.ts.
+		const now = JSON.stringify(boxes);
+		if (now !== stands.current) roomChanged();
+		stands.current = now;
 	});
 	useLayoutEffect(() => {
 		const el = touch.current;

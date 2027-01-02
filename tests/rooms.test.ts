@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ROOMS, type Room, roomBefore, roomFor } from "../src/app/drawRoom.js";
-import { shelfFits } from "../src/extensions/placeEditor/app/rooms/Blocks.jsx";
+import { dyesFit, shelfFits } from "../src/extensions/placeEditor/app/rooms/Blocks.jsx";
 import {
 	arrange,
 	arrangeRails,
@@ -197,11 +197,11 @@ describe("the rooms on a tablet", () => {
 	it("have the Plaza, the ring, Undo and Redo at the thumb, the same in every room and mode", () => {
 		for (const parts of Object.values(MODES))
 			for (const room of rooms)
-				expect(toolsIn(touched(room, parts).thumb).map(({ id }) => id)).toEqual([
+				expect(toolsIn(touched(room, parts).thumb.at(-1) ?? []).map(({ id }) => id)).toEqual([
 					..."handMenu ring undo redo".split(" "),
 				]);
 		const off = arrangeTouch("desk", sculpt, null, null);
-		expect(toolsIn(off.thumb).map(({ id }) => id)).toEqual(["undo", "redo"]);
+		expect(toolsIn(off.thumb.at(-1) ?? []).map(({ id }) => id)).toEqual(["undo", "redo"]);
 	});
 
 	it("have every tool there is, and none in sight twice", () => {
@@ -212,11 +212,58 @@ describe("the rooms on a tablet", () => {
 				for (const { id } of everyTool(parts)) expect(there, `${id} in ${room}`).toContain(id);
 				const { tools, beside, near, shelf, view, thumb } = all;
 				const seen = [
-					...toolsIn([...tools.flat(), ...beside.flat(), ...near.flat(), ...shelf, ...thumb]),
+					...toolsIn([
+						...tools.flat(),
+						...beside.flat(),
+						...near.flat(),
+						...shelf,
+						...thumb.flat(),
+					]),
 					...view,
 				].map(({ id }) => id);
 				expect(seen, room).toEqual([...new Set(seen)]);
 			}
+	});
+});
+
+describe("each room on a tablet", () => {
+	const named = (blocks: readonly Parameters<typeof toolsIn>[0][number][]) =>
+		toolsIn(blocks).map(({ id }) => id);
+	const touched = (room: Room, parts: ModeParts) =>
+		arrangeTouch(room, parts, RING, tool("handMenu"));
+
+	it("has one column, with the sizes right over the four at the thumb, and no tool by the ball", () => {
+		for (const parts of Object.values(MODES))
+			for (const room of rooms) {
+				const { thumb, beside, near } = touched(room, parts);
+				expect([beside, near], room).toEqual([[], []]);
+				expect(thumb).toHaveLength(2);
+				expect(thumb[0].at(-1)).toMatchObject({ kind: "sizes", sizes: parts.sizes });
+			}
+	});
+
+	it("is as it is called: all down the side, a shelf of brushes, or a few things", () => {
+		const desk = touched("desk", sculpt);
+		expect(named(desk.tools.flat())).toEqual("draw edit rub loop rings brush lies pen".split(" "));
+		expect(desk.shelf).toEqual([]);
+		const scene = touched("scene", sculpt);
+		expect(scene.tools).toEqual([]);
+		expect(scene.shelf.map(({ kind }) => kind)).toEqual("tools colours brushes tools".split(" "));
+		const table = touched("table", sketch);
+		expect(named(table.tools.flat())).toEqual("pencil rub on.note layers colour".split(" "));
+	});
+
+	it("has what the tool in hand has of its own between the sticks, and Done over that", () => {
+		for (const room of rooms) {
+			const own = editing.now.map(({ id }) => id);
+			expect(named(touched(room, editing).shelf)).toEqual(expect.arrayContaining(own));
+			expect(touched(room, sculpt).done).toBe(sculpt.done);
+			expect(touched(room, editing).done).toBeNull();
+		}
+		// So much of it that how the next line is drawn can wait.
+		const edits = touched("scene", { ...sketch, now: editing.now }).shelf;
+		expect(named(edits)).not.toContain("on.note");
+		expect(named(touched("scene", sketch).shelf)).toContain("on.note");
 	});
 });
 
@@ -266,6 +313,12 @@ describe("the shelf", () => {
 		// So few there are, that is all of them.
 		expect(shelfFits(1000, 760, { ...brushes, most: 2 })).toEqual({ lines: false, cards: 2 });
 		expect(shelfFits(500, 700, null)).toEqual({ lines: true, cards: 0 });
+	});
+
+	it("gives what is over to the last colours, and never more than there are", () => {
+		expect(dyesFit(150, 5)).toBe(3);
+		expect(dyesFit(900, 5)).toBe(5);
+		expect(dyesFit(-20, 5)).toBe(0);
 	});
 
 	it("has what is liked first, then what was used, and is never empty", () => {

@@ -300,7 +300,7 @@ export function settingsPage(): DocPage {
 					["New Layout", "On by default. Off brings back the Legacy Layout."],
 					[
 						"Room",
-						"Where the tools stand in Shape and Sketch. **Desk**, the default on a computer: every tool at one side, clear of the hand that draws. **Scene**: everything on a shelf under the scene. **Table**, the default on a tablet: a few tools, and the rest in the ring. A phone has Table.",
+						"Where the tools stand in Shape and Sketch. **Desk**, the default on a computer: every tool at one side, clear of the hand that draws. **Scene**: everything on a shelf under the scene. **Table**, the default on a tablet: a few tools, and the rest in the ring. On a tablet each has the sizes, the Tool Plaza, the Tool Ring, Undo and Redo over the touch stick of the hand that rests. A phone has Table.",
 					],
 					[
 						"Names on Tools",
@@ -586,7 +586,7 @@ export function settingsPage(): DocPage {
 				rows: [
 					[
 						"Drawing hand",
-						"**Right**, the default, or **Left**. In Desk every tool stands at the other side, clear of it, and the view's ball at this one.",
+						"**Right**, the default, or **Left**. In Desk every tool stands at the other side, clear of it, and the view's ball at this one. On a tablet that is so in Scene and Table too.",
 					],
 				],
 			},

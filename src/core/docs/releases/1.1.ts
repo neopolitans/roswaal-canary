@@ -37,6 +37,7 @@ export const RELEASES_1_1: Release[] = [
 			"A ring drawn round something in a note is as far off as what is in it.",
 			"A wire connects to a pin near where you let go of it.",
 			"The Tool Ring and the Tool Plaza have a page of their own: Settings › Controls › Tool Ring and Plaza.",
+			"On a tablet, **Desk, Scene and Table are laid out anew**, held either way. There is one column, at the side of the hand that rests, and the other side has the view alone. Scene's shelf lies between the touch sticks. What the tool in hand has of its own is at the foot, and **Done** over it.",
 			"In Sketch and Shape, Layers and DataModel stand under the view's own buttons, and Pen is **Pen Setup**.",
 			"**Match System** and **Match Classic System** are the new names of the two themes that go with your device.",
 			"In a note only what is surely a shape is made clean. Large handwriting stays as you wrote it.",

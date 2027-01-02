@@ -6,6 +6,7 @@
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { cx } from "../../../../app/cx.js";
 import type { Room } from "../../../../app/drawRoom.js";
+import { Icon } from "../../../../app/icons.jsx";
 import { useComes } from "../../../../app/motionHooks.jsx";
 import { roomChanged, roomLater } from "../../../../app/room.js";
 import { HandTools } from "../shapes/HandTools.jsx";
@@ -26,6 +27,8 @@ function Column({
 	at,
 	middle,
 	thumb,
+	low,
+	glyphs,
 	label,
 	boxes,
 }: {
@@ -34,6 +37,10 @@ function Column({
 	middle?: boolean;
 	/** Over the touch stick, and not from the view's top: what else is at that side is over it. */
 	thumb?: boolean;
+	/** Right over what is at the thumb. */
+	low?: boolean;
+	/** Each by its icon, and not by what it is set to. */
+	glyphs?: boolean;
 	label: string;
 	boxes: readonly (readonly Block[])[];
 }) {
@@ -47,6 +54,7 @@ function Column({
 			className={cx("vp-col", `vp-col--${at}`)}
 			data-middle={middle || undefined}
 			data-thumb={thumb || undefined}
+			data-low={low || undefined}
 		>
 			<div
 				ref={inside}
@@ -59,15 +67,35 @@ function Column({
 				{boxes.map((blocks, i) => (
 					<div
 						key={blocks[0]?.kind === "tools" ? `tools-${i}` : blocks[0]?.kind}
-						className="vp-box"
+						className={cx(
+							"vp-box",
+							blocks.length > 1 && blocks[0]?.kind === "colours" && "vp-box--made",
+						)}
 					>
-						<Standing blocks={blocks} />
+						<Standing blocks={blocks} glyphs={glyphs} />
 					</div>
 				))}
 			</div>
 		</div>
 	);
 }
+
+/** The way out, over the foot: filled, as it is in a column. */
+const DoneChip = ({ tool: { icon, label, title, keys, disabled, run } }: { tool: Tool }) => (
+	<button
+		type="button"
+		data-tool="done"
+		className="vp-chip vp-done-chip"
+		title={title}
+		aria-label={label}
+		aria-keyshortcuts={keys}
+		disabled={disabled}
+		onClick={() => run()}
+	>
+		{icon && <Icon name={icon} size={20} />}
+		<span>{label}</span>
+	</button>
+);
 
 export function ModeRoom({
 	controller,
@@ -100,7 +128,7 @@ export function ModeRoom({
 	const [menuOn] = useHandMenu();
 	const finders = menuOn === "on" ? [HAND_MENU, SEARCH] : [SEARCH];
 	const ringTool = ringed ? RING : null;
-	const { tools, beside, near, shelf, view, ring, thumb } = touch
+	const { tools, beside, near, shelf, view, card, ring, thumb, done } = touch
 		? arrangeTouch(room, parts, ringTool, menuOn === "on" ? PLAZA : null)
 		: arrange(room, parts, ringTool, finders);
 	const rests: Hand = hand === "right" ? "left" : "right";
@@ -121,7 +149,9 @@ export function ModeRoom({
 					<Column
 						key={`tools-${rests}-${room}`}
 						at={rests}
-						middle={room === "table"}
+						middle={room === "table" && !touch}
+						low={room === "table" && touch}
+						glyphs={room === "table" && touch}
 						label="Tools"
 						boxes={[...first, ...tools]}
 					/>
@@ -130,7 +160,13 @@ export function ModeRoom({
 					<Column key={`beside-${rests}`} at={rests} label="The tool in hand" boxes={beside} />
 				)}
 				{thumb.length > 0 && (
-					<Column key={`thumb-${rests}`} at={rests} thumb label="At the thumb" boxes={[thumb]} />
+					<Column
+						key={`thumb-${rests}-${room}`}
+						at={rests}
+						thumb
+						label="At the thumb"
+						boxes={thumb}
+					/>
 				)}
 				<ViewBall
 					controller={controller}
@@ -138,9 +174,16 @@ export function ModeRoom({
 					render={state.render}
 					finger={finger}
 					bare={room === "table"}
-					side={room === "desk" ? hand : "right"}
+					// Two fingers and the sticks move the view: buttons for that are a mouse's and a pen's.
+					steers={!touch}
+					side={room === "desk" || touch ? hand : "right"}
 					tools={view}
-					card={[...(touch ? [SEARCH] : room === "desk" ? [] : finders), ...parts.card, ...more]}
+					card={[
+						...card,
+						...(touch ? [SEARCH] : room === "desk" ? [] : finders),
+						...parts.card,
+						...more,
+					]}
 				>
 					{near.map((blocks, i) => (
 						<div
@@ -154,8 +197,21 @@ export function ModeRoom({
 						</div>
 					))}
 				</ViewBall>
-				<Dock state={state} moment={moment} fits>
-					{shelf.length > 0 && <Shelf blocks={shelf} finger={finger} />}
+				<Dock
+					state={state}
+					moment={
+						done ? (
+							<>
+								{moment}
+								<DoneChip tool={done} />
+							</>
+						) : (
+							moment
+						)
+					}
+					fits
+				>
+					{shelf.length > 0 && <Shelf blocks={shelf} finger={finger} between={touch} />}
 				</Dock>
 			</div>
 			{menus}

@@ -411,6 +411,47 @@ describe("a camera drag in the view", () => {
 		expect(Math.hypot(...ref.cam.target)).toBeGreaterThan(0);
 	});
 
+	it("begins another pinch, which goes through a wall, only once the fingers were lifted", () => {
+		const { inside, fire, pointer, frame } = driven();
+		const begun: boolean[] = [];
+		Object.assign(inside, {
+			zoomBy: (_factor: number, _by: string, begins: boolean) => begun.push(begins),
+		});
+		let now = 1000;
+		const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+		let half = 50;
+		const press = () => {
+			half = 50;
+			fire("pointerdown", pointer(1, now, 300 - half, 300));
+			fire("pointerdown", pointer(2, now, 300 + half, 300));
+		};
+		const part = () => {
+			for (let k = 0; k < 12; k++) {
+				now += 16;
+				half += 4;
+				fire("pointermove", pointer(1, now, 300 - half, 300));
+				fire("pointermove", pointer(2, now, 300 + half, 300));
+				frame(now + 12);
+			}
+		};
+		const pinches = () => begun.filter(Boolean).length;
+		press();
+		part();
+		expect(pinches()).toBe(1);
+		// Held still at the wall, and on: the same pinch.
+		now += 600;
+		const before = begun.length;
+		part();
+		expect(begun.length).toBeGreaterThan(before);
+		expect(pinches()).toBe(1);
+		for (const id of [1, 2]) fire("pointerup", pointer(id, now, 0, 0));
+		now += 300;
+		press();
+		part();
+		expect(pinches()).toBe(2);
+		clock.mockRestore();
+	});
+
 	it("finishes an orbit as an orbit when a second finger turns it into a pinch", () => {
 		const { inside, fire, pointer, frame } = driven();
 		fire("pointerdown", pointer(1, 0, 100, 300));

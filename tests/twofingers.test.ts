@@ -9,16 +9,14 @@ const hand = (from = 200) => {
 	const fingers = new TwoFingers();
 	let [time, apart, off] = [0, from, 1];
 	const factors: number[] = [];
-	let begun = 0;
 	const go = (steps: number, each: (i: number) => { apart: number; dx?: number; dy?: number }) => {
 		for (let i = 1; i <= steps; i++) {
 			const to = each(i);
 			time += 1000 / 60;
-			const { factor, begins } = fingers.step(apart, to.apart, to.dx ?? 0, to.dy ?? 0, time);
+			const factor = fingers.step(apart, to.apart, to.dx ?? 0, to.dy ?? 0, time);
 			apart = to.apart;
 			off *= factor;
 			factors.push(factor);
-			if (begins) begun++;
 		}
 	};
 	return {
@@ -28,7 +26,6 @@ const hand = (from = 200) => {
 		},
 		fingers,
 		off: () => off,
-		begun: () => begun,
 		factors,
 	};
 };
@@ -40,7 +37,7 @@ describe("two fingers that slide together", () => {
 		const one = hand();
 		one.go(90, (i) => ({ apart: 200 + wavers(i, 6), dx: 5, dy: 1 }));
 		one.go(90, (i) => ({ apart: 200 + wavers(i, 6), dx: -5, dy: -1 }));
-		expect([one.off(), one.begun()]).toEqual([1, 0]);
+		expect(one.off()).toBe(1);
 	});
 
 	it("move it alone with the fingertips side by side, where a few pixels are a large share", () => {
@@ -67,7 +64,6 @@ describe("two fingers that pinch", () => {
 	it("zoom once it is meant, from there on, and nothing leaps", () => {
 		const one = hand();
 		one.go(40, (i) => ({ apart: 200 + i * 5 }));
-		expect(one.begun()).toBe(1);
 		// All of it but the first few pixels: 200 to 400 is half as far off.
 		expect(one.off()).toBeGreaterThan(0.5);
 		expect(one.off()).toBeLessThan(0.55);
@@ -84,8 +80,9 @@ describe("two fingers that pinch", () => {
 		const one = hand();
 		one.go(60, () => ({ apart: 200, dx: 8 }));
 		one.rest(250);
-		one.go(4, (i) => ({ apart: 200 + i * 5 }));
-		expect(one.begun()).toBe(1);
+		expect(one.off()).toBe(1);
+		one.go(5, (i) => ({ apart: 200 + i * 5 }));
+		expect(one.off()).toBeLessThan(1);
 	});
 
 	it("only slide again once they do, without being lifted", () => {

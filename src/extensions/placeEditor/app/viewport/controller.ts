@@ -11746,7 +11746,7 @@ export class ViewportController {
 		// A drag of the camera by a mouse's button or a pen: what it does is by the keys as it goes on.
 		let keyed: KeyedDrag | null = null;
 		const taps = new PenTaps();
-		/** The next step of a trackpad's pinch is its first. */
+		/** The next step of a pinch is its first. */
 		let pinches = true;
 		const fingers = new TwoFingers();
 		// Where a left-drag's box started, and whether it adds to what is picked.
@@ -11916,8 +11916,12 @@ export class ViewportController {
 				const now = Math.hypot(a.to.x - b.to.x, a.to.y - b.to.y);
 				const dx = (a.to.x - a.from.x + b.to.x - b.from.x) / 2;
 				const dy = (a.to.y - a.from.y + b.to.y - b.from.y) / 2;
-				const pinch = fingers.step(was, now, dx, dy, performance.now());
-				if (pinch.factor !== 1) this.zoomBy(pinch.factor, "hand", pinch.begins);
+				const factor = fingers.step(was, now, dx, dy, performance.now());
+				if (factor !== 1) {
+					// Another pinch is one the fingers were lifted for: a rest at a wall does not open it.
+					this.zoomBy(factor, "hand", pinches);
+					pinches = false;
+				}
 				this.pan(dx, dy);
 				return true;
 			}

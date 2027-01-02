@@ -37,27 +37,19 @@ export class TwoFingers {
 
 	/**
 	 * The fingers went from `was` apart to `now`, in pixels, and their middle by
-	 * `dx`, `dy`, at `time`. How many times as far off that puts the view, and
-	 * whether a pinch begins with it: 1 while they only slide.
+	 * `dx`, `dy`, at `time`. How many times as far off that puts the view: 1
+	 * while they only slide.
 	 */
-	step(
-		was: number,
-		now: number,
-		dx: number,
-		dy: number,
-		time: number,
-	): { factor: number; begins: boolean } {
+	step(was: number, now: number, dx: number, dy: number, time: number): number {
 		if (time - this.moved > REST) this.judge(was);
 		const along = Math.hypot(dx, dy);
 		if (along + Math.abs(now - was) > STILL) this.moved = time;
-		if (!(was > 0 && now > 0)) return { factor: 1, begins: false };
+		if (!(was > 0 && now > 0)) return 1;
 		this.x += dx;
 		this.y += dy;
-		let begins = false;
 		if (!this.zooms) {
 			const together = Math.hypot(this.x, this.y);
-			begins = Math.abs(now - this.start) > SLOP + together * SHARE;
-			if (!begins) return { factor: 1, begins };
+			if (Math.abs(now - this.start) <= SLOP + together * SHARE) return 1;
 			this.judge(now);
 			this.zooms = true;
 		}
@@ -66,10 +58,10 @@ export class TwoFingers {
 		const over = this.slid > SLID.far;
 		if (over && Math.abs(this.parted) < this.slid * SLID.share) {
 			this.judge(now);
-			return { factor: 1, begins: false };
+			return 1;
 		}
 		if (over) this.slid = this.parted = 0;
-		return { factor: was / now, begins };
+		return was / now;
 	}
 
 	private judge(apart: number): void {

@@ -214,7 +214,11 @@ function Card({
 							title={title}
 							data-tool={id}
 							aria-pressed={on}
-							onClick={() => run()}
+							onClick={() => {
+								run();
+								// Under a finger it covers the scene: chosen from, it is done with.
+								if (finger) of.setOpen(false);
+							}}
 						>
 							{icon && <Icon name={icon} size={16} />}
 							<span className="menu-text">{label}</span>

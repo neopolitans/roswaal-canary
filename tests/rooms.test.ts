@@ -242,6 +242,20 @@ describe("each room on a tablet", () => {
 			}
 	});
 
+	it("has Square on alone by the ball with Focus and Fit All, and the rest behind the dots", () => {
+		for (const parts of Object.values(MODES))
+			for (const room of ["desk", "scene"] as const) {
+				const { view, card } = touched(room, parts);
+				expect(
+					view.map(({ id }) => id),
+					room,
+				).toEqual(["square"]);
+				const behind = card.map(({ id }) => id);
+				if (parts.layers) expect(behind).toContain("layers");
+				if (parts.view.some(({ id }) => id === "grid")) expect(behind[0]).toBe("grid");
+			}
+	});
+
 	it("is as it is called: all down the side, a shelf of brushes, or a few things", () => {
 		const desk = touched("desk", sculpt);
 		expect(named(desk.tools.flat())).toEqual("draw edit rub loop rings brush lies pen".split(" "));

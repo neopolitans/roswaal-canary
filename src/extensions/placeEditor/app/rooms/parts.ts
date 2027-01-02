@@ -261,16 +261,19 @@ export function arrangeTouch(
 	const colours: Block[] = parts.colours ? [{ kind: "colours", ...parts.colours }] : [];
 	const four = tools([plaza, ringTool, ...steps]);
 	const pens = panels.filter(({ id }) => !ABOUT.includes(id));
+	// Under the ball are Focus, Fit All and Square on alone, and the dots, whose card has the rest first.
+	const under = view.filter(({ id }) => id === "square");
+	const about = [
+		...view.filter((one) => !under.includes(one)),
+		...(parts.layers ? [parts.layers.tool] : []),
+		...panels.filter(({ id }) => ABOUT.includes(id)),
+	];
 	const all = {
 		...{ beside: [], near: [], ring: ringsOf(parts), done },
-		view: [
-			...view,
-			...(parts.layers ? [parts.layers.tool] : []),
-			...panels.filter(({ id }) => ABOUT.includes(id)),
-		],
+		view: under,
 		shelf: tools(now),
 		thumb: boxes([sizes, four]),
-		card: pens,
+		card: [...about, ...pens],
 	};
 	if (room === "desk")
 		return {
@@ -281,7 +284,7 @@ export function arrangeTouch(
 				brushes,
 				on.length + lies.length > 0 ? tools([...on, ...lies, ...pens]) : [],
 			]),
-			card: on.length + lies.length > 0 ? [] : pens,
+			card: on.length + lies.length > 0 ? about : [...about, ...pens],
 			thumb: boxes([[...colours, ...sizes], four]),
 		};
 	if (room === "table")
@@ -289,6 +292,7 @@ export function arrangeTouch(
 			...all,
 			tools: [[...tools(near), ...colours.map((one) => ({ ...one, last: [] }) as Block)]],
 			view: [],
+			card: [...about.filter((one) => !near.some(({ id }) => id === one.id)), ...pens],
 		};
 	// With so much to do to a line, how the next one is drawn can wait: it is in the ring.
 	const edits = now.length > 2;

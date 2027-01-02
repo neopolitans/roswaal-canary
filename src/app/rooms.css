@@ -1709,6 +1709,18 @@
 	min-height: 44px;
 }
 
+/* What the dots open has the tools first there, over the camera's numbers, and lies over the shelf. */
+.vp-room--touch .vp-view--ball.open {
+	z-index: 5;
+}
+
+.vp-room--touch .vp-view-mode {
+	order: -1;
+	padding: 0 0 4px;
+	border-top: 0;
+	border-bottom: 1px solid var(--border);
+}
+
 /* All there is between the sticks, filled from its start: a tool is where it was, whatever another brings with it. */
 .vp-room--touch.vp-room--scene .vp-shelf {
 	justify-content: flex-start;
